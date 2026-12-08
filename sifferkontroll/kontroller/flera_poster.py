@@ -1,0 +1,222 @@
+"""S4 för noten Skulder som avser flera poster.
+
+Noten visar hur ett lån (eller en annan skuld) fördelas på raderna i balansräkningen, oftast en lång och en kort
+del. Den speglar ofta raderna men behöver inte göra det: ett separat kort lån finns till exempel inte med i noten.
+Därför blir noten aldrig grön för att den är lika med balansräkningen, och olika belopp är inget fel. Två saker
+prövas:
+
+1. Varje rad i noten paras med raden i balansräkningen som har samma namn (`namn.py`). Står namnet flera gånger i
+   balansräkningen avgör rubriken ovanför raden i noten ("Långfristiga skulder"). En rad i noten som heter som en
+   rubrik i balansräkningen paras med rubrikens summarad ("Summa långfristiga skulder"). Är notens belopp större än
+   balansradens avviker det; annars ger prövningen inget resultat. Hittas ingen rad säkert kan raden inte
+   kontrolleras, och det sägs.
+2. Står ett totalbelopp i notens inledande text ("Bolagets banklån om 1 250 000 kr redovisas under följande poster
+   i balansräkningen") ska summan av notens rader vara det beloppet. Bara säkra fall: meningen ska säga "följande"
+   och ha ett enda belopp med enhet, eventuellt fjolårets inom parentes direkt efter. Texten får avrunda ("1,3
+   Mkr"), som i S9. Stämmer summan är notens rader avstämda mot texten.
+"""
+import re
+
+from ..belopp import formatera, normalisera_namn
+from ..namn import jamforelsenamn, samma_namn
+from .gemensamt import cell, faktor, kolumn_for_ar, kolumnnamn, post, ref
+from .lopande_text import BELOPP, ENHETER, FJOL, VISAS, _tal
+
+RUBRIK = re.compile(r"\bskulder som avser flera poster\b")
+FOLJANDE = re.compile(r"\bföljande\b")
+
+
+def ar_flerpostnot(rubrik):
+    return bool(RUBRIK.search(normalisera_namn(rubrik or "")))
+
+
+def _ar_summarad(r):
+    return r.get("summaord") == "stark" or not jamforelsenamn(r["text"])
+
+
+def _rubrik_ovanfor(t, r):
+    """Närmaste rubrikrad (utan belopp) ovanför raden i samma tabell, eller None."""
+    fore = [x for x in t["rader"] if x["nr"] < r["nr"] and x["typ"] == "rubrik"]
+    return fore[-1] if fore else None
+
+
+def _balansrader(dokument):
+    return [(a, t, r) for a in dokument["avsnitt"] if a["typ"] == "balansrakning" for t in a["tabeller"]
+            for r in t["rader"]]
+
+
+def _samma_rubrik(t, r, rubrik):
+    ovanfor = _rubrik_ovanfor(t, r)
+    return ovanfor is not None and samma_namn(ovanfor["text"], rubrik["text"])
+
+
+def _para(dokument, t, r):
+    """((avsnitt, tabell, rad) i balansräkningen, rubriken ovanför den eller None) för notens rad, eller
+    (None, skäl)."""
+    br = _balansrader(dokument)
+    lika = [x for x in br if x[2]["typ"] == "belopp" and samma_namn(x[2]["text"], r["text"])]
+    rubrik = _rubrik_ovanfor(t, r)
+    if len(lika) > 1 and rubrik is not None:
+        lika = [x for x in lika if _samma_rubrik(x[1], x[2], rubrik)]
+    if len(lika) == 1:
+        rub = _rubrik_ovanfor(lika[0][1], lika[0][2])
+        return lika[0], (rub["text"] if rub else None)
+    if not lika:  # raden heter som en rubrik i balansräkningen: jämför med rubrikens summarad
+        rubriker = [x for x in br if x[2]["typ"] == "rubrik" and samma_namn(x[2]["text"], r["text"])]
+        if len(rubriker) == 1:
+            a, bt, rub = rubriker[0]
+            namn = jamforelsenamn(rub["text"])
+            summa = [x for x in bt["rader"] if x["nr"] > rub["nr"] and x["typ"] == "belopp"
+                     and jamforelsenamn(x["text"]) == f"summa {namn}"]
+            if len(summa) == 1:
+                return (a, bt, summa[0]), None
+        return None, f"det finns ingen rad som heter {r['text']} i balansräkningen"
+    return None, (f"{r['text']} står {len(lika)} gånger i balansräkningen och det går inte att säga vilken rad i "
+                  "balansräkningen beloppet hör till")
+
+
+def _mot_balansraden(dokument, ar, fg, nr, na, nt, r):
+    ut = []
+    par, rubrik = _para(dokument, nt, r)  # utan par är rubrik skälet
+    for artal, lage in ((ar, 0), (fg, 1)):
+        nk = kolumn_for_ar(nt, artal, lage)
+        if nk is None or cell(r, nk)[0] == "tom":
+            continue
+        text = f"Not {nr}: {r['text']}"
+        if par is None:
+            ut.append(dict(post("S4", na, nt, r, nk, text=text), status="kan_ej_kontrolleras", orsak=rubrik))
+            continue
+        ba, bt, br = par
+        bk = kolumn_for_ar(bt, artal, lage)
+        b = cell(br, bk) if bk is not None else ("tom",)
+        d = cell(r, nk)
+        namn = f"{br['text']} under {rubrik}" if rubrik else br["text"]
+        p = post("S4", na, nt, r, nk, text=f"{text} mot {namn} i balansräkningen", mot=ref(ba, bt, br, bk),
+                 jamfort_med="balansräkningen")
+        if b[0] == "tom":
+            ut.append(dict(p, status="kan_ej_kontrolleras",
+                           orsak=f"{namn} har inget belopp för året i balansräkningen"))
+            continue
+        if d[0] == "osaker" or b[0] == "osaker":
+            ut.append(dict(p, status="kan_ej_kontrolleras", orsak="ett av beloppen kunde inte läsas säkert"))
+            continue
+        fn, fb = faktor(nt.get("enhet")), faktor(bt.get("enhet"))
+        tol = 0 if max(fn, fb) == 1 or fn == fb else max(fn, fb)
+        over = abs(d[1]) * fn - abs(b[1]) * fb
+        if over > tol:
+            ut.append(dict(p, status="avviker", beraknat=None, differens=round(over / fn),
+                           orsak=f"noten ({formatera(abs(d[1]))}) är större än {namn} i balansräkningen "
+                                 f"({formatera(abs(b[1]))}); noten kan visa en del av raden men inte mer än den"))
+    return ut
+
+
+def _notens_text(avsnitt, nr):
+    """Notens textrader från rubriken fram till nästa not: [(sida, text)]."""
+    rubriker = {n["rubrik"] for n in avsnitt.get("noter", [])}
+    egen = next((n for n in avsnitt.get("noter", []) if str(n["nr"]) == str(nr)), None)
+    if egen is None:
+        return []
+    rader, inne = [], False
+    for s in avsnitt.get("text") or []:
+        t = " ".join(str(s.get("text", "")).split())
+        if inne and t in rubriker:
+            break
+        if inne and t:
+            rader.append((s.get("sida"), t))
+        if t == egen["rubrik"]:
+            inne = True
+    return rader
+
+
+def _totalbelopp(avsnitt, nr):
+    """(sida, utdrag, årets träff, fjolårets träff eller None) när notens text säkert anger ett totalbelopp."""
+    rader = _notens_text(avsnitt, nr)
+    text = " ".join(t for _, t in rader)
+    for mening in re.split(r"(?<=[.!?])\s+(?=[A-ZÅÄÖ])", text):
+        if not FOLJANDE.search(mening.lower()):
+            continue
+        belopp = list(BELOPP.finditer(mening))
+        if not belopp:
+            continue
+        b = belopp[0]
+        fj = FJOL.match(mening, b.end())
+        ovriga = [x for x in belopp[1:] if not (fj and x.start() < fj.end())]
+        if ovriga or b.group("minus"):
+            return None  # flera belopp i meningen: vilket är totalen?
+        slut = fj.end() if fj else b.end()
+        sida = next((s for s, t in rader if b.group("tal") in t), rader[0][0] if rader else None)
+        return sida, mening[:slut].strip(), b, fj
+    return None
+
+
+def _mot_texten(a, nr, tabeller, ar, fg):
+    total = _totalbelopp(a, nr)
+    if total is None:
+        return []
+    sida, utdrag, b, fj = total
+    ut = []
+    for artal, lage, m in ((ar, 0, b), (fg, 1, fj)):
+        if m is None:
+            continue
+        for na, nt in tabeller:
+            nk = kolumn_for_ar(nt, artal, lage)
+            if nk is None:
+                continue
+            rader = [r for r in nt["rader"] if r["typ"] == "belopp" and not _ar_summarad(r)
+                     and cell(r, nk)[0] != "tom"]
+            if not rader:
+                continue
+            summarader = [r for r in nt["rader"] if r["typ"] == "belopp" and r.get("summaord") == "stark"
+                          and jamforelsenamn(r["text"]) in ("summa", "totalt", "")]
+            egen = summarader[-1] if len(summarader) == 1 else None
+            enhet = ENHETER[(m.group("enhet") or b.group("enhet")).lower()]
+            res = {"kontroll": "S4", "avsnitt": a["id"], "avsnittstyp": a["typ"], "tabell": nt["id"],
+                   "rad": egen["nr"] if egen else None, "sida": sida,
+                   "text": f"Not {nr}: summan av noten mot beloppet i texten ({utdrag})", "kolumn": nk,
+                   "kolumnnamn": kolumnnamn(nt, nk), "rader": [r["nr"] for r in rader],
+                   "jamfort_med": "notens text"}
+            celler = [cell(r, nk) for r in rader]
+            varde, dec = _tal(m)
+            angivet = varde if dec else int(varde)
+            if any(c[0] != "varde" for c in celler):
+                ut.append(dict(res, angivet=angivet, status="kan_ej_kontrolleras",
+                               orsak="ett av notens belopp kunde inte läsas säkert"))
+                continue
+            f_text, f_not = faktor(enhet), faktor(nt.get("enhet"))
+            summa_kr = abs(sum(c[1] for c in celler)) * f_not
+            tol = 0.5 * f_text * 10 ** -dec + (0.5 * f_not if f_not > 1 else 0)
+            diff = varde * f_text - summa_kr
+            ok = abs(diff) <= tol + 1e-6
+            i_enhet = summa_kr / f_text
+            beraknat = round(i_enhet, dec) if dec else int(round(i_enhet))
+            res.update(angivet=angivet, beraknat=beraknat, status="stammer" if ok else "avviker",
+                       differens=round(angivet - beraknat, dec) if dec else angivet - beraknat)
+            if ok and diff:
+                res["anmarkning"] = (f"texten avrundar till {formatera(angivet, dec or None)} {VISAS[enhet]}; "
+                                     f"notens rader är tillsammans {formatera(summa_kr / f_not)} "
+                                     f"{nt.get('enhet') or 'kr'}")
+            if not ok:
+                res["orsak"] = (f"texten anger {formatera(angivet, dec or None)} {VISAS[enhet]}, men notens rader är "
+                                f"tillsammans {formatera(beraknat, dec or None)} {VISAS[enhet]}")
+            ut.append(res)
+            break  # en tabell per år räcker
+    return ut
+
+
+def kontrollera(dokument, ar, fg, noter):
+    """noter = {notnummer: [(avsnitt, tabell)]}. Prövar alla noter med rubriken Skulder som avser flera poster."""
+    ut = []
+    for a in dokument["avsnitt"]:
+        if a["typ"] != "noter":
+            continue
+        for n in a.get("noter", []):
+            nr = str(n["nr"])
+            if not ar_flerpostnot(n["rubrik"]):
+                continue
+            tabeller = noter.get(nr, [])
+            for na, nt in tabeller:
+                for r in nt["rader"]:
+                    if r["typ"] == "belopp" and not _ar_summarad(r):
+                        ut.extend(_mot_balansraden(dokument, ar, fg, nr, na, nt, r))
+            ut.extend(_mot_texten(a, nr, tabeller, ar, fg))
+    return ut
