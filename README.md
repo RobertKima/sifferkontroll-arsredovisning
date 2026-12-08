@@ -40,18 +40,33 @@ inte kontrollerat med skäl) och Kontroller (allt som kördes).
 ## I Claude Code
 
 Repot är ett Claude Code-plugin (`.claude-plugin/`) som var och en installerar själv; det ligger inte i Accrus
-gemensamma bibliotek. Repot är privat, så datorn måste ha läsbehörighet till det på GitHub (till exempel via
-`gh auth login`). I Claude Code:
+gemensamma bibliotek. Installationen gäller bara den egna användaren, och terminalen, skrivbordsappens Code-flik och
+VS Code på samma dator delar den.
+
+Har du repot på datorn: lägg till mappen som marknadsplats. Pluginet läses då direkt från mappen, så en `git pull`
+syns i nästa session utan ominstallation. Byt sökvägen mot din egen och behåll citattecknen:
 
 ```
-/plugin marketplace add RobertKima/sifferkontroll-arsredovisning
+claude plugin marketplace add "C:\sökväg\till\sifferkontroll-arsredovisning"
 ```
 
 ```
-/plugin install sifferkontroll-arsredovisning@sifferkontroll
+claude plugin install sifferkontroll-arsredovisning@sifferkontroll
 ```
 
-Kör sedan:
+Utan lokal kopia går det att lägga till GitHub-repot i stället. Repot är privat, så datorn måste ha läsbehörighet till
+det (till exempel via `gh auth login` och `gh auth setup-git`), och nya versioner hämtas med
+`claude plugin marketplace update sifferkontroll`:
+
+```
+claude plugin marketplace add RobertKima/sifferkontroll-arsredovisning
+```
+
+```
+claude plugin install sifferkontroll-arsredovisning@sifferkontroll
+```
+
+Samma kommandon fungerar som `/plugin ...` inne i en Claude Code-session i terminalen. Kör sedan:
 
 ```
 /sifferkontroll arsredovisning.pdf fjolarets_arsredovisning.pdf
