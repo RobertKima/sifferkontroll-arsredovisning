@@ -161,3 +161,83 @@ def test_organisationsnummer_och_artal_i_sidhuvudet_blir_aldrig_belopp(kor):
     assert not {v for *_, v in _belopp(dok)} & {556677, 8899, 5566778899, 2026, 2027}
     assert _belopp(dok) == _belopp(bas)
     assert res["sammanfattning"] == basres["sammanfattning"]
+
+
+def test_belopp_med_tre_siffror_i_radens_kant_rors_inte():
+    """I tkr är "120" och "95" vanliga belopp: en rad med dem står kvar fast den står sist på flera sidor."""
+    sidor = _sidor(4, botten=[lambda n: "Årets resultat                       120            95" if n in (2, 3)
+                              else None])
+    ut, lag = rensning.utan_sidhuvud(sidor)
+    assert ut == sidor and lag == []
+
+
+@pytest.mark.parametrize("rad", ["Summa eget kapital                   450", "Utdelning                (95)        -",
+                                 "Soliditet (%)                       47,6"])
+def test_samma_korta_tal_pa_varje_sida_ar_belopp(rad):
+    sidor = _sidor(4, botten=[lambda n: rad])
+    ut, lag = rensning.utan_sidhuvud(sidor)
+    assert ut == sidor and lag == []
+
+
+def test_sidnummer_i_radens_kant_tas_bort_med_sidfoten():
+    sidor = _sidor(5, botten=[lambda n: f"Exempel AB, org.nr 556677-8899                              {n + 1}"])
+    ut, lag = rensning.utan_sidhuvud(sidor)
+    assert all("556677-8899" not in t for t in _text(ut))
+    assert lag
+
+
+KORT_TKR = """=== SIDA 1 ===
+Årsredovisning för Kortbolaget Exempel Femton AB
+
+559999-0015
+Räkenskapsåret 2026-01-01 – 2026-12-31
+
+Fiktivt testbolag. Årsredovisningen är konstruerad för test av granskningsstöd och avser inget verkligt företag.
+Styrelsen avger följande årsredovisning. Om inte annat särskilt anges, redovisas alla belopp i tusentals kronor (tkr).
+=== SIDA 2 ===
+Förvaltningsberättelse
+
+Allmänt om verksamheten
+Bolaget bedriver konsultverksamhet i Exempelstad.
+
+Flerårsöversikt
+Belopp i tkr                                                     2026                    2025
+Nettoomsättning                                                 1 450                   1 320
+Årets resultat                                                    120                      95
+=== SIDA 3 ===
+Resultaträkning
+Belopp i tkr                                              Not        2026        2025
+Nettoomsättning                                                     1 450       1 320
+Övriga externa kostnader                                             -830        -760
+Personalkostnader                                                    -470        -440
+Rörelseresultat                                                       150         120
+Skatt på årets resultat                                               -30         -25
+Årets resultat                                                        120          95
+=== SIDA 4 ===
+Balansräkning
+Belopp i tkr                                              Not  2026-12-31  2025-12-31
+TILLGÅNGAR
+Kassa och bank                                                        900         780
+SUMMA TILLGÅNGAR                                                      900         780
+
+EGET KAPITAL OCH SKULDER
+Aktiekapital                                                           50          50
+Balanserat resultat                                                   430         335
+Årets resultat                                                        120          95
+Summa eget kapital                                                    600         480
+Leverantörsskulder                                                    300         300
+SUMMA EGET KAPITAL OCH SKULDER                                        900         780
+"""
+
+
+def test_kort_arsredovisning_i_tkr_behaller_arets_resultat_sist_pa_sidan(kor, monkeypatch):
+    """Fyra sidor (gränsen blir två sidor) där "Årets resultat   120   95" är sista raden på sida 2 och 3."""
+    dok, res = kor(KORT_TKR)
+    assert not any("sidhuvud" in x for x in dok["lagningar"]), dok["lagningar"]
+    rader = [(a["typ"], r["text"]) for a in dok["avsnitt"] for t in a["tabeller"] for r in t["rader"]]
+    assert sum(1 for _, t in rader if t == "Årets resultat") == 3, rader
+    monkeypatch.setattr(rensning, "utan_sidhuvud", lambda sidor: (sidor, []))  # som före #11
+    bas, basres = kor(KORT_TKR, namn="bas.txt")
+    assert _belopp(dok) == _belopp(bas)
+    assert res["sammanfattning"] == basres["sammanfattning"]
+    assert res["sammanfattning"]["belopp_avprickade"] > 0

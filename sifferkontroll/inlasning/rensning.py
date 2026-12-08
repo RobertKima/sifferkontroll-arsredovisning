@@ -16,15 +16,16 @@ blanksteg, så att de inte läses som belopp. Ett ensamt tal på en egen rad bla
 och minst två sidor, med samma text bortsett från siffror och blanksteg ("sida 3", datum), är sidhuvud eller sidfot:
 bolagsnamn med organisationsnummer, "Årsredovisning 2026", en adress. Den blir blanksteg, så att den varken läses
 som text eller belopp och radnumren står kvar. En rad som bara står en gång, som rubriken på första sidan, rörs inte.
-Raden måste ha bokstäver och får varken ha kolumnrubriker ("Belopp i kr", "Not", "Noter") eller belopp (ett fält
-som bara är tal med fler än tre siffror och inte ett årtal): en sådan rad hör till årsredovisningen och står kvar.
-Organisationsnummer ("556677-8899"), årtal och datum hindrar inte, så de försvinner med sidhuvudet.
+Raden måste ha bokstäver och får varken ha kolumnrubriker ("Belopp i kr", "Not", "Noter") eller ett fält som bara
+är tal, hur kort det än är ("Årets resultat   120   95" i tkr): en sådan rad hör till årsredovisningen och står kvar.
+Undantagen är ett årtal och ett tal på högst tre siffror först eller sist på raden som är olika på varje sida
+(sidnumret). Organisationsnummer ("556677-8899"), "Sida 3" och datum är inga talfält, så de försvinner med sidhuvudet.
 
 Inget belopp i årsredovisningen ändras: bara dubbletter, sidnummer, sidhuvuden och sidfötter tas bort.
 """
 import re
 
-from ..belopp import MELLANSLAG, ar_taltoken, utan_tusentalspunkt
+from ..belopp import MELLANSLAG, MINUS, ar_taltoken, utan_tusentalspunkt
 
 DUBBEL_MINST = 3
 _SIDNUMMER = re.compile(r"^(?:sida\s+)?\d{1,3}\s*(?:\(\s*\d{1,3}\s*\)|(?:av|/)\s*\d{1,3})$|^[-–]\s*\d{1,3}\s*[-–]$", re.I)
@@ -121,22 +122,36 @@ def _kantrader(rader):
     return [("topp", i) for i in topp] + [("botten", i) for i in icketomma[-KANT:] if i not in topp]
 
 
-def _ar_tabellbelopp(falt):
-    """True när fältet bara är tal ("1 250 000", "(4 500)") med fler än tre siffror och inte ett årtal."""
-    t = utan_tusentalspunkt(falt.translate(MELLANSLAG))
+def _talfalt(falt):
+    """True när fältet bara är tal ("120", "1 250 000", "(95)", "47,6") eller ett ensamt streck ("-", "–")."""
+    t = utan_tusentalspunkt(falt.translate(MELLANSLAG)).strip()
+    if re.fullmatch(rf"[{MINUS}]", t):
+        return True
     toks = t.split()
-    if not toks or not all(ar_taltoken(x) for x in toks):
-        return False
-    siffror = re.sub(r"\D", "", t)
-    return len(siffror) > 3 and not _AR.match(siffror)
+    return bool(toks) and all(ar_taltoken(x) for x in toks)
 
 
-def _kan_vara_sidhuvud(rad):
-    """Raden har bokstäver, inga kolumnrubriker och inga belopp, så den kan vara sidhuvud eller sidfot."""
+def _som_sidhuvud(rad):
+    """(kan raden vara sidhuvud eller sidfot, talet i radens kant som kan vara ett sidnummer eller None).
+
+    Raden måste ha bokstäver och får inte ha kolumnrubriker eller något fält som bara är tal, hur kort talet än är
+    ("Årets resultat   120   95" i en årsredovisning i tkr står kvar). Undantagen är ett årtal ("2026") och ett tal
+    på högst tre siffror först eller sist på raden, som kan vara sidnumret; utan_sidhuvud godtar det bara om det är
+    olika på varje sida."""
     if not re.search(r"[^\W\d_]", rad):
-        return False
+        return False, None
     falt = [m.group() for m in _FALT.finditer(rad)]
-    return not any(_TABELLORD.match(f.rstrip(":")) or _ar_tabellbelopp(f) for f in falt)
+    kant = None
+    for j, f in enumerate(falt):
+        if _TABELLORD.match(f.rstrip(":")):
+            return False, None
+        if not _talfalt(f) or _AR.match(f):
+            continue
+        if kant is None and j in (0, len(falt) - 1) and re.fullmatch(r"\d{1,3}", f):
+            kant = int(f)
+            continue
+        return False, None
+    return True, kant
 
 
 def _nyckel(rad):
@@ -149,20 +164,25 @@ def utan_sidhuvud(sidor):
     n = len(sidor)
     if n < 2:
         return sidor, []
-    forekomst = {}
+    forekomst, sidnummer = {}, {}
     for s, (_, rader) in enumerate(sidor):
         for kant, i in _kantrader(rader):
-            if _kan_vara_sidhuvud(rader[i]):
-                forekomst.setdefault((kant, _nyckel(rader[i])), set()).add(s)
+            ok, tal = _som_sidhuvud(rader[i])
+            if ok:
+                nyckel = (kant, _nyckel(rader[i]))
+                forekomst.setdefault(nyckel, set()).add(s)
+                sidnummer.setdefault(nyckel, []).append(tal)
     grans = max(2, (n + 1) // 2)
-    upprepade = {k for k, s in forekomst.items() if len(s) >= grans}
+    # ett tal i radens kant är sidnumret bara om det är olika på varje sida; samma tal är ett belopp
+    upprepade = {k for k, s in forekomst.items() if len(s) >= grans
+                 and (all(t is None for t in sidnummer[k]) or len(set(sidnummer[k])) == len(sidnummer[k]))}
     if not upprepade:
         return sidor, []
     ut, antal, texter = [], 0, []
     for nr, rader in sidor:
         rader = list(rader)
         for kant, i in _kantrader(rader):
-            if (kant, _nyckel(rader[i])) in upprepade and _kan_vara_sidhuvud(rader[i]):
+            if (kant, _nyckel(rader[i])) in upprepade and _som_sidhuvud(rader[i])[0]:
                 t = " ".join(rader[i].split())
                 if t not in texter:
                     texter.append(t)
