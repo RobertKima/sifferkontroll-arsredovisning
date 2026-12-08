@@ -1,0 +1,30 @@
+# Kunddata får aldrig hamna i repot. Påhittade testfiler läggs under tests/testkorpus/ och tillåts uttryckligen.
+*.pdf
+*.xlsx
+*.xls
+*.se
+*.si
+*.sie
+*.docx
+!tests/testkorpus/**
+
+# Arbetsfiler och rapporter från körningar
+arbetsfiler/
+rapporter/
+*.zip
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Miljö och lokala inställningar
+.env
+.env.*
+.claude/settings.local.json
+.DS_Store
+Thumbs.db
+desktop.ini
+~$*
