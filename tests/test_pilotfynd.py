@@ -185,8 +185,9 @@ def test_belopp_blir_inte_gront_nar_en_annan_kontroll_inte_kunde_goras(tmp_path)
     # Fjolårets Not 3 heter något annat: årets jämförelsetal i noten stämmer i S5 men kan inte jämföras med fjolåret.
     fjol = _byt(HAN_FJOL, "Not 3 Inventarier, verktyg och installationer", "Not 3 Maskiner och andra tekniska anläggningar")
     res = _kor_med_fjol(tmp_path, HAN, fjol)
-    s8 = {(k["tabell"], k["rad"], k["kolumn"]) for k in res["kontroller"]
-          if k["kontroll"] == "S8" and k["status"] == "kan_ej_kontrolleras" and k.get("tabell") is not None}
+    s8 = {c for k in res["kontroller"]
+          if k["kontroll"] == "S8" and k["status"] == "kan_ej_kontrolleras" and k.get("tabell") is not None
+          for c in [(k["tabell"], k["rad"], k["kolumn"])] + [tuple(x) for x in k.get("omfattar", [])]}
     assert s8
     graa = [c for c in res["belopp"] if (c["tabell"], c["rad"], c["kolumn"]) in s8]
     assert graa and all(c["status"] == "ej_kontrollerad" for c in graa), graa
@@ -259,3 +260,56 @@ def test_olika_manga_decimaler_namns_men_stammer(tmp_path):
     sol = [k for k in res["kontroller"] if "Soliditet" in k["text"] and k.get("decimaler")]
     assert sol and all(k["status"] == "stammer" and "decimaler" in k["anmarkning"] for k in sol), sol
     assert any("olika många decimaler" in a for a in res["anmarkningar"]), res["anmarkningar"]
+
+
+# --- Jämförelsen med fjolåret utan onödigt brus (Annas fynd 2026-12-08 kl. 14.27) ---
+
+def _s8_ej(res):
+    return [k for k in res["kontroller"] if k["kontroll"] == "S8" and k["status"] != "stammer"]
+
+
+def _rad_med(t, borjan):
+    return next(r for r in t.splitlines() if r.startswith(borjan))
+
+
+def test_forfallotid_med_annan_formulering_paras(tmp_path):
+    gammal = _rad_med(HAN_FJOL, "Skulder som förfaller senare än fem år")
+    etikett = "Skulder som förfaller senare än fem år efter balansdagen"
+    ny = "Förfaller senare än 5 år".ljust(len(etikett)) + gammal[len(etikett):]
+    res = _kor_med_fjol(tmp_path, HAN, _byt(HAN_FJOL, gammal, ny), valda={"S8"})
+    assert _s8_ej(res) == []
+    rad = [k for k in res["kontroller"] if k["text"].startswith("Skulder som förfaller senare än fem år")]
+    assert rad and rad[0]["status"] == "stammer"
+
+
+def test_not_som_saknas_i_fjol_ger_en_rad(tmp_path):
+    fjol = _byt(HAN_FJOL, "Not 3 Inventarier, verktyg och installationer", "Not 3 Maskiner och andra tekniska anläggningar")
+    res = _kor_med_fjol(tmp_path, HAN, fjol, valda={"S8"})
+    not3 = [k for k in _s8_ej(res) if k.get("tabell") is not None]
+    assert len(not3) == 1, [k["text"] for k in not3]
+    assert not3[0]["text"].startswith("Not 3 Inventarier") and "7 belopp" in not3[0]["orsak"]
+    graa = {(c["tabell"], c["rad"], c["kolumn"]) for c in res["belopp"] if c["status"] == "ej_kontrollerad"}
+    assert {(not3[0]["tabell"], not3[0]["rad"], not3[0]["kolumn"])} | {tuple(x) for x in not3[0]["omfattar"]} <= graa
+
+
+def test_summarad_som_bara_finns_ena_aret_namns_inte(tmp_path):
+    rad = _rad_med(HAN, "Företagsinteckningar")
+    summa = " " * len("Företagsinteckningar") + rad[len("Företagsinteckningar"):]
+    res = _kor_med_fjol(tmp_path, _byt(HAN, rad, rad + "\n" + summa), HAN_FJOL)
+    assert _s8_ej(res) == []
+    sum_rad = [c for c in res["belopp"] if c["text"] == "" and c["belopp"] == "3 000 000"]
+    assert sum_rad and all(c["status"] == "stammer" for c in sum_rad), sum_rad
+    # och tvärtom: summaraden finns bara i fjolårets not
+    rad_f = _rad_med(HAN_FJOL, "Företagsinteckningar")
+    summa_f = " " * len("Företagsinteckningar") + rad_f[len("Företagsinteckningar"):]
+    res = _kor_med_fjol(tmp_path, HAN, _byt(HAN_FJOL, rad_f, rad_f + "\n" + summa_f), valda={"S8"})
+    assert _s8_ej(res) == []
+
+
+def test_redovisningsprinciper_med_annan_rubrik_och_avskrivningstider(tmp_path):
+    ar = _byt(HAN, "Not 1 Redovisningsprinciper", "Not 1 Redovisnings- och värderingsprinciper")
+    fjol = _byt(HAN_FJOL, "Inventarier, verktyg och installationer skrivs av över 5 år.\n",
+                "Tillämpade avskrivningstider:                                                               Antal år\n"
+                "Inventarier, verktyg och installationer                                                            5\n")
+    res = _kor_med_fjol(tmp_path, ar, fjol, valda={"S8"})
+    assert _s8_ej(res) == [], [k["text"] for k in _s8_ej(res)]

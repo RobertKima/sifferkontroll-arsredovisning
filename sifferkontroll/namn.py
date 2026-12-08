@@ -25,6 +25,12 @@ NAMNGIVNA_FRASER = [
     (r"\bfastighetsinteckning\b", "fastighetsinteckningar"),
     (r"^res\b", "resultat"),
     (r"\bfin\b", "finansiella"),
+] + [  # förfallotider i skuldnoter: samma uppgift skrivs olika mellan program och år ("5 år" / "fem år")
+    (r"^(?:(?:skulder|lån|belopp) )?(?:som )?(?:förfaller(?: till betalning)?|ska(?:ll)? betalas|betalas|amorteras) "
+     + tid + r"(?: efter balansdagen)?$", namn)
+    for tid, namn in [(r"senare än (?:fem|5) år", "förfaller senare än fem år"),
+                      (r"inom (?:ett|1) år", "förfaller inom ett år"),
+                      (r"(?:mellan )?(?:ett|1) (?:och |till )?(?:fem|5) år", "förfaller mellan ett och fem år")]
 ]
 SYNONYMER = [("periodiseringsfonder", "övriga obeskattade reserver")]
 DIAKRITER = set("åäöÅÄÖ")

@@ -15,6 +15,15 @@
 Rader paras på namn, aldrig på belopp. Ett namn som förekommer lika många gånger båda åren paras i ordning; annars
 med rubriken ovanför. En rad med jämförelsetal som inte finns i fjolårets årsredovisning kan inte kontrolleras (med
 skäl); är beloppet 0 stämmer det. En rad eller not i fjolårets årsredovisning som saknas i år redovisas också.
+
+Undantag som bara minskar bruset, aldrig täckningen:
+- En summarad (Summa, Totalt eller ett belopp utan text under andra rader) som bara finns ena året redovisas inte:
+  programmen skriver summarader olika, och raderna den summerar jämförs var för sig.
+- En not som inte finns i fjolårets årsredovisning ger en enda rad i listan, inte en per belopp. Beloppen i
+  jämförelsekolumnen är ändå inte kontrollerade mot fjolåret och blir gråa.
+- Redovisningsprinciperna jämförs inte: siffrorna där är avskrivningstider och liknande (år, procent), inte
+  belopp. Noten räknas som samma not även när rubriken skiljer ("Redovisningsprinciper" / "Redovisnings- och
+  värderingsprinciper"), så att den inte heller redovisas som saknad.
 """
 import re
 from datetime import date, timedelta
@@ -31,6 +40,14 @@ DELAR = {"resultatrakning": "resultaträkning", "balansrakning": "balansräkning
 def _etikett(r):
     """Radens text, eller vad raden är när den saknar text (en summa utan etikett)."""
     return r["text"] or ("summarad utan text" if r.get("summaord") else "rad utan text")
+
+
+def _ensam_summarad(t, r):
+    """Summarad (Summa, Totalt, eller belopp utan text) med andra beloppsrader ovanför i samma tabell."""
+    if not (r.get("summaord") == "stark" or (not r["text"].strip() and r.get("summaord"))):
+        return False
+    rader = [x for x in t["rader"] if x["typ"] == "belopp"]
+    return any(x is not r for x in rader[:rader.index(r)]) if r in rader else False
 
 
 def _fjolref(a, t, r, ki):
@@ -141,6 +158,8 @@ def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, sakna
                 continue
             ut.append(_jamfor_rad(x, k_a, y, k_f, tecken_fritt, vad))
             continue
+        if _ensam_summarad(t, r):
+            continue  # summaraden finns inte i fjol; raderna den summerar jämförs var för sig
         p = post("S8", a, t, r, k_a, text=f"{_etikett(r)}: jämförelsetal mot fjolårets {vad}",
                  jamfort_med=f"fjolårets {vad}")
         if c[0] == "varde" and c[1] == 0:
@@ -157,7 +176,7 @@ def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, sakna
         fa, ft, fr, _ = y
         k_f = kol_f(ft)
         c = cell(fr, k_f) if k_f is not None else ("tom",)
-        if c[0] != "varde" or c[1] == 0:
+        if c[0] != "varde" or c[1] == 0 or _ensam_summarad(ft, fr):
             continue
         ut.append(_overgripande(f"{fr['text']} ({formatera(c[1])}) i fjolårets {vad}",
                                 f"raden finns i fjolårets {vad} men inte i årets jämförelsekolumn",
@@ -174,8 +193,12 @@ def _rakningar(dok, fjol, ar, fg, ut):
                       lambda t: kolumn_for_ar(t, fg, 0), tecken_fritt, vad, ut)
 
 
+PRINCIPER = "redovisningsprinciper"
+
+
 def _notrubrik(n):
-    return namnnyckel(re.sub(r"^\s*not\s+\d{1,3}\s*[.:–-]?\s*", "", n or "", flags=re.I))
+    nyckel = namnnyckel(re.sub(r"^\s*not\s+\d{1,3}\s*[.:–-]?\s*", "", n or "", flags=re.I))
+    return PRINCIPER if "principer" in nyckel else nyckel
 
 
 def _noter(dok):
@@ -199,8 +222,11 @@ def _noter(dok):
 
 def _jamfor_noter(dok, fjol, fg, ut):
     na, nf = _noter(dok), _noter(fjol)
+    for n in (na, nf):
+        n.pop(PRINCIPER, None)  # avskrivningstider och liknande är inga belopp
     for nyckel, (nr, rubrik, tabeller) in na.items():
         if nyckel not in nf:
+            ej = []  # (avsnitt, tabell, rad, kolumn) med jämförelsetal som inte kan kontrolleras
             for a, t in tabeller:
                 k_a = kolumn_for_ar(t, fg, 1)
                 if k_a is None:
@@ -209,14 +235,22 @@ def _jamfor_noter(dok, fjol, fg, ut):
                     c = cell(r, k_a)
                     if r["typ"] != "belopp" or c[0] == "tom":
                         continue
-                    p = post("S8", a, t, r, k_a, text=f"{_etikett(r)}: jämförelsetal mot fjolårets not",
-                             jamfort_med="fjolårets noter")
                     if c[0] == "varde" and c[1] == 0:
+                        p = post("S8", a, t, r, k_a, text=f"{_etikett(r)}: jämförelsetal mot fjolårets not",
+                                 jamfort_med="fjolårets noter")
                         ut.append(dict(p, status="stammer", beraknat=0, differens=0,
                                        anmarkning="noten finns inte i fjolårets årsredovisning; 0 stämmer"))
                     else:
-                        ut.append(dict(p, status="kan_ej_kontrolleras",
-                                       orsak=f"noten {rubrik!r} finns inte i fjolårets årsredovisning"))
+                        ej.append((a, t, r, k_a))
+            if ej:  # en rad för hela noten, inte en per belopp
+                a, t, r, k_a = ej[0]
+                p = post("S8", a, t, r, k_a, text=f"{rubrik}: jämförelsetalen i noten mot fjolåret",
+                         jamfort_med="fjolårets noter",
+                         omfattar=[[x[1]["id"], x[2]["nr"], x[3]] for x in ej[1:]])
+                antal = f"{len(ej)} belopp" if len(ej) > 1 else "ett belopp"
+                ut.append(dict(p, status="kan_ej_kontrolleras",
+                               orsak=f"noten finns inte i fjolårets årsredovisning; jämförelsekolumnen ({antal}) "
+                                     "kan inte kontrolleras mot fjolåret"))
             continue
         _, _, fg_tabeller = nf[nyckel]
         _jamfor_rader(_rader(dok, "noter", tabeller), _rader(fjol, "noter", fg_tabeller),

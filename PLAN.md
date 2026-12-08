@@ -152,7 +152,7 @@ Varje portad fil får en rad överst om varifrån den kommer (fil och version), 
 | 2 | S3–S8 + Excel-rapport + plugin med ett kommando | Klar 2026-12-08 (bara påhittade testfiler; testpaketets alla kända fel hittas) |
 | 2b | Skannade pdf:er: sidbilder, två oberoende avläsningar, jämförelse i kod | Klar 2026-12-08 (prövat med genererade sidbilder och läsningar ur facit; Claudes avläsning av riktiga skanningar är inte prövad) |
 | 2c | Varianter för programmen och signeringsverktygen i systemkartläggningen | Klar 2026-12-08 (0.3.1; generiska varianter, inte riktiga pdf:er från programmen) |
-| 3 | Pilot hos About Value och Grissle, S9, rättningar | Pågår v. 51–52 (0.3.2–0.3.3, 2026-12-08: rättningar efter Grissles två första årsredovisningar; del av en post som är större än posten markeras som avvikelse; grönt bara när allt som prövades stämmer; byte kr/tkr och olika decimaler noteras) |
+| 3 | Pilot hos About Value och Grissle, S9, rättningar | Pågår v. 51–52 (0.3.2–0.3.4, 2026-12-08: rättningar efter Grissles två första årsredovisningar; del av en post som är större än posten markeras som avvikelse; grönt bara när allt som prövades stämmer; byte kr/tkr och olika decimaler noteras; mindre brus i jämförelsen med fjolåret: förfallotider paras oavsett formulering, en rad per not som saknas i fjol, ensamma summarader och redovisningsprinciperna jämförs inte) |
 | 4 | Utökad testgrupp (Henrik), skannade pdf:er från Bolagsverket i skarp miljö | Före årsskiftet |
 | 5 | Bred utrullning till byråerna; separat beslut om tjänst med databas | Efter årsskiftet |
 

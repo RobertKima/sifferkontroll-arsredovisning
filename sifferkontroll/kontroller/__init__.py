@@ -59,7 +59,8 @@ def _avprickning(dokument, kontroller, fjolar=None):
         if k.get("tabell") is None:
             continue
         egen, delar = _inblandade(k)
-        for n in [egen] + delar:
+        omfattar = [tuple(c) for c in k.get("omfattar", [])]  # fler celler som samma ej gjorda kontroll gäller
+        for n in [egen] + delar + omfattar:
             index.setdefault(n, []).append(i)
         if k["status"] == "avviker":
             status[egen] = "avviker"
@@ -74,7 +75,8 @@ def _avprickning(dokument, kontroller, fjolar=None):
                 status.setdefault(n, "stammer")
                 stamde.setdefault(n, []).append(k["kontroll"])
         else:
-            orsak.setdefault(egen, []).append(k.get("orsak"))
+            for n in [egen] + omfattar:
+                orsak.setdefault(n, []).append(k.get("orsak"))
     celler = []
     for a in dokument["avsnitt"]:
         if not a.get("kontrolleras"):
