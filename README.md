@@ -4,7 +4,8 @@ Prickar av beloppen i en svensk årsredovisning: summor, balans, noter, eget kap
 jämförelsetal mot fjolåret. Oberoende av regelverk (K2, K3).
 
 Ersätter sifferdelen av pluginet `granskningsstod-arsredovisning` med en enklare kärna som läser av exakt det som
-står i årsredovisningen, utan uppställningsmall.
+står i årsredovisningen, utan uppställningsmall. En konverteringsmotor gör om pdf:en till ett gemensamt format;
+verktyget integreras inte med bokslutsprogram eller signeringsverktyg.
 
 **Status:** planering. Se [PLAN.md](PLAN.md).
 

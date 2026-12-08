@@ -51,7 +51,7 @@ gör den kvalificerade granskningen.
 
 1. **Läs av exakt.** Årsredovisningens egen uppställning är facit för strukturen. Ingen mall bestämmer var en rad
    hör hemma.
-2. **Normalisera först, kontrollera sedan.** All inläsning landar i ett gemensamt format. Kontrollerna vet inget om
+2. **Konvertera först, kontrollera sedan.** All inläsning landar i ett gemensamt format. Kontrollerna vet inget om
    Capego, Penneo eller pdf:er.
 3. **Kod räknar, AI räknar aldrig.** Alla kontroller är deterministiska Python. AI används bara för att starta
    körningen och, om vi tar med skannade pdf:er, för att läsa av sidbilder.
@@ -64,7 +64,7 @@ gör den kvalificerade granskningen.
 ## 5. Arkitektur
 
 ```
-pdf / xlsx ──► 1. Inläsning ──► 2. Normalisering ──► 3. Sifferkontroller ──► 4. Rapport (Excel)
+pdf / xlsx ──► 1. Inläsning ──► 2. Konvertering ───► 3. Sifferkontroller ──► 4. Rapport (Excel)
                textlager,        dokument/1:            summor, balans,          årsredovisningen rad
                sidtyp, lagning   sidor → tabeller →     korskopplingar,          för rad, varje belopp
                av kända fel      rader → belopp         jämförelse mot fjolår    färgat efter status
@@ -74,9 +74,12 @@ pdf / xlsx ──► 1. Inläsning ──► 2. Normalisering ──► 3. Siffe
 
 Öppnar pdf:en, lagar kända fel i textlagret och klassar sidorna (text, bild, tom). Excel-utkast läses blad för blad.
 
-### 5.2 Normaliseringsmotorn (kärnan i v1)
+### 5.2 Konverteringsmotorn (kärnan i v1)
 
-Gör om varje årsredovisning till samma format, `dokument/1`:
+Gör om varje årsredovisning till samma format, `dokument/1`. Det är **ingen systemintegration**: verktyget kopplar
+inte upp sig mot bokslutsprogram eller signeringsverktyg. Det läser bara den färdiga pdf:en (eller Excel-utkastet)
+som byrån redan har. Bokslutsprogrammen spelar roll bara för testningen, eftersom deras pdf:er ser olika ut och
+motorn måste klara alla varianter som pilotbyråerna använder.
 
 - **Avsnitt** som dokumentet själv rubricerar: förvaltningsberättelse, flerårsöversikt, eget kapital,
   resultatdisposition, resultaträkning, balansräkning, noter.
@@ -143,7 +146,7 @@ Varje portad fil får en rad överst om varifrån den kommer (fil och version), 
 | Fas | Innehåll | Mål |
 |---|---|---|
 | 0 | Repo, plan, återkoppling till piloten per mail | 2026-12-08 |
-| 1 | Inläsning + normaliseringsmotor + S1–S2 på testkorpusen | v. 50 |
+| 1 | Inläsning + konverteringsmotor + S1–S2 på testkorpusen | v. 50 |
 | 2 | S3–S8 + Excel-rapport + plugin med ett kommando | v. 51 |
 | 3 | Pilot hos About Value och Grissle, S9, rättningar | v. 51–52 |
 | 4 | Utökad testgrupp (Henrik), beslut om skannade pdf:er | Före årsskiftet |
