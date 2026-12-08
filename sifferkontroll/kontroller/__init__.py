@@ -60,14 +60,17 @@ def _avprickning(dokument, kontroller, fjolar=None):
             index.setdefault(n, []).append(i)
         if k["status"] == "avviker":
             status[egen] = "avviker"
-            if k.get("tom"):  # kontrollerad cell saknas (tom Totalt): markera raden den gäller
-                for d in delar:
+            for d in delar:
+                if k.get("tom"):  # kontrollerad cell saknas (tom Totalt): markera raden den gäller
                     status[d] = "avviker"
+                else:
+                    orsak.setdefault(d, []).append(f"ingår i {k['text']!r} (sida {k['sida']}), som avviker; det går "
+                                                   "inte att säga vilket belopp som är fel")
         elif k["status"] == "stammer":
             for n in [egen] + delar:
                 status.setdefault(n, "stammer")
         else:
-            orsak.setdefault(egen, k.get("orsak"))
+            orsak.setdefault(egen, []).append(k.get("orsak"))
     celler = []
     for a in dokument["avsnitt"]:
         if not a.get("kontrolleras"):
@@ -83,8 +86,9 @@ def _avprickning(dokument, kontroller, fjolar=None):
                           "sida": r["sida"], "text": r["text"], "kolumn": c["kolumn"], "belopp": c["text"],
                           "status": s, "kontroller": index.get(n, [])}
                     if s == "ej_kontrollerad":
-                        cl["orsak"] = orsak.get(n) or ("beloppet kunde inte läsas säkert" if c["osaker"]
-                                                       else _standardskal(a["typ"], fjolar))
+                        skal = list(dict.fromkeys(x for x in orsak.get(n, []) if x))
+                        cl["orsak"] = "; ".join(skal) or ("beloppet kunde inte läsas säkert" if c["osaker"]
+                                                          else _standardskal(a["typ"], fjolar))
                     celler.append(cl)
     return celler
 

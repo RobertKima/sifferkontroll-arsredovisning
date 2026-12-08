@@ -17,7 +17,7 @@ bolaget har obeskattade reserver kan soliditeten inte kontrolleras, eftersom den
 """
 import re
 
-from ..belopp import normalisera_namn
+from ..belopp import formatera, normalisera_namn
 from ..namn import jamforelsenamn
 from .gemensamt import cell, dokumentets_ar, hitta, hitta_namn, jamfor, jamfor_celler, kolumn_for_ar, post
 
@@ -113,7 +113,8 @@ def _soliditet(dokument, a, t, r, ki, artal, lage):
     p["mot"] = {"avsnitt": ek[0]["id"], "tabell": ek[1]["id"], "rad": ek[2]["nr"], "sida": ek[2]["sida"],
                 "text": ek[2]["text"], "kolumn": k_ek}
     p["delar"] = [[ek[1]["id"], ek[2]["nr"], k_ek], [bo[1]["id"], bo[2]["nr"], k_bo]]
-    p["formel"] = (f"(eget kapital + {round((andel or 0) * 100, 1)} % av obeskattade reserver) / summa tillgångar"
+    procent = formatera(round((andel or 0) * 100, 1))
+    p["formel"] = (f"(eget kapital + {procent} % av obeskattade reserver) / summa tillgångar"
                    if obes else "eget kapital / summa tillgångar")
     return dict(p, **res)
 

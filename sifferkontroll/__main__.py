@@ -2,7 +2,7 @@
 
 Användning:
     python -m sifferkontroll <årsredovisning.pdf|.xlsx|.txt> [--fjolar <fjolårets årsredovisning>]
-                             [--dokument dokument.json] [--ut kontroller.json]
+                             [--rapport rapport.xlsx] [--dokument dokument.json] [--ut kontroller.json]
 
 Slutkod 0: inga avvikelser. 1: minst en avvikelse. 3: filen gick inte att läsa (orsaken skrivs ut).
 """
@@ -11,7 +11,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import kontroller
+from . import kontroller, rapport
 from .belopp import formatera
 from .inlasning import LasFel, las
 from .konvertering import konvertera
@@ -58,6 +58,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="sifferkontroll", description="Sifferkontroll av en årsredovisning.")
     ap.add_argument("fil")
     ap.add_argument("--fjolar", help="fjolårets årsredovisning, för kontrollen av jämförelsetalen (S8)")
+    ap.add_argument("--rapport", help="skriv Excel-rapporten (utkast) hit")
     ap.add_argument("--dokument", help="skriv det konverterade dokumentet (dokument/1) hit")
     ap.add_argument("--ut", help="skriv kontrollerna (kontroller/1) hit")
     a = ap.parse_args(argv)
@@ -72,7 +73,11 @@ def main(argv=None):
         Path(a.dokument).write_text(json.dumps(dok, ensure_ascii=False, indent=1), encoding="utf-8")
     if a.ut:
         Path(a.ut).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    if a.rapport:
+        rapport.skriv(dok, res, a.rapport)
     print(sammanfattning(dok, res))
+    if a.rapport:
+        print(f"Rapport (utkast): {Path(a.rapport).resolve()}")
     return 1 if res["sammanfattning"]["avvikelser"] else 0
 
 
