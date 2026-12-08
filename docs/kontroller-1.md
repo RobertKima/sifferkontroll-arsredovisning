@@ -1,0 +1,65 @@
+# Sifferkontrollerna och formatet kontroller/1
+
+Kontrollerna läser bara [dokument/1](dokument-1.md). De är vanlig Python-kod: samma fil ger alltid samma svar, och
+ingen AI räknar. En kontroll som inte kan avgöra något säkert säger det, med skäl, i stället för att gissa.
+
+## Kontrollerna
+
+| Kod | Kontroll | Hur strukturen tas fram |
+|---|---|---|
+| S1 | Varje summarad = summan av raderna den omfattar (RR, BR, eget kapital, kassaflöde) | Ur tabellen själv: närmast föregående rader vars summa stämmer i flest kolumner, annars rubriken med samma namn |
+| S2 | Summa tillgångar = summa eget kapital och skulder | Två ankarrader på namn |
+| S3 | Årets resultat RR = BR = eget kapital-tabellen. Eget kapital-tabellen: utgång per kolumn mot BR, ingång mot BR:s jämförelsekolumn, och vågrätt (Totalt = summan av kolumnerna; en rad utan Totalt ska bli 0) | Kolumnrubrikerna paras med BR:s rader på namn ("Balanserat" = "Balanserat resultat", "Totalt" = "Summa eget kapital") |
+| S4 | Noterna mot RR/BR | Notnumret som står på raden. Notens summarad: Redovisat/Bokfört värde, annars Summa/Totalt, annars en ensam Utgående-rad. I RR godtas omvänt tecken (noter visar kostnader utan minus) |
+| S5 | Noternas summor | Som S1, inom varje not |
+| S6 | Flerårsöversikten mot RR/BR, årets och jämförelseårets kolumn; soliditeten räknas om | Namn med vanliga benämningar (Balansomslutning = Summa tillgångar). Andelen av obeskattade reserver läses ur årsredovisningens egen definition |
+| S7 | Resultatdispositionen mot BR (balanserat resultat, årets resultat), summa till förfogande och disponerat = summa | Den första Summa-raden skiljer medlen från dispositionen |
+| S8 | Jämförelsekolumnen mot fjolårets årsredovisning: RR, BR, noter, flerårsöversiktens äldre år, eget kapital (årets ingång = fjolårets utgång) | Rader paras på namn (`sifferkontroll/namn.py`), i ordning när namnet förekommer lika många gånger, annars med rubriken ovanför. Noter paras på rubrik, inte nummer. Körs bara med `--fjolar` |
+
+Kolumner hittas på året i kolumnrubriken ("2026", "2026-12-31", "2025/26"). Har en tabell inga årsrubriker står
+årets belopp först och jämförelseåret därefter.
+
+**Avrundning och enheter.** I kr måste beloppen vara exakt lika. I tkr och mkr godtas en enhet per rad. När två
+belopp står i olika enheter (flerårsöversikt i tkr, resultaträkning i kr) räknas de om till den grövre enheten och en
+enhet godtas. Procent jämförs med det antal decimaler som står (soliditet 58,0 godtar 57,95–58,05).
+
+## Resultatet: kontroller/1
+
+| Fält | Innehåll |
+|---|---|
+| `schema` | `"kontroller/1"` |
+| `kalla`, `fjolar` | årets fil och fjolårets (eller `null`) |
+| `kontroller` | en post per kontrollerad cell, se nedan |
+| `belopp` | en post per belopp i årsredovisningen, se nedan |
+| `sammanfattning` | antal kontroller per status, avvikelser, och antal belopp avprickade, avvikande och ej kontrollerade |
+
+### En kontroll
+
+| Fält | Innehåll |
+|---|---|
+| `kontroll` | `S1` ... `S8` |
+| `status` | `stammer`, `avviker` eller `kan_ej_kontrolleras` |
+| `avsnitt`, `avsnittstyp`, `tabell`, `rad`, `sida`, `kolumn`, `kolumnnamn` | cellen som kontrolleras. `null` för en S8-post som inte gäller en cell i årets årsredovisning (en not som bara finns i fjol) |
+| `text` | vad som kontrolleras, i klartext |
+| `angivet`, `beraknat`, `differens` | beloppet som står, det som det borde vara enligt kontrollen, och skillnaden |
+| `orsak` | varför det inte gick att kontrollera |
+| `rader` | S1, S5, S7: radnumren som summan omfattar |
+| `delar` | övriga celler `[tabell, rad, kolumn]` som kontrollen omfattar (vågrät summa, soliditet) |
+| `mot` | cellen i samma dokument som beloppet jämförs med `{avsnitt, tabell, rad, sida, text, kolumn}` |
+| `fjolar` | S8: cellen i fjolårets årsredovisning (`dokument: "fjolar"`) |
+| `jamfort_med` | "resultaträkningen", "fjolårets balansräkning" ... |
+| `avrundning`, `enhetsbyte`, `anmarkning` | när beloppen stämmer inom avrundning, står i olika enheter, eller stämmer med omvänt tecken |
+| `foljd_av` | S1/S5: summan stämmer när en avvikande delsumma räknas om; felet rapporteras bara på delsumman |
+| `formel` | S6 soliditet: hur den räknades |
+
+### Ett belopp
+
+| Fält | Innehåll |
+|---|---|
+| `avsnitt`, `avsnittstyp`, `tabell`, `rad`, `sida`, `text`, `kolumn`, `belopp` | var beloppet står och hur det står |
+| `status` | `stammer` (ingår i en kontroll som stämmer), `avviker` (det kontrollerade beloppet i en kontroll som avviker), `ej_kontrollerad` |
+| `orsak` | för `ej_kontrollerad`: skälet från kontrollen som inte kunde avgöra, annars att ingen kontroll omfattar beloppet |
+| `kontroller` | index i `kontroller` för alla kontroller som rör beloppet |
+
+Ett belopp som ingår i en summa som avviker prickas inte av: det är summan som avviker, men det går inte att säga
+vilken av raderna som är fel.

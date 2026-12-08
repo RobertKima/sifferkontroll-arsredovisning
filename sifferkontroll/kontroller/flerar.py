@@ -1,0 +1,160 @@
+# Idén och de vanliga benämningarna från granskningsstod-arsredovisning 0.5.34, skills/k2-granskning/scripts/
+# jamforelse.py (FLERAR_POSTER) och niva_a.py (soliditet, flr_namn, jamfor_belopp). Ändrat: raderna paras med
+# resultat- och balansräkningens egna rader på namn, inte med mallens nycklar; soliditetens andel av obeskattade
+# reserver läses ur årsredovisningens egen definition i stället för byråns nyckeltalsfil.
+"""S6: flerårsöversikten mot resultat- och balansräkningen.
+
+Årets och jämförelseårets kolumn i översikten jämförs med räkningarna. Raderna paras på namn med några vanliga
+benämningar (Balansomslutning = Summa tillgångar, Eget kapital = Summa eget kapital, Res. efter fin. poster =
+Resultat efter finansiella poster). Översikten är ofta i tkr och räkningarna i kr; då räknas kronbeloppet om och en
+tkr godtas.
+
+Soliditeten räknas om: (eget kapital + andel av obeskattade reserver) / summa tillgångar. Andelen läses ur
+årsredovisningens egen definition ("eget kapital och 79,4 % av obeskattade reserver"). Saknas definitionen och
+bolaget har obeskattade reserver kan soliditeten inte kontrolleras, eftersom den då kan räknas på två sätt.
+
+Äldre år i översikten finns inte i räkningarna. De stäms av mot fjolårets årsredovisning (S8).
+"""
+import re
+
+from ..belopp import normalisera_namn
+from ..namn import jamforelsenamn
+from .gemensamt import cell, dokumentets_ar, hitta, hitta_namn, jamfor, jamfor_celler, kolumn_for_ar, post
+
+# Vanliga benämningar i flerårsöversikten -> (del, mönster för raden i räkningen).
+BENAMNINGAR = [
+    (r"^(?:balansomslutning|summa tillgångar|totala tillgångar|tillgångar)$", "balansrakning", r"^summa tillgångar$"),
+    (r"^(?:eget kapital|summa eget kapital)$", "balansrakning", r"^summa eget kapital$"),
+    (r"^(?:rörelsens intäkter|rörelseintäkter|summa rörelseintäkter|intäkter)$", "resultatrakning",
+     r"^summa rörelseintäkter"),
+    (r"^årets resultat$", "resultatrakning", r"^årets resultat$"),
+]
+SOLIDITET = re.compile(r"^soliditet")
+ANDEL = re.compile(r"(\d{1,3}(?:[,.]\d+)?)\s*%\s*(?:av\s+)?(?:de\s+)?obeskattade reserver", re.I)
+
+
+def _rakningens_rad(dokument, namn):
+    """(avsnitt, tabell, rad) i resultat- eller balansräkningen som flerårsraden avser, eller None."""
+    n = jamforelsenamn(namn)
+    for monster, typ, mal in BENAMNINGAR:
+        if re.match(monster, n):
+            sista = typ == "resultatrakning" and mal.startswith("^årets")
+            return hitta(dokument, typ, mal, sista=sista)
+    for typ in ("resultatrakning", "balansrakning"):
+        x = hitta_namn(dokument, typ, namn)
+        if x:
+            return x
+    return None
+
+
+def _flerars_kolumner(tabell, ar):
+    """[(kolumnindex, år, läge)] för årets och jämförelseårets kolumn i översikten."""
+    ut = []
+    for artal, lage in ((ar, 0), (ar - 1 if ar else None, 1)):
+        ki = kolumn_for_ar(tabell, artal, lage)
+        if ki is not None:
+            ut.append((ki, artal, lage))
+    return ut
+
+
+def _andel_obeskattade(dokument):
+    """Andelen av obeskattade reserver som räknas som eget kapital enligt årsredovisningens definition, 0 när
+    definitionen bara nämner eget kapital, None när ingen definition finns."""
+    texter = [s["text"] for a in dokument["avsnitt"] if a["typ"] in ("flerarsoversikt", "forvaltningsberattelse")
+              for s in a.get("stycken", [])]
+    text = " ".join(texter)
+    m = ANDEL.search(text)
+    if m:
+        return float(m.group(1).replace(",", ".")) / 100
+    n = normalisera_namn(text)
+    if "soliditet" in n and "eget kapital" in n and "obeskattade" not in n and re.search(
+            r"balansomslutning|totala tillgångar|summa tillgångar", n):
+        return 0.0
+    return None
+
+
+def _soliditet(dokument, a, t, r, ki, artal, lage):
+    c = cell(r, ki)
+    if c[0] != "varde":
+        return None if c[0] == "tom" else dict(post("S6", a, t, r, ki), status="kan_ej_kontrolleras",
+                                                orsak="beloppet kunde inte läsas säkert")
+    ek = hitta(dokument, "balansrakning", r"^summa eget kapital$")
+    bo = hitta(dokument, "balansrakning", r"^summa tillgångar$")
+    obr = hitta(dokument, "balansrakning", r"^summa obeskattade reserver$")
+    p = post("S6", a, t, r, ki, text=f"{r['text']} räknad ur balansräkningen")
+    if not ek or not bo:
+        return dict(p, status="kan_ej_kontrolleras", orsak="summa eget kapital eller summa tillgångar saknas")
+    k_ek, k_bo = kolumn_for_ar(ek[1], artal, lage), kolumn_for_ar(bo[1], artal, lage)
+    v_ek, v_bo = cell(ek[2], k_ek) if k_ek is not None else ("tom",), cell(bo[2], k_bo) if k_bo is not None else ("tom",)
+    if v_ek[0] != "varde" or v_bo[0] != "varde" or not v_bo[1]:
+        return dict(p, status="kan_ej_kontrolleras", orsak="eget kapital eller summa tillgångar kunde inte läsas")
+    obes = 0
+    if obr:
+        k_ob = kolumn_for_ar(obr[1], artal, lage)
+        v_ob = cell(obr[2], k_ob) if k_ob is not None else ("tom",)
+        if v_ob[0] == "osaker":
+            return dict(p, status="kan_ej_kontrolleras", orsak="summa obeskattade reserver kunde inte läsas säkert")
+        obes = v_ob[1] if v_ob[0] == "varde" else 0
+    elif any(normalisera_namn(x[2]["text"]).startswith("obeskattade reserver") or
+             normalisera_namn(x[2]["text"]) in ("periodiseringsfonder", "ackumulerade överavskrivningar")
+             for x in _alla_br_rader(dokument)):
+        return dict(p, status="kan_ej_kontrolleras", orsak="obeskattade reserver finns men ingen summarad för dem")
+    andel = _andel_obeskattade(dokument)
+    if obes and andel is None:
+        return dict(p, status="kan_ej_kontrolleras",
+                    orsak="årsredovisningen anger inte hur obeskattade reserver räknas in i soliditeten")
+    beraknat = (v_ek[1] + obes * (andel or 0)) / v_bo[1] * 100
+    decimaler = 0 if float(c[1]).is_integer() and "," not in _celltext(r, ki) else 1
+    beraknat_avr = round(beraknat, decimaler)
+    tol = 0.5 * 10 ** -decimaler
+    res = jamfor(c[1], None, beraknat, None, belopp=False, tolerans=tol)
+    res["beraknat"] = beraknat_avr
+    res["differens"] = round(c[1] - beraknat_avr, decimaler)
+    p["mot"] = {"avsnitt": ek[0]["id"], "tabell": ek[1]["id"], "rad": ek[2]["nr"], "sida": ek[2]["sida"],
+                "text": ek[2]["text"], "kolumn": k_ek}
+    p["delar"] = [[ek[1]["id"], ek[2]["nr"], k_ek], [bo[1]["id"], bo[2]["nr"], k_bo]]
+    p["formel"] = (f"(eget kapital + {round((andel or 0) * 100, 1)} % av obeskattade reserver) / summa tillgångar"
+                   if obes else "eget kapital / summa tillgångar")
+    return dict(p, **res)
+
+
+def _celltext(r, ki):
+    return next((c["text"] for c in r.get("celler", []) if c["kolumn"] == ki), "")
+
+
+def _alla_br_rader(dokument):
+    return [(a, t, r) for a in dokument["avsnitt"] if a["typ"] == "balansrakning" for t in a["tabeller"]
+            for r in t["rader"]]
+
+
+def kontrollera(dokument):
+    ar = dokumentets_ar(dokument)
+    ut = []
+    for a in dokument["avsnitt"]:
+        if a["typ"] != "flerarsoversikt":
+            continue
+        for t in a["tabeller"]:
+            kolumner = _flerars_kolumner(t, ar)
+            for r in t["rader"]:
+                if r["typ"] != "belopp":
+                    continue
+                if SOLIDITET.match(normalisera_namn(r["text"])):
+                    for ki, artal, lage in kolumner:
+                        p = _soliditet(dokument, a, t, r, ki, artal, lage)
+                        if p:
+                            ut.append(p)
+                    continue
+                mal = _rakningens_rad(dokument, r["text"])
+                if mal is None:
+                    continue  # nyckeltal och rader som inte finns i räkningarna kontrolleras inte i version 1
+                for ki, artal, lage in kolumner:
+                    mk = kolumn_for_ar(mal[1], artal, lage)
+                    if mk is None:
+                        continue
+                    vad = "resultaträkningen" if mal[0]["typ"] == "resultatrakning" else "balansräkningen"
+                    p = jamfor_celler("S6", a, t, r, ki, *mal, mk, text=f"Flerårsöversikt: {r['text']} mot {vad}",
+                                      vad=vad)
+                    if p:
+                        ut.append(p)
+    return ut
+

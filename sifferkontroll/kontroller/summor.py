@@ -91,7 +91,7 @@ def _ankare(rubriker, text, stack_len):
     return None
 
 
-def kontrollera_tabell(avsnitt, tabell):
+def kontrollera_tabell(avsnitt, tabell, kontroll="S1"):
     if _decimaltabell(tabell):
         return []
     rader = tabell["rader"]
@@ -141,7 +141,7 @@ def kontrollera_tabell(avsnitt, tabell):
             m = None
         for c in r.get("celler", []):
             ki = c["kolumn"]
-            k = {"kontroll": "S1", "avsnitt": avsnitt["id"], "avsnittstyp": avsnitt["typ"], "tabell": tabell["id"],
+            k = {"kontroll": kontroll, "avsnitt": avsnitt["id"], "avsnittstyp": avsnitt["typ"], "tabell": tabell["id"],
                  "rad": r["nr"], "sida": r["sida"], "text": r["text"], "kolumn": ki, "kolumnnamn": namn.get(ki),
                  "angivet": c["varde"]}
             s = _cell(r, ki)
@@ -197,8 +197,8 @@ def kontrollera_tabell(avsnitt, tabell):
 def kontrollera(dokument):
     ut = []
     for a in dokument["avsnitt"]:
-        if not a.get("kontrolleras") or a["typ"] == "flerarsoversikt":
-            continue  # flerårsöversikten summeras inte; den stäms av mot räkningarna (S6)
+        if not a.get("kontrolleras") or a["typ"] in ("flerarsoversikt", "noter", "resultatdisposition"):
+            continue  # flerårsöversikten summeras inte (S6); noternas summor är S5, dispositionens S7
         for t in a["tabeller"]:
             ut.extend(kontrollera_tabell(a, t))
     return ut

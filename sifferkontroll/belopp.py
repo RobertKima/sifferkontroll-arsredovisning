@@ -103,10 +103,13 @@ def enhet_i_text(text: str):
     return None
 
 
-def formatera(v) -> str:
-    """Ett belopp som det skrivs i en årsredovisning: 1 234 567 och -1 234."""
+def formatera(v, decimaler=None) -> str:
+    """Ett belopp som det skrivs i en årsredovisning: 1 234 567 och -1 234. Med decimaler (procent, nyckeltal)
+    skrivs talet med så många decimaler: 58,0."""
     if v is None:
         return ""
+    if decimaler:
+        return f"{v:.{decimaler}f}".replace(".", ",")
     if isinstance(v, float) and not v.is_integer():
         return f"{v:.1f}".replace(".", ",")
     v = int(v)

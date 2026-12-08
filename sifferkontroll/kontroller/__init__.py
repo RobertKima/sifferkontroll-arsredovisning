@@ -1,30 +1,73 @@
 """Sifferkontrollerna. Alla körs på dokument/1 och är deterministiska: samma dokument ger samma svar.
 
 Status per kontroll: "stammer", "avviker" (med beräknat värde och differens) eller "kan_ej_kontrolleras" (med skäl).
+
+| Kod | Kontroll |
+|---|---|
+| S1 | summor och delsummor i alla tabeller utom noterna och flerårsöversikten |
+| S2 | balansräkningen går ihop |
+| S3 | årets resultat RR = BR = eget kapital; eget kapital-tabellen mot BR och vågrätt |
+| S4 | noterna mot RR/BR via notnumret på raden |
+| S5 | noternas summor |
+| S6 | flerårsöversikten mot RR/BR, soliditeten räknad |
+| S7 | resultatdispositionen mot BR, disponerat = summa |
+| S8 | jämförelsekolumnen mot fjolårets årsredovisning (bara när den anges) |
 """
 from collections import Counter
 
-from . import balans, summor
+from . import balans, disposition, eget_kapital, flerar, jamforelse, noter, notsummor, summor
 
-KONTROLLER = {"S1": summor.kontrollera, "S2": balans.kontrollera}
+KONTROLLER = {
+    "S1": summor.kontrollera,
+    "S2": balans.kontrollera,
+    "S3": eget_kapital.kontrollera,
+    "S4": noter.kontrollera,
+    "S5": notsummor.kontrollera,
+    "S6": flerar.kontrollera,
+    "S7": disposition.kontrollera,
+    "S8": jamforelse.kontrollera,
+}
 
 
-def _avprickning(dokument, kontroller):
-    """Status per belopp: "stammer" när beloppet ingår i en kontroll som stämmer (som summa eller del av den),
-    "avviker" när det är summan i en kontroll som avviker, annars "ej_kontrollerad"."""
-    status = {}
-    for k in kontroller:
-        if k["kontroll"] != "S1" and k["kontroll"] != "S2":
+def _inblandade(k):
+    """(egen cell, [celler som kontrollen omfattar]) som nycklar (tabell, rad, kolumn) i det kontrollerade
+    dokumentet. Celler i fjolårets årsredovisning räknas inte."""
+    egen = (k["tabell"], k["rad"], k["kolumn"])
+    delar = [(k["tabell"], r, k["kolumn"]) for r in k.get("rader", [])]
+    delar += [tuple(d) for d in k.get("delar", [])]
+    mot = k.get("mot")
+    if mot and mot.get("dokument") != "fjolar":
+        delar.append((mot["tabell"], mot["rad"], mot.get("kolumn", k["kolumn"])))
+    return egen, delar
+
+
+def _standardskal(avsnittstyp, fjolar):
+    if avsnittstyp == "flerarsoversikt" and not fjolar:
+        return "äldre år i flerårsöversikten kontrolleras mot fjolårets årsredovisning, som inte angavs"
+    return "ingen kontroll omfattar beloppet"
+
+
+def _avprickning(dokument, kontroller, fjolar=None):
+    """Status per belopp: "stammer" när beloppet ingår i en kontroll som stämmer (som summa, del av den eller
+    motpart), "avviker" när det är beloppet som kontrolleras i en kontroll som avviker, annars "ej_kontrollerad"
+    med skäl. Varje belopp får också listan över kontrollerna som rör det (index i kontroller)."""
+    status, index, orsak = {}, {}, {}
+    for i, k in enumerate(kontroller):
+        if k.get("tabell") is None:
             continue
-        nyckel = (k["tabell"], k["rad"], k["kolumn"])
+        egen, delar = _inblandade(k)
+        for n in [egen] + delar:
+            index.setdefault(n, []).append(i)
         if k["status"] == "avviker":
-            status[nyckel] = "avviker"
+            status[egen] = "avviker"
+            if k.get("tom"):  # kontrollerad cell saknas (tom Totalt): markera raden den gäller
+                for d in delar:
+                    status[d] = "avviker"
         elif k["status"] == "stammer":
-            status.setdefault(nyckel, "stammer")
-            for rnr in k.get("rader", []):
-                status.setdefault((k["tabell"], rnr, k["kolumn"]), "stammer")
-            if "mot" in k:
-                status.setdefault((k["mot"]["tabell"], k["mot"]["rad"], k["kolumn"]), "stammer")
+            for n in [egen] + delar:
+                status.setdefault(n, "stammer")
+        else:
+            orsak.setdefault(egen, k.get("orsak"))
     celler = []
     for a in dokument["avsnitt"]:
         if not a.get("kontrolleras"):
@@ -34,24 +77,35 @@ def _avprickning(dokument, kontroller):
                 for c in r.get("celler", []):
                     if c["varde"] is None and not c["osaker"]:
                         continue
-                    s = status.get((t["id"], r["nr"], c["kolumn"]), "ej_kontrollerad")
-                    celler.append({"avsnitt": a["id"], "avsnittstyp": a["typ"], "tabell": t["id"], "rad": r["nr"],
-                                   "sida": r["sida"], "text": r["text"], "kolumn": c["kolumn"], "belopp": c["text"],
-                                   "status": s})
+                    n = (t["id"], r["nr"], c["kolumn"])
+                    s = status.get(n, "ej_kontrollerad")
+                    cl = {"avsnitt": a["id"], "avsnittstyp": a["typ"], "tabell": t["id"], "rad": r["nr"],
+                          "sida": r["sida"], "text": r["text"], "kolumn": c["kolumn"], "belopp": c["text"],
+                          "status": s, "kontroller": index.get(n, [])}
+                    if s == "ej_kontrollerad":
+                        cl["orsak"] = orsak.get(n) or ("beloppet kunde inte läsas säkert" if c["osaker"]
+                                                       else _standardskal(a["typ"], fjolar))
+                    celler.append(cl)
     return celler
 
 
-def kor(dokument, valda=None):
+def kor(dokument, valda=None, fjolar=None):
+    """Kör kontrollerna (alla, eller koderna i valda). fjolar = fjolårets årsredovisning som dokument/1, för S8."""
     kontroller = []
     for kod, fn in KONTROLLER.items():
-        if valda is None or kod in valda:
+        if valda is not None and kod not in valda:
+            continue
+        if getattr(fn, "behover_fjolar", False):
+            kontroller.extend(fn(dokument, fjolar=fjolar))
+        else:
             kontroller.extend(fn(dokument))
-    celler = _avprickning(dokument, kontroller)
+    celler = _avprickning(dokument, kontroller, fjolar)
     antal = Counter(k["status"] for k in kontroller)
     beloppstatus = Counter(c["status"] for c in celler)
     return {
         "schema": "kontroller/1",
         "kalla": dokument["kalla"],
+        "fjolar": fjolar["kalla"] if fjolar else None,
         "kontroller": kontroller,
         "belopp": celler,
         "sammanfattning": {

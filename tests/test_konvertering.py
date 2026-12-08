@@ -113,4 +113,7 @@ def test_excelutkast(tmp_path):
     rr = next(a for a in dok["avsnitt"] if a["typ"] == "resultatrakning")["tabeller"][0]
     assert rr["notkolumn"] and [k["namn"] for k in rr["kolumner"]] == ["2026", "2025"]
     res = kontroller.kor(dok)
-    assert [k["status"] for k in res["kontroller"]] == ["stammer", "stammer"]
+    assert [k["status"] for k in res["kontroller"] if k["kontroll"] == "S1"] == ["stammer", "stammer"]
+    # Raden hänvisar till not 2, som inte finns i utkastet.
+    assert {(k["kontroll"], k["status"]) for k in res["kontroller"] if k["kontroll"] != "S1"} == {
+        ("S4", "kan_ej_kontrolleras")}

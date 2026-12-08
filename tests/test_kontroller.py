@@ -1,4 +1,4 @@
-"""S1 och S2: noll falska larm på rena årsredovisningar i alla format, och varje planterat fel hittas."""
+"""S1–S7: noll falska larm på rena årsredovisningar i alla format, och varje planterat fel hittas."""
 import pytest
 from conftest import RENA, text
 from varianter import VARIANTER, plantera
@@ -37,7 +37,9 @@ def test_testpaketets_planterade_fel(kor):
     _, res = kor(text("k2-testpaket", "arsredovisning_2026.txt"))
     fel = _avvikelser(res)
     assert [(k["kontroll"], k["text"], k["angivet"], k["beraknat"]) for k in fel] == [
-        ("S1", "Summa rörelsekostnader", -7760000, -7770000)]
+        ("S1", "Summa rörelsekostnader", -7760000, -7770000),
+        ("S6", "Flerårsöversikt: Nettoomsättning mot resultaträkningen", 8540, 8450),
+        ("S6", "Soliditet (%) räknad ur balansräkningen", 47.6, 58.0)]
     folj = next(k for k in res["kontroller"] if k["text"] == "Rörelseresultat" and k["kolumn"] == 0)
     assert folj["status"] == "stammer" and folj["foljd_av"]
 
@@ -50,8 +52,10 @@ PLANTERADE = [
     (("Leverantörsskulder", 1, -20000, 1), [("S1", "Summa kortfristiga skulder", 1)]),
     (("Övriga externa kostnader", 0, -3000, 1), [("S1", "Summa rörelsekostnader", 0)]),
     (("Årets resultat", 0, 10, 1), None),  # första förekomsten är i eget kapital-tabellen; avgörs nedan
-    (("Utgående anskaffningsvärden", 0, 50000, 1), [("S1", "Utgående anskaffningsvärden", 0)]),
-    (("Belopp vid årets utgång", 0, 1000, 1), [("S1", "Belopp vid årets utgång", 0)]),
+    (("Utgående anskaffningsvärden", 0, 50000, 1), [("S5", "Utgående anskaffningsvärden", 0)]),
+    (("Belopp vid årets utgång", 0, 1000, 1), [("S1", "Belopp vid årets utgång", 0),
+                                               ("S3", "Belopp vid årets utgång: Totalt = summan av kolumnerna", 3),
+                                               ("S3", "Belopp vid årets utgång", 0)]),
 ]
 
 
@@ -89,7 +93,11 @@ def test_arets_resultat_i_resultatrakningen(kor):
     forekomst = sum(1 for r in rader[:ar_rad + 1] if r.strip().startswith("Årets resultat"))
     t2, _ = plantera(t, "Årets resultat", 0, 10, forekomst)
     _, res = kor(t2)
-    assert [(k["kontroll"], k["text"], k["kolumn"]) for k in _avvikelser(res)] == [("S1", "Årets resultat", 0)]
+    assert [(k["kontroll"], k["text"], k["kolumn"]) for k in _avvikelser(res)] == [
+        ("S1", "Årets resultat", 0),
+        ("S3", "Årets resultat i balansräkningen mot resultaträkningen", 0),
+        ("S3", "Årets resultat", 2),  # eget kapital-tabellen, kolumnen Årets resultat
+        ("S3", "Årets resultat", 3)]  # och Totalt
 
 
 def test_samma_indata_ger_samma_svar(kor):
