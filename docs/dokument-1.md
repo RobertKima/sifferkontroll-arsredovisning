@@ -1,0 +1,67 @@
+# Formatet dokument/1
+
+Konverteringsmotorn gör om varje årsredovisning till det här formatet, oavsett om den kommer som pdf (från
+vilket bokslutsprogram eller signeringsverktyg som helst), Excel-utkast eller textfil. Kontrollerna läser bara
+dokument/1 och vet inget om filformat.
+
+Motorn läser av det som står, i den ordning det står. Den använder ingen uppställningsmall och flyttar aldrig en
+rad. Ett belopp som inte går att tolka säkert får `osaker: true` och en varning; det räknas aldrig som ett tal.
+
+## Dokumentet
+
+| Fält | Innehåll |
+|---|---|
+| `schema` | `"dokument/1"` |
+| `kalla`, `format` | filen och `pdf`, `excel` eller `text` |
+| `bolag`, `orgnr`, `rakenskapsar` | ur första sidan (`rakenskapsar` = `{start, slut}`), eller `null` |
+| `enhet` | dokumentets enhet: `kr`, `tkr` eller `mkr` ("Om inte annat särskilt anges ...") |
+| `lagningar` | vad inläsningen lagade i pdf:ens textlager (formulärsidor, felkodade å/ä/ö, stämplar) |
+| `skannade_sidor` | sidor som bara är bild och inte kunde läsas |
+| `avsnitt` | årsredovisningens delar i ordning, se nedan |
+| `varningar` | `{sida, text}` för sådant som inte kunde läsas säkert |
+
+## Avsnitt
+
+En del av årsredovisningen, som dokumentet självt rubricerar den. `typ` är en av `inledning`,
+`forvaltningsberattelse`, `flerarsoversikt`, `eget_kapital`, `resultatdisposition`, `resultatrakning`,
+`balansrakning`, `kassaflodesanalys`, `noter`, `underskrifter`, `revisionsberattelse`, `innehall`.
+
+| Fält | Innehåll |
+|---|---|
+| `id` | `a1`, `a2`, ... |
+| `rubrik`, `sidor` | rubriken som den står och sidorna delen finns på |
+| `kontrolleras` | `true` för delar med tabeller som sifferkontrollerna läser |
+| `tabeller` | se nedan |
+| `stycken` | löptext `{sida, text}` (för kontrollen av belopp i text, fas 3) |
+
+En rubrik som står direkt före en annan rubrik är en rad i innehållsförteckningen och startar ingen del. En rubrik
+som upprepas på nästa sida ("Balansräkning" igen) fortsätter samma del.
+
+## Tabell
+
+| Fält | Innehåll |
+|---|---|
+| `id` | `t1`, `t2`, ... unikt i dokumentet |
+| `rubrik`, `not` | notens rubrik och nummer för en nottabell, annars `null` |
+| `enhet` | tabellens enhet: från kolumnrubriken ("Belopp i tkr"), raden före tabellen, delens rubrik eller dokumentet |
+| `notkolumn` | `true` när tabellen har en kolumn med notnummer |
+| `kolumner` | `{index, namn, hoger}`: beloppskolumnerna från vänster; `namn` från kolumnrubrikerna, `hoger` = högerkantens läge |
+| `rader` | se nedan |
+
+Kolumnerna hittas där beloppen står: högerkanterna grupperas, och två grupper som aldrig står på samma rad och
+ligger nära varandra är samma kolumn (kolumner som flyttar sig lite mellan sidor). En kolumn med bara små heltal
+under rubriken Not är notkolumnen.
+
+## Rad
+
+| Fält | Innehåll |
+|---|---|
+| `nr` | radens nummer i tabellen, från 1 |
+| `sida`, `radnr` | var raden står i filen |
+| `typ` | `rubrik` (text utan belopp) eller `belopp` |
+| `text` | etiketten som den står; en etikett som brutits på två rader är ihopslagen (`skarvad_fran_rad`) |
+| `not` | notnummer som text (`"2"`, `"4, 5"`) eller `null` |
+| `summaord` | `stark` (Summa, Totalt), `svag` (Årets resultat, Utgående ..., Redovisat värde) eller `null` |
+| `celler` | `{kolumn, text, varde, osaker}` per belopp; en tom cell finns inte med, ett tankstreck är 0 |
+
+`summaord` säger bara vad namnet brukar betyda. Sifferkontrollen avgör om raden är en summa.

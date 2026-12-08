@@ -146,7 +146,7 @@ Varje portad fil får en rad överst om varifrån den kommer (fil och version), 
 | Fas | Innehåll | Mål |
 |---|---|---|
 | 0 | Repo, plan, återkoppling till piloten per mail | 2026-12-08 |
-| 1 | Inläsning + konverteringsmotor + S1–S2 på testkorpusen | v. 50 |
+| 1 | Inläsning + konverteringsmotor + S1–S2 på testkorpusen | Klar 2026-12-08 (bara påhittade testfiler) |
 | 2 | S3–S8 + Excel-rapport + plugin med ett kommando | v. 51 |
 | 3 | Pilot hos About Value och Grissle, S9, rättningar | v. 51–52 |
 | 4 | Utökad testgrupp (Henrik), beslut om skannade pdf:er | Före årsskiftet |

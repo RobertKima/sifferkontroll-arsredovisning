@@ -1,0 +1,192 @@
+=== SIDA 1 ===
+Årsredovisning för Konsultbolaget Exempel Elva AB
+
+559999-0011
+Räkenskapsåret 2026-01-01 – 2026-12-31
+
+Fiktivt testbolag. Årsredovisningen är konstruerad för test av granskningsstöd och avser inget verkligt företag.
+Styrelsen avger följande årsredovisning. Om inte annat särskilt anges, redovisas alla belopp i tusentals kronor
+(tkr).
+
+
+Innehåll
+Förvaltningsberättelse
+Resultaträkning
+Balansräkning
+Noter
+Underskrifter
+=== SIDA 2 ===
+Förvaltningsberättelse
+
+Verksamheten
+
+Allmänt om verksamheten
+Konsultbolaget Exempel Elva AB erbjuder IT-konsulttjänster inom systemutveckling, integration och projektledning
+till företag och offentlig verksamhet, främst i Stockholmsregionen.
+Bolaget har sitt säte i Stockholm.
+
+Väsentliga händelser under räkenskapsåret
+Nettoomsättningen ökade till 14 212 tkr (13 486 tkr) till följd av två nya ramavtal med offentliga beställare.
+Medelantalet anställda ökade med en person.
+
+Flerårsöversikt
+Belopp i tkr                                                     2026                    2025                   2024                    2023
+Nettoomsättning                                                14 213                 13 486                  12 390                 11 050
+Resultat efter finansiella poster                               1 098                   1 107                  1 028                     905
+Soliditet (%)                                                     64,1                   64,9                    66,0                   63,2
+Soliditet: justerat eget kapital (eget kapital och 79,4 % av obeskattade reserver) i procent av balansomslutningen.
+
+Förändringar i eget kapital
+Belopp i tkr                                             Aktiekapital             Balanserat          Årets resultat                  Totalt
+                                                                                     resultat
+Belopp vid årets ingång                                            100                  2 537                     733                 3 370
+Utdelning                                                                                -700                                           -700
+Balanseras i ny räkning                                                                   733                    -733
+Årets resultat                                                                                                    711                    711
+Belopp vid årets utgång                                            100                  2 570                     711                 3 381
+
+Resultatdisposition
+Styrelsen föreslår att till förfogande stående vinstmedel (tkr):
+Balanserat resultat                                                                                                                   2 570
+Årets resultat                                                                                                                           711
+Summa                                                                                                                                 3 281
+disponeras så att
+till aktieägarna utdelas                                                                                                                 750
+i ny räkning överförs                                                                                                                 2 531
+Summa                                                                                                                                 3 281
+Styrelsen anser att den föreslagna utdelningen är försvarlig med hänsyn till de krav som verksamhetens art,
+omfattning och risker ställer på storleken av det egna kapitalet, bolagets konsolideringsbehov, likviditet och
+ställning i övrigt.
+Beträffande bolagets resultat och ställning i övrigt hänvisas till efterföljande resultat- och balansräkning med noter.
+=== SIDA 3 ===
+Resultaträkning
+Belopp i tkr                                                                            Not         2026-01-01–             2025-01-01–
+                                                                                                     2026-12-31              2025-12-31
+
+Rörelseintäkter, lagerförändringar m.m.
+Nettoomsättning                                                                                           14 212                  13 486
+Övriga rörelseintäkter                                                                                         46                      41
+Summa rörelseintäkter, lagerförändringar m.m.                                                             14 258                  13 527
+Rörelsekostnader
+Övriga externa kostnader                                                                                  -4 226                  -4 278
+Personalkostnader                                                                        2                -8 826                  -8 040
+Av- och nedskrivningar av materiella och immateriella anläggningstillgångar                                  -118                    -110
+Summa rörelsekostnader                                                                                   -13 170                 -12 428
+Rörelseresultat                                                                                            1 088                   1 099
+Finansiella poster
+Övriga ränteintäkter och liknande resultatposter                                                               12                       9
+Räntekostnader och liknande resultatposter                                                                     -2                      -1
+Summa finansiella poster                                                                                       10                       8
+Resultat efter finansiella poster                                                                          1 098                   1 107
+Bokslutsdispositioner
+Förändring av periodiseringsfonder                                                                           -200                    -180
+Summa bokslutsdispositioner                                                                                  -200                    -180
+Resultat före skatt                                                                                          898                     927
+Skatter
+Skatt på årets resultat                                                                                      -187                    -194
+Årets resultat                                                                                               711                     733
+=== SIDA 4 ===
+Balansräkning
+Belopp i tkr                                                                       Not          2026-12-31             2025-12-31
+
+TILLGÅNGAR
+Anläggningstillgångar
+Materiella anläggningstillgångar
+Inventarier, verktyg och installationer                                             3                   309                   287
+Summa materiella anläggningstillgångar                                                                  309                   287
+Summa anläggningstillgångar                                                                             309                   287
+Omsättningstillgångar
+Kortfristiga fordringar
+Kundfordringar                                                                                       2 046                  1 905
+Övriga fordringar                                                                                        51                     38
+Förutbetalda kostnader och upplupna intäkter                                                            212                   194
+Summa kortfristiga fordringar                                                                        2 309                  2 137
+Kassa och bank
+Kassa och bank                                                                                       3 851                  3 701
+Summa kassa och bank                                                                                 3 851                  3 701
+Summa omsättningstillgångar                                                                          6 160                  5 838
+SUMMA TILLGÅNGAR                                                                                     6 469                  6 125
+=== SIDA 5 ===
+Balansräkning
+Belopp i tkr                                                                       Not          2026-12-31             2025-12-31
+
+EGET KAPITAL OCH SKULDER
+Eget kapital
+Bundet eget kapital
+Aktiekapital                                                                                            100                    100
+Summa bundet eget kapital                                                                               100                    100
+Fritt eget kapital
+Balanserat resultat                                                                                   2 570                  2 537
+Årets resultat                                                                                          711                    733
+Summa fritt eget kapital                                                                              3 281                  3 270
+Summa eget kapital                                                                                    3 381                  3 370
+Obeskattade reserver
+Periodiseringsfonder                                                                                    965                    765
+Summa obeskattade reserver                                                                              965                    765
+Kortfristiga skulder
+Leverantörsskulder                                                                                      438                    455
+Skatteskulder                                                                                            44                     26
+Övriga skulder                                                                                          784                    726
+Upplupna kostnader och förutbetalda intäkter                                                            857                    783
+Summa kortfristiga skulder                                                                            2 123                  1 990
+SUMMA EGET KAPITAL OCH SKULDER                                                                        6 469                  6 125
+=== SIDA 6 ===
+Noter
+
+Not 1 Redovisningsprinciper
+Årsredovisningen har upprättats i enlighet med årsredovisningslagen och BFNAR 2016:10 Årsredovisning i mindre
+företag (K2).
+Redovisningsprinciperna är oförändrade jämfört med föregående år.
+Tjänsteuppdrag på löpande räkning redovisas som intäkt i takt med att arbetet utförs.
+Materiella anläggningstillgångar redovisas till anskaffningsvärde minskat med ackumulerade avskrivningar.
+Avskrivning sker linjärt över den bedömda nyttjandeperioden.
+Inventarier, verktyg och installationer skrivs av över 5 år.
+Fordringar har tagits upp till de belopp som de beräknas bli betalda med.
+Övriga tillgångar och skulder har värderats till nominellt belopp om inget annat anges.
+
+Not 2 Medelantal anställda
+                                                                                                            2026                    2025
+Medelantalet anställda                                                                                          9                      8
+
+Not 3 Inventarier, verktyg och installationer
+                                                                                                            2026                    2025
+Ingående anskaffningsvärden                                                                                  725                     640
+Inköp                                                                                                        140                      85
+Utgående anskaffningsvärden                                                                                  865                     725
+
+Ingående avskrivningar                                                                                      -438                    -328
+Årets avskrivningar                                                                                         -118                    -110
+Utgående avskrivningar                                                                                      -556                    -438
+
+Redovisat värde                                                                                              309                     287
+
+Not 4 Ställda säkerheter
+                                                                                                            2026                    2025
+Företagsinteckningar                                                                                       1 000                   1 000
+
+Not 5 Eventualförpliktelser
+Bolaget har inga eventualförpliktelser.
+
+
+Underskrifter
+Stockholm den 12 mars 2027
+
+
+
+________________________________
+Maria Exempelsson
+Styrelseordförande
+
+________________________________
+Johan Testberg
+Styrelseledamot
+
+________________________________
+Sara Provsson
+Verkställande direktör
+Min revisionsberättelse har lämnats den 19 mars 2027.
+
+
+________________________________
+Karin Fiktivsson
+Auktoriserad revisor

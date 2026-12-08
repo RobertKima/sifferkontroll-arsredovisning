@@ -1,0 +1,224 @@
+"""Varianter av testårsredovisningarna: samma siffror i andra format, och planterade fel.
+
+Varianterna härmar det som skiljer mellan bokslutsprogram och signeringsverktyg: kolumner som flyttar sig mellan
+sidor, ojämna högerkanter, kostnader utan minustecken, negativa belopp inom parentes, ingen notkolumn, etiketter
+som bryts på två rader, versaler, signeringsstämpel i marginalen, sidbrytning mitt i resultaträkningen och
+tankstreck för noll. Alla bolag är påhittade.
+"""
+import random
+import re
+
+from sifferkontroll.belopp import formatera
+from sifferkontroll.konvertering.rader import tolka_rad
+
+SIDA = re.compile(r"^=== SIDA (\d+) ===$")
+
+
+def _sidor(text):
+    """[(sidnummer, [rader])] ur en text med sidmarkeringar."""
+    ut = []
+    for rad in text.splitlines():
+        m = SIDA.match(rad)
+        if m:
+            ut.append([int(m.group(1)), []])
+        elif ut:
+            ut[-1][1].append(rad)
+    return ut
+
+
+def _text(sidor):
+    return "\n".join(f"=== SIDA {nr} ===\n" + "\n".join(rader) for nr, rader in sidor) + "\n"
+
+
+def _sida_med(sidor, rubrik):
+    """Sidan där delen med rubriken har belopp (inte innehållsförteckningen)."""
+    for i, (_, rader) in enumerate(sidor):
+        if any(r.strip() == rubrik for r in rader) and any(_beloppsfalt(r) for r in rader):
+            return i
+    raise ValueError(rubrik)
+
+
+def _beloppsfalt(rad):
+    r = tolka_rad(1, 1, rad)
+    return [f for f in r.falt if f.typ in ("belopp", "not")]
+
+
+def _forsta_lucka_fore(rad, pos):
+    """Index i raden mitt i den sista luckan med minst två blanksteg före pos."""
+    m = None
+    for x in re.finditer(r" {2,}", rad[:pos]):
+        m = x
+    return (m.start() + 1) if m else None
+
+
+def kolumnskift(text, rubrik, delta):
+    """Flytta alla belopp på sidan med rubriken delta tecken åt höger, som när ett program lägger kolumnerna
+    olika på olika sidor."""
+    sidor = _sidor(text)
+    i = _sida_med(sidor, rubrik)
+    ny = []
+    for rad in sidor[i][1]:
+        falt = _beloppsfalt(rad)
+        perioder = [f for f in tolka_rad(1, 1, rad).falt if f.typ == "period"]
+        forsta = min([f.start for f in falt + perioder], default=None)
+        lucka = _forsta_lucka_fore(rad, forsta) if forsta else None
+        ny.append(rad[:lucka] + " " * delta + rad[lucka:] if lucka else rad)
+    sidor[i][1] = ny
+    return _text(sidor)
+
+
+def jitter(text, fro=1):
+    """Högerkanterna hamnar en tecken fel här och var, som i pypdf:s layoutläge."""
+    rnd = random.Random(fro)
+    ut = []
+    for rad in text.splitlines():
+        falt = _beloppsfalt(rad)
+        if not falt or SIDA.match(rad):
+            ut.append(rad)
+            continue
+        for f in sorted(falt, key=lambda f: -f.start):
+            d = rnd.choice((-1, 0, 1))
+            if d == 1:
+                rad = rad[:f.start] + " " + rad[f.start:]
+            elif d == -1 and rad[f.start - 3:f.start] == "   ":
+                rad = rad[:f.start - 1] + rad[f.start:]
+        ut.append(rad)
+    return "\n".join(ut) + "\n"
+
+
+def utan_minus(text, rubrik="Resultaträkning"):
+    """Kostnaderna i resultaträkningen skrivs utan minustecken, och Summa rörelsekostnader likaså. Nettorader
+    (Summa finansiella poster, resultaten) behåller sitt tecken, som i program som visar kostnader positivt."""
+    from sifferkontroll.konvertering.motor import summaord
+
+    sidor = _sidor(text)
+    i = _sida_med(sidor, rubrik)
+    ny = []
+    for r in sidor[i][1]:
+        etikett = tolka_rad(1, 1, r).etikett
+        if summaord(etikett) is None or etikett.lower().startswith("summa rörelsekostnader"):
+            r = re.sub(r"(?<= )-(?=\d)", " ", r)
+        ny.append(r)
+    sidor[i][1] = ny
+    return _text(sidor)
+
+
+def parentes_for_minus(text):
+    """Negativa belopp inom parentes: "-1 234" blir "(1 234)" med samma högerkant."""
+    return "\n".join(re.sub(r" -(\d{1,3}(?: \d{3})*)(?=\s|$)", r"(\1)", r) for r in text.splitlines()) + "\n"
+
+
+def utan_notkolumn(text):
+    """Ingen Not-kolumn: rubriken Not och notnumren tas bort."""
+    ut = []
+    for rad in text.splitlines():
+        r = tolka_rad(1, 1, rad)
+        for f in r.falt:
+            if f.typ == "period" and f.text == "Not":
+                rad = rad[:f.start] + "   " + rad[f.slut:]
+        falt = [f for f in r.falt if f.typ in ("belopp", "not")]
+        if len(falt) >= 3 and re.fullmatch(r"\d{1,2}", falt[0].text):
+            f = falt[0]
+            rad = rad[:f.start] + " " * (f.slut - f.start) + rad[f.slut:]
+        ut.append(rad)
+    return "\n".join(ut) + "\n"
+
+
+def radbryt(text, etikett, efter_ord):
+    """Bryt etiketten efter efter_ord ord, så att resten med beloppen står på nästa rad."""
+    ut = []
+    for rad in text.splitlines():
+        if rad.startswith(etikett):
+            ord_ = etikett.split()
+            forsta, resten = " ".join(ord_[:efter_ord]), " ".join(ord_[efter_ord:])
+            ut.append(forsta)
+            ut.append(resten + rad[len(etikett):].rjust(len(rad) - len(resten)))
+        else:
+            ut.append(rad)
+    return "\n".join(ut) + "\n"
+
+
+def versaler(text):
+    """Summarader och rubriker med versaler."""
+    ut = []
+    for rad in text.splitlines():
+        m = re.match(r"^(Summa [^\d-]+?)(\s{2,}.*)$", rad)
+        ut.append(m.group(1).upper() + m.group(2) if m else rad)
+    return "\n".join(ut) + "\n"
+
+
+def stampel(text, nyckel="Penneo dokumentnyckel: K3XQ2-9WPLA-77FDR-QM2ZT-8HB4N-PL0QE"):
+    """Signeringsstämpel i marginalen på sidans sista rad, som Penneo gör."""
+    sidor = _sidor(text)
+    for s in sidor:
+        for j in range(len(s[1]) - 1, -1, -1):
+            if s[1][j].strip():
+                s[1][j] = s[1][j] + "      " + nyckel
+                break
+    return _text(sidor)
+
+
+def sidbrytning(text, efter="Rörelseresultat", rubrik="Resultaträkning"):
+    """Sidbrytning mitt i resultaträkningen. Rubriken och kolumnrubrikerna upprepas på nästa sida."""
+    sidor = _sidor(text)
+    i = _sida_med(sidor, rubrik)
+    rader = sidor[i][1]
+    j = next(k for k, r in enumerate(rader) if r.startswith(efter))
+    huvud = [r for r in rader[:j] if r.lstrip().startswith("Belopp") or re.search(r"\d{4}-\d\d-\d\d\s*$", r)]
+    sidor[i][1] = rader[:j + 1]
+    ny = [sidor[i][0] + 1, [f"{rubrik} (forts.)", ""] + huvud + rader[j + 1:]]
+    for s in sidor[i + 1:]:
+        s[0] += 1
+    sidor.insert(i + 1, ny)
+    return _text(sidor)
+
+
+def tankstreck(text, efter="Övriga fordringar", ny="Kortfristiga placeringar"):
+    """En ny post med tankstreck för noll i båda kolumnerna, efter raden efter."""
+    ut = []
+    for rad in text.splitlines():
+        ut.append(rad)
+        if rad.startswith(efter):
+            falt = [f for f in _beloppsfalt(rad) if f.typ == "belopp"][-2:]
+            linje = list(ny.ljust(max(f.slut for f in falt)))
+            for f in falt:
+                linje[f.slut - 1] = "–"
+            ut.append("".join(linje).rstrip())
+    return "\n".join(ut) + "\n"
+
+
+VARIANTER = {
+    "kolumnskift": lambda t: kolumnskift(t, "EGET KAPITAL OCH SKULDER", 7),
+    "jitter": jitter,
+    "utan_minus": utan_minus,
+    "parentes": parentes_for_minus,
+    "utan_notkolumn": utan_notkolumn,
+    "radbrytning": lambda t: radbryt(t, "Av- och nedskrivningar av materiella och immateriella anläggningstillgångar", 5),
+    "versaler": versaler,
+    "stampel": stampel,
+    "sidbrytning": sidbrytning,
+    "tankstreck": tankstreck,
+}
+
+
+def plantera(text, etikett, kolumn, andring, forekomst=1):
+    """Ändra beloppet i kolumnen (0 = årets, 1 = jämförelseåret) på raden som börjar med etikett. Beloppet skrivs
+    med samma högerkant. Returnerar (ny text, nytt belopp)."""
+    ut, sett, nytt = [], 0, None
+    for rad in text.splitlines():
+        if rad.strip().startswith(etikett) and nytt is None:
+            sett += 1
+            if sett == forekomst:
+                falt = [f for f in _beloppsfalt(rad) if f.typ == "belopp"]
+                if len(falt) >= 3 and re.fullmatch(r"\d{1,2}", falt[0].text):
+                    falt = falt[1:]  # notnumret
+                f = falt[kolumn]
+                nytt = f.varde + andring
+                s = formatera(nytt)
+                bredd = f.slut - f.start
+                start = f.slut - max(len(s), bredd)
+                rad = rad[:start] + s.rjust(max(len(s), bredd)) + rad[f.slut:]
+        ut.append(rad)
+    if nytt is None:
+        raise ValueError(f"hittar inte {etikett!r}")
+    return "\n".join(ut) + "\n", nytt

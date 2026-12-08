@@ -1,0 +1,173 @@
+"""En rad i layoutläge: fält med lägen, och vad fälten är (text, belopp, notnummer, kolumnrubrik).
+
+Ett fält är en följd av ord med högst ett mellanslag emellan. Två eller fler mellanslag skiljer fälten åt, så
+att postnamnet, notnumret och beloppen i varje kolumn blir egna fält med sina tecken-lägen. Lägena används för att
+se vilka belopp som står i samma kolumn; inget belopp flyttas eller gissas.
+"""
+import re
+from dataclasses import dataclass, field
+
+from ..belopp import MINUS, ar_taltoken, dela_belopp, normalisera_namn, tolka_falt
+
+FALT = re.compile(r"\S+(?: \S+)*")
+ORD = re.compile(r"\S+")
+# "2, 3" och "2 och 3" är flera noter. "47,6" utan mellanslag är ett decimaltal (soliditet), inte noter.
+FLERA_NOTER = re.compile(r"^\d{1,3}(?:(?:,\s+|\s+och\s+|\s*&\s*)\d{1,3})+$")
+AR = r"(?:19|20)\d\d"
+DATUM = rf"{AR}-\d\d-\d\d"
+PERIOD = re.compile(
+    rf"^(?:{AR}(?:/(?:\d\d|{AR}))?"  # 2026, 2025/26, 2025/2026
+    rf"|[{MINUS}]?\s*{DATUM}\s*[{MINUS}]?\s*(?:{DATUM})?"  # 2026-12-31, 2026-01-01–, 2026-01-01–2026-12-31
+    rf"|{AR}-\d\d\s*[{MINUS}]\s*{AR}-\d\d"  # 2025-07 – 2026-06
+    r"|not|noter|kr|tkr|sek|ksek|mkr|msek)$",
+    re.I,
+)
+ETIKETT_I_HUVUD = re.compile(r"^(?:belopp(?: i .*)?|(?:t|m)?kr|k?sek|not|\(?(?:t|m)?kr\)?|)$", re.I)
+
+
+@dataclass
+class Falt:
+    start: int
+    slut: int  # index efter sista tecknet (högerkanten)
+    text: str
+    typ: str  # "text", "belopp", "not", "period"
+    varde: object = None
+    osaker: bool = False
+
+
+@dataclass
+class Rad:
+    sida: int
+    radnr: int  # rad på sidan, från 1
+    ra: str
+    falt: list = field(default_factory=list)
+
+    @property
+    def tom(self):
+        return not self.falt
+
+    @property
+    def etikett(self):
+        """Texten före första belopps- eller notfältet."""
+        delar = []
+        for f in self.falt:
+            if f.typ in ("belopp", "not"):
+                break
+            delar.append(f.text)
+        return " ".join(delar)
+
+    @property
+    def beloppsfalt(self):
+        return [f for f in self.falt if f.typ in ("belopp", "not")]
+
+    @property
+    def textfalt_efter_etikett(self):
+        ut, forbi = [], False
+        for f in self.falt:
+            if not forbi:
+                forbi = True
+                if f.typ == "text":
+                    continue
+            ut.append(f)
+        return ut
+
+
+def _ar_beloppstext(text):
+    t = text.replace(" ", " ").strip()
+    if re.fullmatch(rf"[{MINUS}]", t):
+        return True
+    toks = t.split()
+    return bool(toks) and all(ar_taltoken(x) for x in toks)
+
+
+def _dela_hopskrivna(start, text):
+    """Ett fält med flera belopp som bara skiljs av ett mellanslag ("50 000 1 000 618") delas när det bara går
+    på ett sätt. Annars None."""
+    ord_ = [(m.start(), m.end(), m.group()) for m in ORD.finditer(text)]
+    tokens = [o[2] for o in ord_]
+    if any("," in t or "%" in t for t in tokens):
+        return None
+    losningar = []
+    for antal in range(2, 7):
+        for t in _delningar(tokens, antal):
+            losningar.append(t)
+    if len(losningar) != 1:
+        return None
+    ut, i = [], 0
+    for grupp in losningar[0]:
+        a, b = ord_[i][0], ord_[i + grupp - 1][1]
+        ut.append((start + a, start + b, text[a:b]))
+        i += grupp
+    return ut
+
+
+def _delningar(tokens, antal):
+    """Alla delningar av tokens i `antal` belopp, som listor med antal token per belopp."""
+    ut = []
+
+    def rek(start, kvar, hittills):
+        if kvar == 0:
+            if start == len(tokens):
+                ut.append(hittills)
+            return
+        for slut in range(start + 1, len(tokens) + 1):
+            if len(dela_belopp(tokens[start:slut], 1)) == 1:
+                rek(slut, kvar - 1, hittills + [slut - start])
+
+    rek(0, antal, [])
+    return ut
+
+
+def tolka_rad(sida, radnr, ra):
+    ra = ra.replace(" ", " ").replace(" ", " ").replace("\t", "    ")
+    rad = Rad(sida, radnr, ra)
+    for m in FALT.finditer(ra):
+        start, text = m.start(), m.group()
+        if PERIOD.match(text) and not re.fullmatch(r"\d{4}", text):
+            rad.falt.append(Falt(start, m.end(), text, "period"))
+            continue
+        if FLERA_NOTER.match(text):
+            rad.falt.append(Falt(start, m.end(), text, "not", ", ".join(re.findall(r"\d{1,3}", text))))
+            continue
+        if _ar_beloppstext(text):
+            t = tolka_falt(text)
+            if t["osaker"]:
+                delar = _dela_hopskrivna(start, text)
+                if delar:
+                    for a, b, d in delar:
+                        td = tolka_falt(d)
+                        rad.falt.append(Falt(a, b, d, "belopp", td["varde"], td["osaker"]))
+                    continue
+            rad.falt.append(Falt(start, m.end(), text, "belopp", t["varde"], t["osaker"]))
+            continue
+        rad.falt.append(Falt(start, m.end(), text, "text"))
+    return rad
+
+
+def ar_kolumnhuvud(rad, ar_avsnittsrubrik=False):
+    """True när raden är kolumnrubriker: år eller datum ("2026", "2026-12-31", "2025/26"), "Not", eller två eller
+    fler textrubriker med stora mellanrum (t.ex. Aktiekapital, Balanserat resultat, Totalt) utan belopp."""
+    if rad.tom:
+        return False
+    etikett_falt = rad.falt[0] if rad.falt[0].typ == "text" else None
+    rest = rad.falt[1:] if etikett_falt else rad.falt
+    if not rest:
+        return False
+    etikett = etikett_falt.text if etikett_falt else ""
+    etikett_ok = ar_avsnittsrubrik or bool(ETIKETT_I_HUVUD.match(etikett.strip().rstrip(":")))
+    ar_ = [f for f in rest if f.typ == "belopp" and re.fullmatch(AR, f.text)]
+    perioder = [f for f in rest if f.typ == "period"]
+    texter = [f for f in rest if f.typ == "text"]
+    belopp = [f for f in rest if f.typ in ("belopp", "not") and f not in ar_]
+    if belopp:
+        return False
+    if (ar_ or perioder) and not texter:
+        return etikett_ok or not etikett_falt or bool(perioder)
+    antal = len(texter) + len(perioder) + len(ar_)
+    if all(len(f.text) <= 40 for f in texter) and ((etikett_ok and antal >= 2) or antal >= 3):
+        return True
+    return False
+
+
+def normaliserad_etikett(rad):
+    return normalisera_namn(rad.etikett)

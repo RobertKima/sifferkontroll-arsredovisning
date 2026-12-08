@@ -1,0 +1,1097 @@
+{
+  "kalla": "Testfiler - MVP/bolag/<KOD>/datamodell.json (rr_poster, br_poster)",
+  "fall": {
+    "KON-REN": {
+      "ar": {
+        "enhet": "tkr",
+        "rakenskapsar": {
+          "start": "2026-01-01",
+          "slut": "2026-12-31"
+        },
+        "kolumnperioder": {
+          "ar": "2026-12-31",
+          "fg": "2025-12-31"
+        },
+        "resultatrakning": [
+          [
+            "Nettoomsättning",
+            14212,
+            13486
+          ],
+          [
+            "Övriga rörelseintäkter",
+            46,
+            41
+          ],
+          [
+            "Övriga externa kostnader",
+            -4226,
+            -4278
+          ],
+          [
+            "Personalkostnader",
+            -8826,
+            -8040
+          ],
+          [
+            "Av- och nedskrivningar av materiella och immateriella anläggningstillgångar",
+            -118,
+            -110
+          ],
+          [
+            "Övriga ränteintäkter och liknande resultatposter",
+            12,
+            9
+          ],
+          [
+            "Räntekostnader och liknande resultatposter",
+            -2,
+            -1
+          ],
+          [
+            "Förändring av periodiseringsfonder",
+            -200,
+            -180
+          ],
+          [
+            "Skatt på årets resultat",
+            -187,
+            -194
+          ]
+        ],
+        "balansrakning": [
+          [
+            "Inventarier, verktyg och installationer",
+            309,
+            287
+          ],
+          [
+            "Kundfordringar",
+            2046,
+            1905
+          ],
+          [
+            "Övriga fordringar",
+            51,
+            38
+          ],
+          [
+            "Förutbetalda kostnader och upplupna intäkter",
+            212,
+            194
+          ],
+          [
+            "Kassa och bank",
+            3851,
+            3701
+          ],
+          [
+            "Aktiekapital",
+            100,
+            100
+          ],
+          [
+            "Balanserat resultat",
+            2570,
+            2537
+          ],
+          [
+            "Årets resultat",
+            711,
+            733
+          ],
+          [
+            "Periodiseringsfonder",
+            965,
+            765
+          ],
+          [
+            "Leverantörsskulder",
+            438,
+            455
+          ],
+          [
+            "Skatteskulder",
+            44,
+            26
+          ],
+          [
+            "Övriga skulder",
+            784,
+            726
+          ],
+          [
+            "Upplupna kostnader och förutbetalda intäkter",
+            857,
+            783
+          ]
+        ],
+        "ek_ingang": 3370,
+        "ek_utgang": 3381,
+        "flerar_forsta_ar": "2026"
+      },
+      "fg": {
+        "enhet": "tkr",
+        "rakenskapsar": {
+          "start": "2025-01-01",
+          "slut": "2025-12-31"
+        },
+        "kolumnperioder": {
+          "ar": "2025-12-31",
+          "fg": "2024-12-31"
+        },
+        "resultatrakning": [
+          [
+            "Nettoomsättning",
+            13486,
+            12390
+          ],
+          [
+            "Övriga rörelseintäkter",
+            41,
+            38
+          ],
+          [
+            "Övriga externa kostnader",
+            -4278,
+            -3955
+          ],
+          [
+            "Personalkostnader",
+            -8040,
+            -7351
+          ],
+          [
+            "Av- och nedskrivningar av materiella och immateriella anläggningstillgångar",
+            -110,
+            -98
+          ],
+          [
+            "Övriga ränteintäkter och liknande resultatposter",
+            9,
+            6
+          ],
+          [
+            "Räntekostnader och liknande resultatposter",
+            -1,
+            -2
+          ],
+          [
+            "Förändring av periodiseringsfonder",
+            -180,
+            -150
+          ],
+          [
+            "Skatt på årets resultat",
+            -194,
+            -183
+          ]
+        ],
+        "balansrakning": [
+          [
+            "Inventarier, verktyg och installationer",
+            287,
+            312
+          ],
+          [
+            "Kundfordringar",
+            1905,
+            1720
+          ],
+          [
+            "Övriga fordringar",
+            38,
+            42
+          ],
+          [
+            "Förutbetalda kostnader och upplupna intäkter",
+            194,
+            186
+          ],
+          [
+            "Kassa och bank",
+            3701,
+            3497
+          ],
+          [
+            "Aktiekapital",
+            100,
+            100
+          ],
+          [
+            "Balanserat resultat",
+            2537,
+            2542
+          ],
+          [
+            "Årets resultat",
+            733,
+            695
+          ],
+          [
+            "Periodiseringsfonder",
+            765,
+            585
+          ],
+          [
+            "Leverantörsskulder",
+            455,
+            412
+          ],
+          [
+            "Skatteskulder",
+            26,
+            38
+          ],
+          [
+            "Övriga skulder",
+            726,
+            666
+          ],
+          [
+            "Upplupna kostnader och förutbetalda intäkter",
+            783,
+            719
+          ]
+        ],
+        "ek_ingang": 3337,
+        "ek_utgang": 3370,
+        "flerar_forsta_ar": "2025"
+      }
+    },
+    "HAN-REN": {
+      "ar": {
+        "enhet": "kr",
+        "rakenskapsar": {
+          "start": "2026-01-01",
+          "slut": "2026-12-31"
+        },
+        "kolumnperioder": {
+          "ar": "2026-12-31",
+          "fg": "2025-12-31"
+        },
+        "resultatrakning": [
+          [
+            "Nettoomsättning",
+            22386000,
+            20930000
+          ],
+          [
+            "Övriga rörelseintäkter",
+            58000,
+            71000
+          ],
+          [
+            "Handelsvaror",
+            -12536000,
+            -11574000
+          ],
+          [
+            "Övriga externa kostnader",
+            -2264000,
+            -2157000
+          ],
+          [
+            "Personalkostnader",
+            -6501000,
+            -6249000
+          ],
+          [
+            "Av- och nedskrivningar av materiella och immateriella anläggningstillgångar",
+            -186000,
+            -172000
+          ],
+          [
+            "Övriga ränteintäkter och liknande resultatposter",
+            4000,
+            3000
+          ],
+          [
+            "Räntekostnader och liknande resultatposter",
+            -92000,
+            -104000
+          ],
+          [
+            "Förändring av periodiseringsfonder",
+            -160000,
+            -120000
+          ],
+          [
+            "Förändring av överavskrivningar",
+            -50000,
+            -35000
+          ],
+          [
+            "Skatt på årets resultat",
+            -138226,
+            -124630
+          ]
+        ],
+        "balansrakning": [
+          [
+            "Inventarier, verktyg och installationer",
+            739000,
+            685000
+          ],
+          [
+            "Handelsvaror",
+            3620000,
+            3480000
+          ],
+          [
+            "Kundfordringar",
+            2790000,
+            2610000
+          ],
+          [
+            "Övriga fordringar",
+            55000,
+            62000
+          ],
+          [
+            "Förutbetalda kostnader och upplupna intäkter",
+            182000,
+            171000
+          ],
+          [
+            "Kassa och bank",
+            3643248,
+            3945474
+          ],
+          [
+            "Aktiekapital",
+            100000,
+            100000
+          ],
+          [
+            "Balanserat resultat",
+            5265474,
+            5197104
+          ],
+          [
+            "Årets resultat",
+            520774,
+            468370
+          ],
+          [
+            "Periodiseringsfonder",
+            735000,
+            575000
+          ],
+          [
+            "Ackumulerade överavskrivningar",
+            335000,
+            285000
+          ],
+          [
+            "Övriga skulder till kreditinstitut",
+            1000000,
+            1250000
+          ],
+          [
+            "Övriga skulder till kreditinstitut",
+            250000,
+            250000
+          ],
+          [
+            "Förskott från kunder",
+            0,
+            85000
+          ],
+          [
+            "Leverantörsskulder",
+            1395000,
+            1420000
+          ],
+          [
+            "Skatteskulder",
+            41000,
+            18000
+          ],
+          [
+            "Övriga skulder",
+            723000,
+            678000
+          ],
+          [
+            "Upplupna kostnader och förutbetalda intäkter",
+            664000,
+            627000
+          ]
+        ],
+        "ek_ingang": 5765474,
+        "ek_utgang": 5886248,
+        "flerar_forsta_ar": "2026"
+      },
+      "fg": {
+        "enhet": "kr",
+        "rakenskapsar": {
+          "start": "2025-01-01",
+          "slut": "2025-12-31"
+        },
+        "kolumnperioder": {
+          "ar": "2025-12-31",
+          "fg": "2024-12-31"
+        },
+        "resultatrakning": [
+          [
+            "Nettoomsättning",
+            20930000,
+            20140000
+          ],
+          [
+            "Övriga rörelseintäkter",
+            71000,
+            64000
+          ],
+          [
+            "Handelsvaror",
+            -11574000,
+            -11278000
+          ],
+          [
+            "Övriga externa kostnader",
+            -2157000,
+            -2061000
+          ],
+          [
+            "Personalkostnader",
+            -6249000,
+            -5803000
+          ],
+          [
+            "Av- och nedskrivningar av materiella och immateriella anläggningstillgångar",
+            -172000,
+            -158000
+          ],
+          [
+            "Övriga ränteintäkter och liknande resultatposter",
+            3000,
+            2000
+          ],
+          [
+            "Räntekostnader och liknande resultatposter",
+            -104000,
+            -112000
+          ],
+          [
+            "Förändring av periodiseringsfonder",
+            -120000,
+            -150000
+          ],
+          [
+            "Förändring av överavskrivningar",
+            -35000,
+            -40000
+          ],
+          [
+            "Skatt på årets resultat",
+            -124630,
+            -126896
+          ]
+        ],
+        "balansrakning": [
+          [
+            "Inventarier, verktyg och installationer",
+            685000,
+            647000
+          ],
+          [
+            "Handelsvaror",
+            3480000,
+            3250000
+          ],
+          [
+            "Kundfordringar",
+            2610000,
+            2480000
+          ],
+          [
+            "Övriga fordringar",
+            62000,
+            48000
+          ],
+          [
+            "Förutbetalda kostnader och upplupna intäkter",
+            171000,
+            156000
+          ],
+          [
+            "Kassa och bank",
+            3945474,
+            4201104
+          ],
+          [
+            "Aktiekapital",
+            100000,
+            100000
+          ],
+          [
+            "Balanserat resultat",
+            5197104,
+            5120000
+          ],
+          [
+            "Årets resultat",
+            468370,
+            477104
+          ],
+          [
+            "Periodiseringsfonder",
+            575000,
+            455000
+          ],
+          [
+            "Ackumulerade överavskrivningar",
+            285000,
+            250000
+          ],
+          [
+            "Övriga skulder till kreditinstitut",
+            1250000,
+            1500000
+          ],
+          [
+            "Övriga skulder till kreditinstitut",
+            250000,
+            250000
+          ],
+          [
+            "Förskott från kunder",
+            85000,
+            60000
+          ],
+          [
+            "Leverantörsskulder",
+            1420000,
+            1310000
+          ],
+          [
+            "Skatteskulder",
+            18000,
+            32000
+          ],
+          [
+            "Övriga skulder",
+            678000,
+            642000
+          ],
+          [
+            "Upplupna kostnader och förutbetalda intäkter",
+            627000,
+            586000
+          ]
+        ],
+        "ek_ingang": 5697104,
+        "ek_utgang": 5765474,
+        "flerar_forsta_ar": "2025"
+      }
+    },
+    "FAS-REN": {
+      "ar": {
+        "enhet": "kr",
+        "rakenskapsar": {
+          "start": "2025-07-01",
+          "slut": "2026-06-30"
+        },
+        "kolumnperioder": {
+          "ar": "2026-06-30",
+          "fg": "2025-06-30"
+        },
+        "resultatrakning": [
+          [
+            "Nettoomsättning",
+            6104000,
+            5890000
+          ],
+          [
+            "Övriga externa kostnader",
+            -2004000,
+            -1891000
+          ],
+          [
+            "Personalkostnader",
+            -1510000,
+            -1461000
+          ],
+          [
+            "Av- och nedskrivningar av materiella och immateriella anläggningstillgångar",
+            -802000,
+            -784000
+          ],
+          [
+            "Övriga ränteintäkter och liknande resultatposter",
+            21000,
+            18000
+          ],
+          [
+            "Räntekostnader och liknande resultatposter",
+            -1318000,
+            -1372000
+          ],
+          [
+            "Förändring av periodiseringsfonder",
+            -100000,
+            -80000
+          ],
+          [
+            "Skatt på årets resultat",
+            -82400,
+            -67774
+          ]
+        ],
+        "balansrakning": [
+          [
+            "Byggnader och mark",
+            40740000,
+            39700000
+          ],
+          [
+            "Kundfordringar",
+            71000,
+            58000
+          ],
+          [
+            "Övriga fordringar",
+            104000,
+            96000
+          ],
+          [
+            "Förutbetalda kostnader och upplupna intäkter",
+            203000,
+            194000
+          ],
+          [
+            "Kassa och bank",
+            4735116,
+            6695516
+          ],
+          [
+            "Aktiekapital",
+            500000,
+            500000
+          ],
+          [
+            "Balanserat resultat",
+            11099516,
+            10997290
+          ],
+          [
+            "Årets resultat",
+            308600,
+            252226
+          ],
+          [
+            "Periodiseringsfonder",
+            340000,
+            240000
+          ],
+          [
+            "Övriga skulder till kreditinstitut",
+            31200000,
+            32400000
+          ],
+          [
+            "Övriga skulder till kreditinstitut",
+            1200000,
+            1200000
+          ],
+          [
+            "Leverantörsskulder",
+            338000,
+            312000
+          ],
+          [
+            "Skatteskulder",
+            24000,
+            18000
+          ],
+          [
+            "Övriga skulder",
+            116000,
+            111000
+          ],
+          [
+            "Upplupna kostnader och förutbetalda intäkter",
+            727000,
+            713000
+          ]
+        ],
+        "ek_ingang": 11749516,
+        "ek_utgang": 11908116,
+        "flerar_forsta_ar": "2025/26"
+      },
+      "fg": {
+        "enhet": "kr",
+        "rakenskapsar": {
+          "start": "2024-07-01",
+          "slut": "2025-06-30"
+        },
+        "kolumnperioder": {
+          "ar": "2025-06-30",
+          "fg": "2024-06-30"
+        },
+        "resultatrakning": [
+          [
+            "Nettoomsättning",
+            5890000,
+            5720000
+          ],
+          [
+            "Övriga externa kostnader",
+            -1891000,
+            -1815000
+          ],
+          [
+            "Personalkostnader",
+            -1461000,
+            -1410000
+          ],
+          [
+            "Av- och nedskrivningar av materiella och immateriella anläggningstillgångar",
+            -784000,
+            -776000
+          ],
+          [
+            "Övriga ränteintäkter och liknande resultatposter",
+            18000,
+            12000
+          ],
+          [
+            "Räntekostnader och liknande resultatposter",
+            -1372000,
+            -1395000
+          ],
+          [
+            "Förändring av periodiseringsfonder",
+            -80000,
+            -60000
+          ],
+          [
+            "Skatt på årets resultat",
+            -67774,
+            -58710
+          ]
+        ],
+        "balansrakning": [
+          [
+            "Byggnader och mark",
+            39700000,
+            40104000
+          ],
+          [
+            "Kundfordringar",
+            58000,
+            64000
+          ],
+          [
+            "Övriga fordringar",
+            96000,
+            112000
+          ],
+          [
+            "Förutbetalda kostnader och upplupna intäkter",
+            194000,
+            186000
+          ],
+          [
+            "Kassa och bank",
+            6695516,
+            7096290
+          ],
+          [
+            "Aktiekapital",
+            500000,
+            500000
+          ],
+          [
+            "Balanserat resultat",
+            10997290,
+            10780000
+          ],
+          [
+            "Årets resultat",
+            252226,
+            217290
+          ],
+          [
+            "Periodiseringsfonder",
+            240000,
+            160000
+          ],
+          [
+            "Övriga skulder till kreditinstitut",
+            32400000,
+            33600000
+          ],
+          [
+            "Övriga skulder till kreditinstitut",
+            1200000,
+            1200000
+          ],
+          [
+            "Leverantörsskulder",
+            312000,
+            286000
+          ],
+          [
+            "Skatteskulder",
+            18000,
+            14000
+          ],
+          [
+            "Övriga skulder",
+            111000,
+            106000
+          ],
+          [
+            "Upplupna kostnader och förutbetalda intäkter",
+            713000,
+            699000
+          ]
+        ],
+        "ek_ingang": 11497290,
+        "ek_utgang": 11749516,
+        "flerar_forsta_ar": "2024/25"
+      }
+    },
+    "HOL-REN": {
+      "ar": {
+        "enhet": "kr",
+        "rakenskapsar": {
+          "start": "2026-01-01",
+          "slut": "2026-12-31"
+        },
+        "kolumnperioder": {
+          "ar": "2026-12-31",
+          "fg": "2025-12-31"
+        },
+        "resultatrakning": [
+          [
+            "Nettoomsättning",
+            600000,
+            580000
+          ],
+          [
+            "Övriga externa kostnader",
+            -256000,
+            -243000
+          ],
+          [
+            "Personalkostnader",
+            -78852,
+            -78852
+          ],
+          [
+            "Resultat från andelar i koncernföretag",
+            1200000,
+            1000000
+          ],
+          [
+            "Övriga ränteintäkter och liknande resultatposter",
+            438000,
+            456000
+          ],
+          [
+            "Räntekostnader och liknande resultatposter",
+            -180000,
+            -205000
+          ],
+          [
+            "Skatt på årets resultat",
+            -110230,
+            -107346
+          ]
+        ],
+        "balansrakning": [
+          [
+            "Andelar i koncernföretag",
+            14000000,
+            13500000
+          ],
+          [
+            "Fordringar hos koncernföretag",
+            9000000,
+            9500000
+          ],
+          [
+            "Övriga fordringar",
+            9000,
+            15000
+          ],
+          [
+            "Förutbetalda kostnader och upplupna intäkter",
+            21000,
+            19000
+          ],
+          [
+            "Kassa och bank",
+            1468024,
+            1839106
+          ],
+          [
+            "Aktiekapital",
+            100000,
+            100000
+          ],
+          [
+            "Balanserat resultat",
+            19640106,
+            19238304
+          ],
+          [
+            "Årets resultat",
+            1612918,
+            1401802
+          ],
+          [
+            "Övriga skulder till kreditinstitut",
+            2000000,
+            3000000
+          ],
+          [
+            "Övriga skulder till kreditinstitut",
+            1000000,
+            1000000
+          ],
+          [
+            "Leverantörsskulder",
+            41000,
+            38000
+          ],
+          [
+            "Skatteskulder",
+            36000,
+            31000
+          ],
+          [
+            "Upplupna kostnader och förutbetalda intäkter",
+            68000,
+            64000
+          ]
+        ],
+        "ek_ingang": 20740106,
+        "ek_utgang": 21353024,
+        "flerar_forsta_ar": "2026"
+      },
+      "fg": {
+        "enhet": "kr",
+        "rakenskapsar": {
+          "start": "2025-01-01",
+          "slut": "2025-12-31"
+        },
+        "kolumnperioder": {
+          "ar": "2025-12-31",
+          "fg": "2024-12-31"
+        },
+        "resultatrakning": [
+          [
+            "Nettoomsättning",
+            580000,
+            560000
+          ],
+          [
+            "Övriga externa kostnader",
+            -243000,
+            -229000
+          ],
+          [
+            "Personalkostnader",
+            -78852,
+            -78852
+          ],
+          [
+            "Resultat från andelar i koncernföretag",
+            1000000,
+            900000
+          ],
+          [
+            "Övriga ränteintäkter och liknande resultatposter",
+            456000,
+            470000
+          ],
+          [
+            "Räntekostnader och liknande resultatposter",
+            -205000,
+            -230000
+          ],
+          [
+            "Skatt på årets resultat",
+            -107346,
+            -103844
+          ]
+        ],
+        "balansrakning": [
+          [
+            "Andelar i koncernföretag",
+            13500000,
+            12500000
+          ],
+          [
+            "Fordringar hos koncernföretag",
+            9500000,
+            10000000
+          ],
+          [
+            "Övriga fordringar",
+            15000,
+            12000
+          ],
+          [
+            "Förutbetalda kostnader och upplupna intäkter",
+            19000,
+            18000
+          ],
+          [
+            "Kassa och bank",
+            1839106,
+            2826304
+          ],
+          [
+            "Aktiekapital",
+            100000,
+            100000
+          ],
+          [
+            "Balanserat resultat",
+            19238304,
+            18850000
+          ],
+          [
+            "Årets resultat",
+            1401802,
+            1288304
+          ],
+          [
+            "Övriga skulder till kreditinstitut",
+            3000000,
+            4000000
+          ],
+          [
+            "Övriga skulder till kreditinstitut",
+            1000000,
+            1000000
+          ],
+          [
+            "Leverantörsskulder",
+            38000,
+            34000
+          ],
+          [
+            "Skatteskulder",
+            31000,
+            22000
+          ],
+          [
+            "Upplupna kostnader och förutbetalda intäkter",
+            64000,
+            62000
+          ]
+        ],
+        "ek_ingang": 20238304,
+        "ek_utgang": 20740106,
+        "flerar_forsta_ar": "2025"
+      }
+    }
+  }
+}

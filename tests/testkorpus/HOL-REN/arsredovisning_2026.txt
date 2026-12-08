@@ -1,0 +1,193 @@
+=== SIDA 1 ===
+Årsredovisning för Holdingbolaget Exempel Fjorton AB
+
+559999-0014
+Räkenskapsåret 2026-01-01 – 2026-12-31
+
+Fiktivt testbolag. Årsredovisningen är konstruerad för test av granskningsstöd och avser inget verkligt företag.
+Styrelsen avger följande årsredovisning. Om inte annat särskilt anges, redovisas alla belopp i hela kronor (kr).
+
+
+Innehåll
+Förvaltningsberättelse
+Resultaträkning
+Balansräkning
+Noter
+Underskrifter
+=== SIDA 2 ===
+Förvaltningsberättelse
+
+Verksamheten
+
+Allmänt om verksamheten
+Holdingbolaget Exempel Fjorton AB äger och förvaltar aktier i två helägda dotterföretag och tillhandahåller
+ledningstjänster åt dem.
+Bolaget är moderföretag i en mindre koncern och upprättar därför ingen koncernredovisning.
+Bolaget har sitt säte i Göteborg.
+
+Väsentliga händelser under räkenskapsåret
+Bolaget lämnade under året ett aktieägartillskott till dotterföretaget Exempel Fjorton Service AB. Dotterföretagen
+har amorterat på sina lån från bolaget enligt plan.
+
+Flerårsöversikt
+Belopp i kr                                                      2026                    2025                   2024                   2023
+Nettoomsättning                                              600 000                 580 000                560 000                520 000
+Resultat efter finansiella poster                          1 723 148               1 509 148              1 392 148              1 270 000
+Soliditet (%)                                                     87,2                   83,4                    79,8                   79,2
+Soliditet: justerat eget kapital (eget kapital och 79,4 % av obeskattade reserver) i procent av balansomslutningen.
+
+Förändringar i eget kapital
+Belopp i kr                                              Aktiekapital             Balanserat          Årets resultat                  Totalt
+                                                                                     resultat
+Belopp vid årets ingång                                      100 000             19 238 304               1 401 802             20 740 106
+Utdelning                                                                         -1 000 000                                    -1 000 000
+Balanseras i ny räkning                                                            1 401 802             -1 401 802
+Årets resultat                                                                                            1 612 918              1 612 918
+Belopp vid årets utgång                                      100 000             19 640 106               1 612 918             21 353 024
+
+Resultatdisposition
+Styrelsen föreslår att till förfogande stående vinstmedel (kr):
+Balanserat resultat                                                                                                             19 640 106
+Årets resultat                                                                                                                   1 612 918
+Summa                                                                                                                           21 253 024
+disponeras så att
+till aktieägarna utdelas                                                                                                         1 100 000
+i ny räkning överförs                                                                                                           20 153 024
+Summa                                                                                                                           21 253 024
+Styrelsen anser att den föreslagna utdelningen är försvarlig med hänsyn till de krav som verksamhetens art,
+omfattning och risker ställer på storleken av det egna kapitalet, bolagets konsolideringsbehov, likviditet och
+ställning i övrigt.
+Beträffande bolagets resultat och ställning i övrigt hänvisas till efterföljande resultat- och balansräkning med noter.
+=== SIDA 3 ===
+Resultaträkning
+Belopp i kr                                                                            Not         2026-01-01–             2025-01-01–
+                                                                                                     2026-12-31              2025-12-31
+
+Rörelseintäkter, lagerförändringar m.m.
+Nettoomsättning                                                                                         600 000                 580 000
+Summa rörelseintäkter, lagerförändringar m.m.                                                           600 000                 580 000
+Rörelsekostnader
+Övriga externa kostnader                                                                               -256 000                -243 000
+Personalkostnader                                                                        2              -78 852                 -78 852
+Summa rörelsekostnader                                                                                 -334 852                -321 852
+Rörelseresultat                                                                                         265 148                 258 148
+Finansiella poster
+Resultat från andelar i koncernföretag                                                                1 200 000               1 000 000
+Övriga ränteintäkter och liknande resultatposter                                         3              438 000                 456 000
+Räntekostnader och liknande resultatposter                                                             -180 000                -205 000
+Summa finansiella poster                                                                              1 458 000               1 251 000
+Resultat efter finansiella poster                                                                     1 723 148               1 509 148
+Resultat före skatt                                                                                   1 723 148               1 509 148
+Skatter
+Skatt på årets resultat                                                                                -110 230                -107 346
+Årets resultat                                                                                        1 612 918               1 401 802
+=== SIDA 4 ===
+Balansräkning
+Belopp i kr                                                                         Not         2026-12-31             2025-12-31
+
+TILLGÅNGAR
+Anläggningstillgångar
+Finansiella anläggningstillgångar
+Andelar i koncernföretag                                                             4          14 000 000             13 500 000
+Fordringar hos koncernföretag                                                        5           9 000 000              9 500 000
+Summa finansiella anläggningstillgångar                                                         23 000 000             23 000 000
+Summa anläggningstillgångar                                                                     23 000 000             23 000 000
+Omsättningstillgångar
+Kortfristiga fordringar
+Övriga fordringar                                                                                     9 000                15 000
+Förutbetalda kostnader och upplupna intäkter                                                         21 000                19 000
+Summa kortfristiga fordringar                                                                        30 000                34 000
+Kassa och bank
+Kassa och bank                                                                                   1 468 024              1 839 106
+Summa kassa och bank                                                                             1 468 024              1 839 106
+Summa omsättningstillgångar                                                                      1 498 024              1 873 106
+SUMMA TILLGÅNGAR                                                                                24 498 024             24 873 106
+=== SIDA 5 ===
+Balansräkning
+Belopp i kr                                                                           Not          2026-12-31              2025-12-31
+
+EGET KAPITAL OCH SKULDER
+Eget kapital
+Bundet eget kapital
+Aktiekapital                                                                                          100 000                 100 000
+Summa bundet eget kapital                                                                             100 000                 100 000
+Fritt eget kapital
+Balanserat resultat                                                                                19 640 106             19 238 304
+Årets resultat                                                                                      1 612 918               1 401 802
+Summa fritt eget kapital                                                                           21 253 024             20 640 106
+Summa eget kapital                                                                                 21 353 024             20 740 106
+Långfristiga skulder
+Övriga skulder till kreditinstitut                                                                  2 000 000               3 000 000
+Summa långfristiga skulder                                                                          2 000 000               3 000 000
+Kortfristiga skulder
+Övriga skulder till kreditinstitut                                                                  1 000 000               1 000 000
+Leverantörsskulder                                                                                      41 000                 38 000
+Skatteskulder                                                                                           36 000                 31 000
+Upplupna kostnader och förutbetalda intäkter                                                            68 000                 64 000
+Summa kortfristiga skulder                                                                          1 145 000               1 133 000
+SUMMA EGET KAPITAL OCH SKULDER                                                                     24 498 024             24 873 106
+=== SIDA 6 ===
+Noter
+
+Not 1 Redovisningsprinciper
+Årsredovisningen har upprättats i enlighet med årsredovisningslagen och BFNAR 2016:10 Årsredovisning i mindre
+företag (K2).
+Redovisningsprinciperna är oförändrade jämfört med föregående år.
+Ersättning för ledningstjänster (management fee) redovisas i den period tjänsterna utförs. Utdelning från
+dotterföretag redovisas när rätten att få utdelningen bedöms som säker.
+Andelar i koncernföretag redovisas till anskaffningsvärde. Lämnade aktieägartillskott läggs till andelarnas
+anskaffningsvärde.
+Fordringar har tagits upp till de belopp som de beräknas bli betalda med.
+Övriga tillgångar och skulder har värderats till nominellt belopp om inget annat anges.
+
+Not 2 Medelantal anställda
+                                                                                                             2026                    2025
+Medelantalet anställda                                                                                           0                       0
+
+Not 3 Övriga ränteintäkter och liknande resultatposter
+                                                                                                             2026                    2025
+Ränteintäkter från koncernföretag                                                                        416 000                  438 000
+Övriga ränteintäkter                                                                                       22 000                  18 000
+Summa                                                                                                    438 000                  456 000
+
+Not 4 Andelar i koncernföretag
+                                                                                                             2026                    2025
+Ingående anskaffningsvärden                                                                           13 500 000              12 500 000
+Lämnade aktieägartillskott                                                                               500 000               1 000 000
+Utgående anskaffningsvärden                                                                           14 000 000              13 500 000
+
+Redovisat värde                                                                                       14 000 000              13 500 000
+
+Exempel Fjorton Fastighet AB, org.nr 559999-0015, säte Göteborg. Kapital- och röstandel 100 %, 1 000 andelar.
+Eget kapital 12 480 000 kr och årets resultat 1 315 000 kr.
+Bokfört värde Exempel Fjorton Fastighet AB                                                             8 500 000               8 500 000
+Exempel Fjorton Service AB, org.nr 559999-0016, säte Göteborg. Kapital- och röstandel 100 %, 500 andelar. Eget
+kapital 5 960 000 kr och årets resultat 650 000 kr.
+Bokfört värde Exempel Fjorton Service AB                                                               5 500 000               5 000 000
+
+Not 5 Fordringar hos koncernföretag
+                                                                                                             2026                    2025
+Ingående fordringar                                                                                    9 500 000              10 000 000
+Amorteringar                                                                                            -500 000                 -500 000
+Utgående fordringar                                                                                    9 000 000               9 500 000
+
+Not 6 Ställda säkerheter
+                                                                                                             2026                    2025
+Pantsatta aktier i dotterföretag                                                                       8 500 000               8 500 000
+
+Not 7 Eventualförpliktelser
+                                                                                                             2026                    2025
+Borgen till förmån för dotterföretag                                                                   3 500 000               3 500 000
+
+Underskrifter
+Göteborg den 8 april 2027
+=== SIDA 7 ===
+________________________________
+Erik Exempelsson
+Styrelseledamot
+Min revisionsberättelse har lämnats den 15 april 2027.
+
+
+________________________________
+Anders Fiktivsson
+Auktoriserad revisor

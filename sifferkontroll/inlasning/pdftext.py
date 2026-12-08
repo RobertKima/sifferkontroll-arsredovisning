@@ -1,0 +1,750 @@
+# Källa: granskningsstod-arsredovisning 0.5.34, skills/k2-granskning/scripts/pdftext.py. Oförändrad.
+"""Öppna en pdf för textutdrag och laga två kända fel i textlagret (pilotfynd 2026-11-27, 0.6.35).
+
+1. **Sidor som är ett enda formulärobjekt** (t.ex. pdf:er från llPDFLib): sidans innehåll är bara
+   "q /IF0 Do Q", och texten ligger i formulärobjektet. pypdf:s layoutläge går inte in i formulärobjekt och gav
+   0 rader, så årsredovisningen saknade bolag, resultat- och balansräkning. Formulärobjektet läggs här direkt
+   på sidan (med sin /Matrix), så att layoutläget ser texten.
+2. **Felkodade å, ä och ö** (t.ex. pdf:er som Penneo har signerat och Ghostscript byggt om): bokstäver utanför
+   grundkodningen ligger i egna små TrueType-typsnitt med koderna 32, 33, 34 …, utan /Encoding och med en /ToUnicode
+   som bara säger kod = tecken.
+   pypdf läser dem då som mellanslag, "!", "\"", "#", "$", så att "Resultaträkning" blev "Resultatr\"kning" och
+   rubrikerna inte hittades. Varje sådan bokstav är i typsnittet en sammansatt glyf: grundbokstav + accent.
+   Grundbokstaven känns igen genom att dess glyfdata är byte för byte samma som bokstaven i ett vanligt kodat
+   typsnitt med samma namn i samma pdf, och accenten genom formen (två punkter bredvid varandra = trema, en ring
+   = ring). Typsnittet får sedan en /Encoding med /Differences, så att pypdf läser rätt bokstav. Bokstäver som
+   inte går att känna igen säkert lämnas som de är (gissas aldrig).
+
+Inga nya bibliotek: TrueType-tabellerna läses med struct.
+
+Användning i kedjan: oppna(path) i stället för PdfReader(path). lagningar(reader) säger vad som lagades.
+"""
+import logging
+import re
+import struct
+from pathlib import Path
+
+# Sammansatta glyfer: (grundbokstav, accent) -> glyfnamn i PDF:ens standardlista.
+ACCENTER = {("a", "trema"): "adieresis", ("a", "ring"): "aring", ("o", "trema"): "odieresis",
+            ("A", "trema"): "Adieresis", ("A", "ring"): "Aring", ("O", "trema"): "Odieresis",
+            ("u", "trema"): "udieresis", ("U", "trema"): "Udieresis", ("e", "trema"): "edieresis"}
+GRUNDBOKSTAVER = "aoAOuUe"
+
+
+# --- TrueType ----------------------------------------------------------------------
+
+def _tabeller(d):
+    n = struct.unpack(">H", d[4:6])[0]
+    ut = {}
+    for i in range(n):
+        tag, _, off, ln = struct.unpack(">4sIII", d[12 + 16 * i:28 + 16 * i])
+        ut[tag.decode("latin-1")] = (off, ln)
+    return ut
+
+
+def _kod_till_glyf(d, t):
+    """Kod -> glyf-id ur cmap (1,0) format 0, eller (3,0) format 4 (symboltypsnitt, koder 0xF0xx)."""
+    if "cmap" not in t:
+        return None
+    o = t["cmap"][0]
+    nt = struct.unpack(">H", d[o + 2:o + 4])[0]
+    sub = {}
+    for i in range(nt):
+        pid, eid, so = struct.unpack(">HHI", d[o + 4 + 8 * i:o + 12 + 8 * i])
+        sub[(pid, eid)] = o + so
+    if (1, 0) in sub and struct.unpack(">H", d[sub[(1, 0)]:sub[(1, 0)] + 2])[0] == 0:
+        s = sub[(1, 0)]
+        return {k: g for k, g in enumerate(d[s + 6:s + 262])}
+    for nyckel in ((3, 0), (3, 1)):
+        if nyckel in sub and struct.unpack(">H", d[sub[nyckel]:sub[nyckel] + 2])[0] == 4:
+            return _format4(d, sub[nyckel], 0xF000 if nyckel == (3, 0) else 0)
+    return None
+
+
+def _format4(d, s, bas):
+    segx2 = struct.unpack(">H", d[s + 6:s + 8])[0]
+    n = segx2 // 2
+    slut = struct.unpack(f">{n}H", d[s + 14:s + 14 + segx2])
+    start = struct.unpack(f">{n}H", d[s + 16 + segx2:s + 16 + 2 * segx2])
+    delta = struct.unpack(f">{n}h", d[s + 16 + 2 * segx2:s + 16 + 3 * segx2])
+    ro_pos = s + 16 + 3 * segx2
+    ro = struct.unpack(f">{n}H", d[ro_pos:ro_pos + segx2])
+    ut = {}
+    for i in range(n):
+        for c in range(start[i], slut[i] + 1):
+            if c == 0xFFFF or not (bas <= c < bas + 256):
+                continue
+            if ro[i] == 0:
+                g = (c + delta[i]) & 0xFFFF
+            else:
+                p = ro_pos + 2 * i + ro[i] + 2 * (c - start[i])
+                g = struct.unpack(">H", d[p:p + 2])[0]
+                g = (g + delta[i]) & 0xFFFF if g else 0
+            ut[c - bas] = g
+    return ut
+
+
+def _glyf(d, t, g):
+    """(antal konturer, (x0, y0, x1, y1), komponenter, rådata) för glyf g, eller None."""
+    if "glyf" not in t or "loca" not in t or "head" not in t:
+        return None
+    lang = struct.unpack(">h", d[t["head"][0] + 50:t["head"][0] + 52])[0]
+    lo = t["loca"][0]
+    try:
+        if lang == 0:
+            a, b = (2 * x for x in struct.unpack(">HH", d[lo + 2 * g:lo + 2 * g + 4]))
+        else:
+            a, b = struct.unpack(">II", d[lo + 4 * g:lo + 4 * g + 8])
+    except struct.error:
+        return None
+    if b <= a:
+        return None
+    go = t["glyf"][0] + a
+    nc, x0, y0, x1, y1 = struct.unpack(">hhhhh", d[go:go + 10])
+    komp = []
+    if nc < 0:
+        p = go + 10
+        while True:
+            fl, gi = struct.unpack(">HH", d[p:p + 4])
+            p += 4 + (4 if fl & 1 else 2)
+            p += 2 if fl & 8 else 4 if fl & 0x40 else 8 if fl & 0x80 else 0
+            komp.append(gi)
+            if not fl & 0x20:
+                break
+    return nc, (x0, y0, x1, y1), komp, d[go:t["glyf"][0] + b]
+
+
+def _accent(gl):
+    """'trema' (två delar bredvid varandra), 'ring' (två delar i varandra) eller None."""
+    if gl is None or gl[0] != 2:
+        return None
+    x0, y0, x1, y1 = gl[1]
+    b, h = x1 - x0, y1 - y0
+    if h <= 0:
+        return None
+    if b / h >= 2.0:
+        return "trema"
+    if 0.6 <= b / h <= 1.6:
+        return "ring"
+    return None
+
+
+# --- PDF ------------------------------------------------------------------------
+
+def _basnamn(font):
+    namn = str(font.get("/BaseFont", ""))
+    return namn.split("+", 1)[1] if "+" in namn[:8] else namn.lstrip("/")
+
+
+def _fontdata(font):
+    fd = font.get("/FontDescriptor")
+    fd = fd.get_object() if fd is not None else None
+    ff = fd.get("/FontFile2") if fd is not None else None
+    return ff.get_object().get_data() if ff is not None else None
+
+
+def _tounicode(font):
+    """{kod: tecken} ur typsnittets /ToUnicode (bara enbytekoder, bfchar och bfrange), eller None utan /ToUnicode."""
+    import re
+    tu = font.get("/ToUnicode")
+    if tu is None:
+        return None
+    try:
+        text = tu.get_object().get_data().decode("latin-1")
+    except Exception:
+        return {}
+    ut = {}
+
+    def tecken(h):
+        try:
+            return bytes.fromhex(h).decode("utf-16-be")
+        except ValueError:
+            return None
+    for block in re.findall(r"beginbfchar(.*?)endbfchar", text, re.S):
+        for kod, mal in re.findall(r"<([0-9A-Fa-f]{2})>\s*<([0-9A-Fa-f]+)>", block):
+            ut[int(kod, 16)] = tecken(mal)
+    for block in re.findall(r"beginbfrange(.*?)endbfrange", text, re.S):
+        for a, b, mal in re.findall(r"<([0-9A-Fa-f]{2})>\s*<([0-9A-Fa-f]{2})>\s*<([0-9A-Fa-f]+)>", block):
+            bas = tecken(mal)
+            if bas and len(bas) == 1:
+                for i, kod in enumerate(range(int(a, 16), int(b, 16) + 1)):
+                    ut[kod] = chr(ord(bas) + i)
+    return ut
+
+
+def _grundglyfer(fonts):
+    """{basnamn: {glyfdata: bokstav}} för vanligt kodade TrueType-typsnitt (med grundbokstäverna)."""
+    ut = {}
+    for font in fonts:
+        if font.get("/Subtype") != "/TrueType":
+            continue
+        fc, lc = int(font.get("/FirstChar", 0)), int(font.get("/LastChar", -1))
+        if lc - fc < 20:  # ett litet extra-typsnitt, inte ett grundtypsnitt
+            continue
+        d = _fontdata(font)
+        if not d:
+            continue
+        try:
+            t = _tabeller(d)
+            kg = _kod_till_glyf(d, t) or {}
+            tu = _tounicode(font)
+            for bokstav in GRUNDBOKSTAVER:
+                if tu is not None and tu.get(ord(bokstav)) != bokstav:
+                    continue  # koden betyder något annat i det här typsnittet
+                g = kg.get(ord(bokstav))
+                gl = _glyf(d, t, g) if g else None
+                if gl and gl[0] > 0:
+                    ut.setdefault(_basnamn(font), {})[gl[3]] = bokstav
+        except (struct.error, IndexError, KeyError):
+            continue
+    return ut
+
+
+def _laga_typsnitt(font, grund):
+    """Sätter /Encoding /Differences på ett felkodat extra-typsnitt. Returnerar antal lagade koder."""
+    from pypdf.generic import ArrayObject, DictionaryObject, NameObject, NumberObject
+
+    if font.get("/Subtype") != "/TrueType" or "/Encoding" in font:
+        return 0
+    fc, lc = int(font.get("/FirstChar", 0)), int(font.get("/LastChar", -1))
+    if not (0 <= lc - fc <= 20) or fc != 32:
+        return 0
+    tu = _tounicode(font)
+    if tu is not None and any(tu.get(k) != chr(k) for k in range(fc, lc + 1)):
+        return 0  # en riktig /ToUnicode (inte bara kod = tecken, som Ghostscript skriver) gäller
+    d = _fontdata(font)
+    kanda = grund.get(_basnamn(font))
+    if not d or not kanda:
+        return 0
+    try:
+        t = _tabeller(d)
+        kg = _kod_till_glyf(d, t) or {}
+        diff = []
+        for kod in range(fc, lc + 1):
+            gl = _glyf(d, t, kg.get(kod, 0)) if kg.get(kod) else None
+            if not gl or gl[0] >= 0 or len(gl[2]) != 2:
+                continue
+            delar = [_glyf(d, t, k) for k in gl[2]]
+            bas = [kanda.get(x[3]) for x in delar if x]
+            acc = [_accent(x) for x in delar]
+            bokstav = next((b for b in bas if b), None)
+            accent = next((a for a, b in zip(acc, bas) if a and not b), None)
+            namn = ACCENTER.get((bokstav, accent))
+            if namn:
+                diff += [NumberObject(kod), NameObject("/" + namn)]
+    except (struct.error, IndexError, KeyError):
+        return 0
+    if not diff:
+        return 0
+    enc = DictionaryObject()
+    enc[NameObject("/Type")] = NameObject("/Encoding")
+    enc[NameObject("/BaseEncoding")] = NameObject("/WinAnsiEncoding")
+    enc[NameObject("/Differences")] = ArrayObject(diff)
+    font[NameObject("/Encoding")] = enc
+    if "/ToUnicode" in font:
+        del font["/ToUnicode"]  # den säger bara kod = tecken; /Differences ger rätt bokstav
+    return len(diff) // 2
+
+
+RESURSSLAG = ("/Font", "/XObject", "/ExtGState", "/ColorSpace", "/Pattern", "/Shading", "/Properties")
+# Operator -> (resursslag, operandens plats). -1 = sista operanden.
+NAMNOPERANDER = {b"Tf": ("/Font", 0), b"Do": ("/XObject", 0), b"gs": ("/ExtGState", 0), b"sh": ("/Shading", 0),
+                 b"cs": ("/ColorSpace", 0), b"CS": ("/ColorSpace", 0), b"scn": ("/Pattern", -1),
+                 b"SCN": ("/Pattern", -1), b"BDC": ("/Properties", 1), b"DP": ("/Properties", 1)}
+MAX_DJUP = 8
+
+
+def _ar_formular(x):
+    return x.get("/Subtype") == "/Form"
+
+
+def _expandera(ops, res, prefix, ut_res, djup):
+    """Operationerna med formulärobjekt inlagda (rekursivt) och resursnamn med prefix, så att namn från olika
+    formulär inte krockar. Resurserna samlas i ut_res."""
+    from pypdf.generic import ContentStream, DictionaryObject, FloatObject, NameObject
+
+    def nytt_namn(slag, namn):
+        d = res.get(slag)
+        d = d.get_object() if d is not None else None
+        if d is None or not isinstance(namn, NameObject) or namn not in d:
+            return namn
+        ny = NameObject(f"{namn}_{prefix}")
+        ut_res.setdefault(NameObject(slag), DictionaryObject())[ny] = d.raw_get(namn)
+        return ny
+
+    ut, nr = [], 0
+    for operander, op in ops:
+        if op == b"Do" and operander:
+            xo = res.get("/XObject")
+            xo = xo.get_object() if xo is not None else {}
+            x = xo[operander[0]].get_object() if operander[0] in xo else None
+            if x is not None and _ar_formular(x) and djup < MAX_DJUP:
+                nr += 1
+                fres = x.get("/Resources")
+                fres = fres.get_object() if fres is not None else res  # utan egna resurser ärvs förälderns
+                inre = ContentStream(x, None).operations
+                ut.append(([], b"q"))
+                ut.append(([FloatObject(float(v)) for v in x.get("/Matrix", [1, 0, 0, 1, 0, 0])], b"cm"))
+                ut.extend(_expandera(inre, fres, f"{prefix}_{nr}", ut_res, djup + 1))
+                ut.append(([], b"Q"))
+                continue
+        if op in NAMNOPERANDER and operander:
+            slag, plats = NAMNOPERANDER[op]
+            operander = list(operander)
+            if -len(operander) <= plats < len(operander):
+                operander[plats] = nytt_namn(slag, operander[plats])
+        ut.append((operander, op))
+    return ut
+
+
+def _platta_formular(sida):
+    """Lägger sidans formulärobjekt direkt på sidan, även formulär i formulär (0.6.43, pilotfynd Balder i
+    Haninge: OpenPDF + iText, sidan -> /Xf3 -> /IF0 och en stämpel /Xf4 bredvid). True om sidan ändrades.
+    0.6.50 (pilotfynd Masmästaren Lugnet KB, signerad i GetAccept/pdf-lib): även sidor med egna typsnitt, när
+    formulären har text. GetAccept lägger hela originalsidan som formuläret /IF0 och skriver sin signeringsstämpel
+    med eget typsnitt på sidan; förut lästes bara stämpeln och resultat- och balansräkningen hittades inte."""
+    from pypdf.generic import ContentStream, DictionaryObject, NameObject
+
+    res = sida.get("/Resources")
+    res = res.get_object() if res is not None else None
+    if res is None:
+        return False
+    xobj = res.get("/XObject")
+    xobj = xobj.get_object() if xobj is not None else {}
+    if not any(_ar_formular(v.get_object()) for v in xobj.values()):
+        return False
+    innehall = sida.get_contents()
+    if innehall is None:
+        return False
+    try:
+        ops = ContentStream(innehall, None).operations
+    except Exception:
+        return False
+    ut_res = DictionaryObject()
+    nya = _expandera(ops, res, "p", ut_res, 0)
+    if sum(op == b"Tf" for _, op in nya) <= sum(op == b"Tf" for _, op in ops):
+        return False  # ingen text i formulären: lämna sidan orörd
+    ny =ContentStream(None, None)
+    ny.operations = nya
+    sida[NameObject("/Resources")] = ut_res
+    sida[NameObject("/Contents")] = ny
+    return True
+
+
+UTANFOR_MARGINAL = 10  # punkter utanför sidans kant innan text räknas som osynlig
+
+
+def _mult6(a, b):
+    """Matrisprodukt för PDF:ens matriser skrivna som [a b c d e f] (a gånger b)."""
+    return [a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3],
+            a[2] * b[0] + a[3] * b[2], a[2] * b[1] + a[3] * b[3],
+            a[4] * b[0] + a[5] * b[2] + b[4], a[4] * b[1] + a[5] * b[3] + b[5]]
+
+
+def _ta_bort_text_utanfor_sidan(sida):
+    """Tar bort text som står utanför sidan och alltså inte syns (0.6.51, formattestet 2026-12-02: Masmästaren
+    Lugnet KB). Programmet som gjorde årsredovisningen lämnade sista raden i not 4 kvar ovanför nästa sida
+    (y = 951 på en sida som är 842 punkter hög). Sedan formulären plattas (0.6.50) lästes raden två gånger och noten
+    summerades dubbelt (falsk Avvikelse). Textens startpunkt räknas fram ur textmatrisen och CTM; ligger den mer än
+    UTANFOR_MARGINAL punkter ovanför, under eller till höger om sidan töms texten. True om sidan ändrades."""
+    from pypdf.generic import ArrayObject, ContentStream, NameObject, TextStringObject
+
+    innehall = sida.get_contents()
+    if innehall is None:
+        return False
+    try:
+        ops = ContentStream(innehall, None).operations
+    except Exception:
+        return False
+    if not any(op in (b"Tj", b"TJ", b"'", b'"') for _, op in ops):
+        return False
+    box = sida.mediabox
+    x0, y0 = min(float(box.left), float(box.right)), min(float(box.bottom), float(box.top))
+    x1, y1 = max(float(box.left), float(box.right)), max(float(box.bottom), float(box.top))
+    ctm, stack = [1, 0, 0, 1, 0, 0], []
+    tm = tlm = [1, 0, 0, 1, 0, 0]
+    leading, andrad = 0.0, False
+
+    def tal(v):
+        return [float(x) for x in v]
+
+    def ny_rad(tx, ty):
+        nonlocal tm, tlm
+        tlm = _mult6([1, 0, 0, 1, tx, ty], tlm)
+        tm = tlm
+
+    def utanfor():
+        m = _mult6(tm, ctm)
+        x, y = m[4], m[5]
+        return y > y1 + UTANFOR_MARGINAL or y < y0 - UTANFOR_MARGINAL or x > x1 + UTANFOR_MARGINAL
+
+    ut = []
+    for operander, op in ops:
+        try:
+            if op == b"q":
+                stack.append(ctm)
+            elif op == b"Q":
+                ctm = stack.pop() if stack else ctm
+            elif op == b"cm" and len(operander) == 6:
+                ctm = _mult6(tal(operander), ctm)
+            elif op == b"BT":
+                tm = tlm = [1, 0, 0, 1, 0, 0]
+            elif op == b"Tm" and len(operander) == 6:
+                tm = tlm = tal(operander)
+            elif op == b"Td" and len(operander) == 2:
+                ny_rad(*tal(operander))
+            elif op == b"TD" and len(operander) == 2:
+                leading = -float(operander[1])
+                ny_rad(*tal(operander))
+            elif op == b"TL" and operander:
+                leading = float(operander[0])
+            elif op == b"T*":
+                ny_rad(0, -leading)
+            elif op in (b"'", b'"'):
+                ny_rad(0, -leading)
+                if utanfor():
+                    ut.append(([], b"T*") if op == b"'" else (list(operander[:2]) + [TextStringObject("")], op))
+                    andrad = True
+                    continue
+            elif op in (b"Tj", b"TJ") and utanfor():
+                ut.append(([TextStringObject("")] if op == b"Tj" else [ArrayObject()], op))
+                andrad = True
+                continue
+        except (TypeError, ValueError):
+            pass
+        ut.append((operander, op))
+    if not andrad:
+        return False
+    ny = ContentStream(None, None)
+    ny.operations = ut
+    sida[NameObject("/Contents")] = ny
+    return True
+
+
+class PdfFel(ValueError):
+    """En pdf som inte går att öppna alls (0.6.46: lösenord, AES utan paketet cryptography, trasig fil).
+    kod och text används på FRÅGA-raden: FRÅGA (<kod>): <text>."""
+
+    def __init__(self, kod, text):
+        super().__init__(text)
+        self.kod, self.text = kod, text
+
+
+def las_pdf(path):
+    """PdfReader som är upplåst om det går (0.6.46, genomgång av pdf-format 2026-12-02).
+
+    En pdf med bara ägarlösenord (utskrifts- eller kopieringsskydd) öppnas med det tomma lösenordet, som i en
+    pdf-läsare. Förut kraschade kedjan med FileNotDecryptedError när ett användarlösenord krävdes, utan besked.
+    Nu blir det PdfFel med kod pdf-losenord, och med kod pdf-krypterad när pdf:en är AES-krypterad och miljön
+    saknar paketet cryptography (pypdf kan då inte läsa den)."""
+    from pypdf import PdfReader
+    from pypdf.errors import DependencyError, PdfReadError
+
+    logging.getLogger("pypdf").setLevel(logging.ERROR)
+    namn = Path(path).name
+    utan_skydd = ("Be användaren om en kopia utan lösenordsskydd (öppna pdf:en och skriv ut den till en ny pdf, "
+                  "t.ex. med Microsoft Print to PDF), ett Excel-utkast, eller granska inte bolaget.")
+    try:
+        reader = PdfReader(str(path))
+        if reader.is_encrypted:
+            if not reader.decrypt(""):
+                raise PdfFel("pdf-losenord", f"{namn} är lösenordsskyddad och kan inte öppnas utan lösenordet. "
+                             + utan_skydd)
+            if len(reader.pages):  # en AES-krypterad ström avkodas först här
+                innehall = reader.pages[0].get_contents()
+                if innehall is not None:
+                    innehall.get_data()
+        len(reader.pages)
+    except PdfFel:
+        raise
+    except DependencyError as e:
+        raise PdfFel("pdf-krypterad", f"{namn} är krypterad (AES), och Python-paketet cryptography som behövs "
+                     f"för att läsa den saknas i miljön ({e}). " + utan_skydd) from e
+    except (PdfReadError, OSError, ValueError, KeyError) as e:
+        raise PdfFel("pdf-trasig", f"{namn} gick inte att öppna som pdf ({type(e).__name__}: {e}). Be användaren "
+                     "om en ny pdf ur programmet där årsredovisningen gjordes, ett Excel-utkast, eller granska inte "
+                     "bolaget.") from e
+    return reader
+
+
+# --- Text i layoutläge -------------------------------------------------------------
+
+# Ligaturer och mjuka bindestreck (0.6.46): "ﬁnansiella" (ett tecken för fi) hittades inte som "finansiella", så
+# "Summa finansiella poster" och "Resultat efter finansiella poster" blev ej matchade. Typografiskt minus (−) lämnas
+# som det är: beloppstolkningen hanterar det redan, och källbankens text ska inte ändras.
+TECKENBYTE = str.maketrans({"\ufb00": "ff", "\ufb01": "fi", "\ufb02": "fl", "\ufb03": "ffi", "\ufb04": "ffl",
+                            "\ufb05": "st", "\ufb06": "st", "\u00ad": ""})
+
+
+def rensa(text):
+    return text.translate(TECKENBYTE) if text else (text or "")
+
+
+def _tecken(text):
+    return len("".join((text or "").split()))
+
+
+def _layout_ra(sida):
+    try:
+        return sida.extract_text(extraction_mode="layout") or ""
+    except TypeError:  # äldre pypdf
+        return sida.extract_text() or ""
+
+
+def _vrid(sida, grader):
+    """Vrider sidans innehåll exakt `grader` moturs (90, 180 eller 270) och tar bort /Rotate. Matrisen har exakta
+    heltal, så att pypdf:s layoutläge ser texten som upprätt."""
+    from pypdf.generic import ContentStream, FloatObject, NameObject, NumberObject, RectangleObject
+
+    def tal(v):
+        return NumberObject(int(v)) if float(v).is_integer() else FloatObject(v)
+    box = sida.mediabox
+    x0, y0, b, h = float(box.left), float(box.bottom), float(box.width), float(box.height)
+    m = {90: [0, 1, -1, 0, h, 0], 180: [-1, 0, 0, -1, b, h], 270: [0, -1, 1, 0, 0, b]}[grader]
+    ops = ContentStream(sida.get_contents(), None).operations
+    ny = ContentStream(None, None)
+    ny.operations = ([([], b"q"), ([tal(v) for v in m], b"cm"), ([tal(1), tal(0), tal(0), tal(1), tal(-x0), tal(-y0)],
+                                                                 b"cm")] + ops + [([], b"Q")])
+    sida[NameObject("/Contents")] = ny
+    nb, nh = (h, b) if grader in (90, 270) else (b, h)
+    sida[NameObject("/MediaBox")] = RectangleObject([0, 0, nb, nh])
+    if "/CropBox" in sida:
+        del sida["/CropBox"]
+    sida[NameObject("/Rotate")] = NumberObject(0)
+
+
+def _ratta_vriden_text(sida, layouttext_nu=None):
+    """Vrider sidan när layoutläget tappar texten (0.6.46): pypdf:s layoutläge stryker text som är vriden mot sidan
+    (liggande sidor med /Rotate, eller en tabell som står på tvären), och sidan gav 0 rader. Sidan vrids då
+    90, 180 eller 270 grader, och den vridning som ger mest text i layoutläget behålls. Grader eller None."""
+    from pypdf.generic import ContentStream
+
+    vanlig = _tecken(sida.extract_text())
+    if vanlig < 20 or sida.get_contents() is None:
+        return None
+    layout = _tecken(_layout_ra(sida) if layouttext_nu is None else layouttext_nu)
+    if layout >= 0.8 * vanlig:
+        return None
+    original = (sida.get("/Contents"), sida.get("/MediaBox"), sida.get("/CropBox"), sida.get("/Rotate"))
+    try:
+        ContentStream(sida.get_contents(), None)
+    except Exception:
+        return None
+    bast, bast_n = None, layout
+    for grader in (90, 270, 180):
+        _vrid(sida, grader)
+        n = _tecken(_layout_ra(sida))
+        if n > bast_n:
+            bast, bast_n = grader, n
+        _aterstall(sida, original)
+    if bast is None or bast_n < 1.5 * max(layout, 1):
+        return None
+    _vrid(sida, bast)
+    return bast
+
+
+def _aterstall(sida, original):
+    from pypdf.generic import NameObject
+    for nyckel, varde in zip(("/Contents", "/MediaBox", "/CropBox", "/Rotate"), original):
+        if varde is None:
+            if nyckel in sida:
+                del sida[nyckel]
+        else:
+            sida[NameObject(nyckel)] = varde
+
+
+BOKSTAVSORD = re.compile(r"[A-Za-zÅÄÖåäöÉé]{3,}")
+
+
+def _dela_uppslag(text, bredd, hojd):
+    """Vänster och höger halva av ett uppslag med två sidor per ark (0.6.46), annars None.
+
+    Layoutläget ger varje rad som "vänster sidas rad    höger sidas rad", så att resultaträkningen och
+    balansräkningen blandades ihop. Ett liggande ark (bredd/höjd 1,25–1,6) delas där en kolumn mitt på arket är
+    tom på alla rader, och bara när båda halvorna har ord (minst 3 bokstäver) på minst 40 % av sina rader: en
+    liggande tabell med benämningar till vänster och belopp till höger delas alltså inte."""
+    if not hojd or not 1.25 <= bredd / hojd <= 1.6:
+        return None
+    rader = [r.rstrip() for r in text.splitlines()]
+    ifyllda = [r for r in rader if r.strip()]
+    if len(ifyllda) < 10:
+        return None
+    langd = max(len(r) for r in ifyllda)
+    mitt = langd // 2
+    kandidater = []
+    for c in range(int(langd * 0.38), int(langd * 0.62)):
+        if all(not r[c - 1:c + 2].strip() for r in ifyllda):
+            kandidater.append(c)
+    if not kandidater:
+        return None
+    c = min(kandidater, key=lambda x: abs(x - mitt))
+    vanster = [r[:c].rstrip() for r in rader]
+    hoger = [r[c:].rstrip() for r in rader]
+
+    def ordandel(delrader):
+        fyllda = [r for r in delrader if r.strip()]
+        if len(fyllda) < 0.25 * len(ifyllda):
+            return 0
+        return sum(1 for r in fyllda if BOKSTAVSORD.search(r)) / len(fyllda)
+    if ordandel(vanster) < 0.4 or ordandel(hoger) < 0.4:
+        return None
+    ind = min((len(r) - len(r.lstrip()) for r in hoger if r.strip()), default=0)
+    return "\n".join(vanster), "\n".join(r[ind:] for r in hoger)
+
+
+def layouttext(sida):
+    """Sidans text i layoutläge som kedjan läser den (0.6.46): ligaturer upplösta och ett uppslag med två sidor
+    per ark uppdelat, vänster sida först. Använd i stället för extract_text(extraction_mode="layout")."""
+    text = getattr(sida, "_gs_layout", None)  # oppna() har redan läst sidan
+    if text is None:
+        text = rensa(_layout_ra(sida))
+    box = sida.mediabox
+    delar = _dela_uppslag(text, abs(float(box.width)), abs(float(box.height)))
+    return "\n".join(delar) if delar else text
+
+
+def vanlig_text(sida):
+    """Sidans text utan layout (som extract_text()), med ligaturerna upplösta. Ett uppslag delas, och en sida som
+    oppna() har vridit upprätt tas ur layouttexten: pypdf:s vanliga läge tappade å, ä och ö på en vriden sida."""
+    text = getattr(sida, "_gs_layout", None)
+    box = sida.mediabox
+    delar = _dela_uppslag(text if text is not None else rensa(_layout_ra(sida)), abs(float(box.width)),
+                          abs(float(box.height)))
+    if delar or getattr(sida, "_gs_vriden", False):
+        kalla = "\n".join(delar) if delar else (text if text is not None else rensa(_layout_ra(sida)))
+        return "\n".join(" ".join(r.split()) for r in kalla.splitlines() if r.strip())
+    return rensa(sida.extract_text() or "")
+
+
+# 0.6.51 (formattestet 2026-12-02): signeringstjänsternas stämpel på varje sida. Penneo ("Penneo dokumentnyckel:
+# XXXXX-…") står i marginalen på samma layoutrad som sidans sista beloppsrad, så raden lästes inte (Årets resultat i
+# Hallandshärad, en notrad i Björkäng). Scrive ("Transaktion 0922… Signerat DB, EK") skrivs ovanpå skannade sidor,
+# så sidorna räknades som textsidor och bildavlästes aldrig (HSB Firrarna AB). Capego SmartSign ("Document ID:
+# <uuid>") och GetAccept ("… signeringstjänsten GetAccept.", "Fingerprint: <hex>") gör likadant.
+STAMPEL_ID = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b|\b[0-9a-f]{16,}\b|\b\d{12,}\b"
+                        r"|\b[A-Z0-9]{4,}(?:-[A-Z0-9]{4,}){3,}\b", re.I)
+STAMPEL_ORD = re.compile(r"signer|signatur|signature|envelope id", re.I)
+STAMPEL_MINST = 12  # kortare fält räknas aldrig som stämpel
+
+
+def _falt(rad):
+    """Radens fält: text åtskild av minst tre blanksteg, som las_arsredovisning delar raderna."""
+    return [f for f in re.split(r" {3,}", rad.strip()) if f]
+
+
+def stamplar(sidtexter):
+    """Fälten som är en signeringsstämpel: samma text (blanksteg ihopslagna) på minst hälften av sidorna och minst
+    två sidor, minst STAMPEL_MINST tecken, och med ett id (uuid, långt hexadecimalt tal eller nummer, nyckel i
+    grupper som Penneos) eller ordet signera/signatur. Sidhuvuden som bolagsnamn och "Org.nr 556540-9751" har
+    inget sådant id och står kvar. Returnerar en mängd fälttexter."""
+    n = len(sidtexter)
+    if n < 2:
+        return set()
+    forekomst = {}
+    for i, text in enumerate(sidtexter):
+        for rad in (text or "").splitlines():
+            for f in _falt(rad):
+                nyckel = " ".join(f.split())
+                if len(nyckel) >= STAMPEL_MINST and (STAMPEL_ID.search(nyckel) or STAMPEL_ORD.search(nyckel)):
+                    forekomst.setdefault(nyckel, set()).add(i)
+    grans = max(2, (n + 1) // 2)
+    return {f for f, sidor in forekomst.items() if len(sidor) >= grans}
+
+
+def utan_stamplar(text, stampel):
+    """Texten utan stämpelfälten. Fältet ersätts med blanksteg, så att övriga kolumner står kvar på samma plats
+    (las_arsredovisning jämför kolumnlägen); en rad som bara var stämpel tas bort."""
+    if not stampel or not text:
+        return text
+    ut = []
+    for rad in text.splitlines():
+        ny = rad
+        for f in _falt(rad):
+            if " ".join(f.split()) in stampel:
+                ny = ny.replace(f, " " * len(f), 1)
+        if ny.strip() or not rad.strip():
+            ut.append(ny.rstrip() if ny is not rad else rad)
+    return "\n".join(ut)
+
+
+def oppna(path):
+    """Upplåst PdfReader med lagade sidor och typsnitt. reader.lagningar = {"formular": [sidor], "typsnitt": antal,
+    "vridna": [sidor], "uppslag": [sidor]}. En pdf som inte går att öppna ger PdfFel."""
+    reader = las_pdf(path)
+    lag = {"formular": [], "typsnitt": 0, "vridna": [], "uppslag": []}
+    for nr, sida in enumerate(reader.pages, start=1):
+        try:
+            if _platta_formular(sida):
+                lag["formular"].append(nr)
+        except Exception:
+            continue
+    for nr, sida in enumerate(reader.pages, start=1):
+        try:
+            if _ta_bort_text_utanfor_sidan(sida):
+                lag.setdefault("utanfor", []).append(nr)
+        except Exception:
+            continue
+    fonts, sett = [], set()
+    for sida in reader.pages:
+        res = sida.get("/Resources")
+        res = res.get_object() if res is not None else {}
+        f = res.get("/Font")
+        for ref in (f.get_object().values() if f is not None else []):
+            font = ref.get_object()
+            if id(font) not in sett:
+                sett.add(id(font))
+                fonts.append(font)
+    grund = _grundglyfer(fonts)
+    if grund:
+        for font in fonts:
+            lag["typsnitt"] += _laga_typsnitt(font, grund)
+    for nr, sida in enumerate(reader.pages, start=1):
+        try:
+            lay = _layout_ra(sida)
+            if _ratta_vriden_text(sida, lay):
+                lag["vridna"].append(nr)
+                sida._gs_vriden = True
+                lay = _layout_ra(sida)
+            sida._gs_layout = rensa(lay)  # layouttext() och vanlig_text() läser inte sidan en gång till
+            box = sida.mediabox
+            if _dela_uppslag(sida._gs_layout, abs(float(box.width)), abs(float(box.height))):
+                lag["uppslag"].append(nr)
+        except Exception:
+            continue
+    stampel = stamplar([getattr(s, "_gs_layout", "") or "" for s in reader.pages])
+    if stampel:
+        lag["stamplar"] = sorted(stampel)
+        for sida in reader.pages:
+            if getattr(sida, "_gs_layout", None) is not None:
+                sida._gs_layout = utan_stamplar(sida._gs_layout, stampel)
+    reader.lagningar = lag
+    return reader
+
+
+def lagningar(reader):
+    return getattr(reader, "lagningar", {"formular": [], "typsnitt": 0, "vridna": [], "uppslag": []})
+
+
+def beskrivning(reader):
+    """En rad för loggen, eller None när inget lagades."""
+    lag = lagningar(reader)
+    delar = []
+    if lag["formular"]:
+        delar.append(f"{len(lag['formular'])} sidor som formulärobjekt lades direkt på sidan")
+    if lag["typsnitt"]:
+        delar.append(f"{lag['typsnitt']} felkodade bokstäver (å, ä, ö) lagades")
+    if lag.get("vridna"):
+        delar.append(f"{len(lag['vridna'])} sidor med vriden text vreds upprätt")
+    if lag.get("uppslag"):
+        delar.append(f"{len(lag['uppslag'])} ark med två sidor delades i vänster och höger sida")
+    if lag.get("stamplar"):
+        delar.append("signeringsstämpeln togs bort (" + "; ".join(s[:60] for s in lag["stamplar"]) + ")")
+    return "Textlagret: " + ", ".join(delar) + "." if delar else None
+
+
+if __name__ == "__main__":
+    import sys
+    r = oppna(sys.argv[1])
+    print(beskrivning(r) or "Inget att laga.")
+    if len(sys.argv) > 2:
+        print(layouttext(r.pages[int(sys.argv[2]) - 1]))
