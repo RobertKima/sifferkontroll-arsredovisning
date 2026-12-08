@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="236" viewBox="0 0 680 236" role="img">
+<title>Konverteringsmotorns sex steg</title>
+<desc>Tolka rader, skarva etiketter, dela i avsnitt, gruppera tabeller, hitta kolumner och bygg celler.</desc>
+<style>
+.t{font:600 14px 'Segoe UI',Helvetica,Arial,sans-serif;fill:#3C3489}
+.s{font:400 12px 'Segoe UI',Helvetica,Arial,sans-serif;fill:#534AB7}
+.p rect{fill:#EEEDFE;stroke:#534AB7}
+.a{stroke:#5F5E5A;stroke-width:1.5;fill:none}
+</style>
+<defs><marker id="pil" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="#5F5E5A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<rect width="680" height="236" fill="#ffffff"/>
+<g class="p"><rect x="40" y="30" width="180" height="56" rx="8" stroke-width="0.75"/><text class="t" x="130" y="52" text-anchor="middle">1. Tolka rader</text><text class="s" x="130" y="72" text-anchor="middle">fält: text, belopp, not</text></g>
+<line x1="220" y1="58" x2="248" y2="58" class="a" marker-end="url(#pil)"/>
+<g class="p"><rect x="250" y="30" width="180" height="56" rx="8" stroke-width="0.75"/><text class="t" x="340" y="52" text-anchor="middle">2. Skarva etiketter</text><text class="s" x="340" y="72" text-anchor="middle">brutna rader blir en</text></g>
+<line x1="430" y1="58" x2="458" y2="58" class="a" marker-end="url(#pil)"/>
+<g class="p"><rect x="460" y="30" width="180" height="56" rx="8" stroke-width="0.75"/><text class="t" x="550" y="52" text-anchor="middle">3. Dela i avsnitt</text><text class="s" x="550" y="72" text-anchor="middle">på dokumentets rubriker</text></g>
+<path d="M550 86 L550 113 L130 113 L130 138" class="a" marker-end="url(#pil)"/>
+<g class="p"><rect x="40" y="140" width="180" height="56" rx="8" stroke-width="0.75"/><text class="t" x="130" y="162" text-anchor="middle">4. Gruppera tabeller</text><text class="s" x="130" y="182" text-anchor="middle">huvud, rader, löptext</text></g>
+<line x1="220" y1="168" x2="248" y2="168" class="a" marker-end="url(#pil)"/>
+<g class="p"><rect x="250" y="140" width="180" height="56" rx="8" stroke-width="0.75"/><text class="t" x="340" y="162" text-anchor="middle">5. Hitta kolumner</text><text class="s" x="340" y="182" text-anchor="middle">klustra högerkanter</text></g>
+<line x1="430" y1="168" x2="458" y2="168" class="a" marker-end="url(#pil)"/>
+<g class="p"><rect x="460" y="140" width="180" height="56" rx="8" stroke-width="0.75"/><text class="t" x="550" y="162" text-anchor="middle">6. Bygg celler</text><text class="s" x="550" y="182" text-anchor="middle">värde, osäker, notnr</text></g>
+</svg>
