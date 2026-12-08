@@ -1,9 +1,9 @@
 [project]
 name = "sifferkontroll"
-version = "0.2.0"
+version = "0.3.0"
 description = "Sifferkontroll av svenska årsredovisningar, oberoende av regelverk."
 requires-python = ">=3.10"
-dependencies = ["pypdf>=4", "openpyxl>=3.1"]
+dependencies = ["pypdf>=4", "openpyxl>=3.1", "Pillow>=9"]
 
 [project.optional-dependencies]
 test = ["pytest>=8", "reportlab>=4"]

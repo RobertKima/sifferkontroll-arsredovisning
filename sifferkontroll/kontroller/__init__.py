@@ -85,8 +85,10 @@ def _avprickning(dokument, kontroller, fjolar=None):
                     cl = {"avsnitt": a["id"], "avsnittstyp": a["typ"], "tabell": t["id"], "rad": r["nr"],
                           "sida": r["sida"], "text": r["text"], "kolumn": c["kolumn"], "belopp": c["text"],
                           "status": s, "kontroller": index.get(n, [])}
+                    if c.get("avlast"):
+                        cl["avlast"] = True
                     if s == "ej_kontrollerad":
-                        skal = list(dict.fromkeys(x for x in orsak.get(n, []) if x))
+                        skal = list(dict.fromkeys(x for x in [c.get("orsak")] + orsak.get(n, []) if x))
                         cl["orsak"] = "; ".join(skal) or ("beloppet kunde inte läsas säkert" if c["osaker"]
                                                           else _standardskal(a["typ"], fjolar))
                     celler.append(cl)

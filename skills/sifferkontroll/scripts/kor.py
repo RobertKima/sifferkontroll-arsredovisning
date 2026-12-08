@@ -8,8 +8,10 @@ Utan --rapport skrivs rapporten som <namn>_sifferkontroll_UTKAST.xlsx i
 2. /mnt/user-data/outputs, om den finns (Claude Chat: filer där kan laddas ner);
 3. annars bredvid årets fil, eller i arbetsmappen om den mappen inte är skrivbar.
 
+Skannade sidor läses av i mappen <namn>_avlasning i samma mapp som rapporten (se SKILL.md).
+
 Slutkod 0: inga avvikelser. 1: minst en avvikelse. 3: filen gick inte att läsa. 4: Python, ett paket eller
-sifferkontrollens programkod saknas.
+sifferkontrollens programkod saknas. 5: skannade sidor behöver läsas av.
 """
 import os
 import sys
@@ -77,6 +79,8 @@ def main(argv=None):
     if args and not args[0].startswith("-") and "--rapport" not in args:
         fil = Path(args[0])
         args += ["--rapport", str(rapportmapp(fil) / f"{fil.stem}_sifferkontroll_UTKAST.xlsx")]
+    if args and not args[0].startswith("-") and "--avlasning" not in args:
+        args += ["--avlasning", str(rapportmapp(Path(args[0])))]  # sidbilder och läsningar av skannade sidor
     from sifferkontroll.__main__ import main as kor
     return kor(args)
 

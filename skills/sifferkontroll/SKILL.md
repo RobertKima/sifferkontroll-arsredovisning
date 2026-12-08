@@ -32,8 +32,31 @@ Rapporten heter `<namn>_sifferkontroll_UTKAST.xlsx`. I Claude Code hamnar den br
 `--rapport <fil.xlsx>` för en annan plats.
 
 Slutkoder: 0 inga avvikelser, 1 minst en avvikelse, 3 filen gick inte att läsa (skälet skrivs ut), 4 Python, ett
-paket eller sifferkontrollens programkod saknas (skriptet skriver vad som behövs). Fråga innan du installerar något
-på användarens dator; i Chats körmiljö får du installera `pypdf` och `openpyxl` med pip.
+paket eller sifferkontrollens programkod saknas (skriptet skriver vad som behövs), 5 skannade sidor behöver läsas av
+(nedan). Fråga innan du installerar något på användarens dator; i Chats körmiljö får du installera `pypdf`,
+`openpyxl` och `Pillow` med pip.
+
+## Skannade sidor (slutkod 5)
+
+En skannad årsredovisning (till exempel från Bolagsverket) har sidor som bara är bilder. Skriptet har då tagit ut
+sidbilderna och skrivit ut mappen, sidorna och vilka filer som ska skrivas. Säg kort till användaren att sidorna är
+skannade och läses av två gånger, och att ett belopp bara används när båda läsningarna är lika.
+
+1. Läs `instruktion` i `uppdrag.json` i mappen. Följ den exakt.
+2. Läs av varje sida **två gånger, oberoende av varandra**:
+   - Kan du starta underagenter: en underagent per läsning (A och B för varje sida), alla samtidigt. Varje underagent
+     får bara sökvägen till sidbilden, instruktionen och filen den ska skriva, aldrig den andra läsningen.
+   - Annars: läsning A ur hela sidbilden (`sidaNN.png`), och skriv filen. Läsning B ur de två inzoomade halvorna
+     (`sidaNN_ovre.png`, `sidaNN_nedre.png`) utan att öppna eller titta tillbaka på läsning A.
+3. Skriv varje läsning till filen som utskriften anger (`sidaNN_A.txt`, `sidaNN_B.txt` i samma mapp).
+4. Kör samma kommando igen.
+
+Regler för avläsningen:
+- Skriv av det som står. Räkna aldrig, rätta aldrig ett belopp så att en summa går ihop, och fyll aldrig i något
+  som inte syns. Ett belopp du inte kan läsa säkert skrivs `[?]`.
+- Ändra aldrig en läsning efter att du har sett den andra läsningen eller resultatet av kontrollen. Att två
+  läsningar skiljer sig är information, inte ett fel som ska rättas: koden markerar beloppet som osäkert.
+- Avviker en kontroll på en skannad sida, redovisa det som andra avvikelser. Användaren kan jämföra med sidbilden.
 
 ## Visa resultatet
 
@@ -51,5 +74,5 @@ Ta bara med siffror som står i utskriften. Räkna inte om, avrunda inte och dra
 är rätt. Frågar användaren varför något avviker: hänvisa till kommentaren på beloppet i rapporten och till
 årsredovisningen; den ansvariga medarbetaren avgör.
 
-Med slutkod 3: säg vad som inte gick att läsa. Skannade pdf:er (bara bild) kan inte läsas i version 1; be om pdf:en
-från bokslutsprogrammet eller Excel-utkastet.
+Med slutkod 3: säg vad som inte gick att läsa och be om en annan fil (pdf:en från bokslutsprogrammet, Excel-utkastet
+eller en ny skanning).

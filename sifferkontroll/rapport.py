@@ -144,6 +144,9 @@ def _arsredovisning(wb, dok, res):
                         _kommentar(x, "\n\n".join(_beskriv(k) for k in egna))
                     elif b["status"] == "ej_kontrollerad":
                         _kommentar(x, f"Ej kontrollerat: {b.get('orsak')}.")
+                    if b.get("avlast") and b["status"] != "ej_kontrollerad":
+                        tillagg = "Avläst från en skannad sida: två oberoende läsningar gav samma belopp."
+                        _kommentar(x, (x.comment.text + "\n\n" if x.comment else "") + tillagg)
                 if koder:
                     ws.cell(row=rad, column=sista, value=", ".join(sorted(koder)))
                 rad += 1

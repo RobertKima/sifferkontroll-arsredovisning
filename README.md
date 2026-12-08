@@ -7,7 +7,8 @@ Ersätter sifferdelen av pluginet `granskningsstod-arsredovisning` med en enklar
 står i årsredovisningen, utan uppställningsmall. En konverteringsmotor gör om pdf:en till ett gemensamt format;
 verktyget integreras inte med bokslutsprogram eller signeringsverktyg.
 
-**Status:** fas 2 klar: inläsning, konverteringsmotor, kontrollerna S1–S8, Excel-rapport och Claude Code-plugin.
+**Status:** fas 2 klar: inläsning, konverteringsmotor, kontrollerna S1–S8, Excel-rapport och plugin. Skannade
+pdf:er läses av (två läsningar som koden jämför).
 Nästa steg är pilot hos About Value och Grissle. Se [PLAN.md](PLAN.md).
 
 Utkast för pilot hos About Value och Grissle. Inte godkänt för skarpa uppdrag. Resultatet är underlag för den
@@ -17,7 +18,7 @@ ansvariga medarbetarens granskning och bildar ingen revisionsuppfattning.
 
 ## Köra
 
-Kräver Python 3.10 eller senare med `pypdf` och `openpyxl`.
+Kräver Python 3.10 eller senare med `pypdf` och `openpyxl`, och `Pillow` för skannade pdf:er.
 
 ```powershell
 python -m pip install -e .[test]
@@ -31,7 +32,15 @@ python -m sifferkontroll arsredovisning.pdf --fjolar fjolarets_arsredovisning.pd
 dokumentet och kontrollerna som JSON.
 
 Utskriften visar hur många belopp som prickades av, varje avvikelse med beräknat värde, och det som inte kunde
-kontrolleras med skäl. Slutkod 1 betyder minst en avvikelse, 3 att filen inte gick att läsa.
+kontrolleras med skäl. Slutkod 1 betyder minst en avvikelse, 3 att filen inte gick att läsa, 5 att skannade sidor
+behöver läsas av.
+
+**Skannade pdf:er** (till exempel från Bolagsverket) läses av i två steg. Första körningen tar ut sidbilderna till
+`<namn>_avlasning/` (bredvid filen, eller i mappen `--avlasning`) och skriver i `uppdrag.json` vilka läsningar som
+behövs och hur de ska skrivas. Claude läser av varje sida två gånger, oberoende av varandra (`sidaNN_A.txt`,
+`sidaNN_B.txt`). Andra körningen jämför läsningarna belopp för belopp: ett belopp används bara när båda är lika, annars
+blir det *kan inte kontrolleras* med båda läsningarna som skäl. Ingen kontroll används för att välja mellan två olika
+läsningar. Se `sifferkontroll/avlasning.py`.
 
 **Rapporten** (Excel, märkt utkast) har tre flikar: Översikt (antal och alla avvikelser med länk till beloppet),
 Årsredovisning (rad för rad, varje belopp grönt = stämmer, rött = avviker med beräknat värde i kommentaren, grått =
@@ -46,8 +55,9 @@ python verktyg/bygg_plugin.py
 ```
 
 Det ger `dist/sifferkontroll-arsredovisning-<version>.zip`, med programkoden inuti skillen. Användaren laddar upp
-zippen i Claude och behöver varken terminal, GitHub eller egen Python-installation. Körmiljön måste ha `pypdf` och
-`openpyxl`, precis som för det gamla pluginet.
+zippen som plugin i Claude (samma ställe som det gamla pluginet; provat 2026-12-08) och behöver varken terminal,
+GitHub eller egen Python-installation. Körmiljön måste ha `pypdf` och `openpyxl`, precis som för det gamla pluginet, och
+`Pillow` för skannade pdf:er.
 
 ## I Claude Code
 
@@ -88,18 +98,18 @@ Kommandot och skillen `sifferkontroll` startar `skills/sifferkontroll/scripts/ko
 Python. Claude startar bara körningen och återger utskriften; den räknar aldrig. Rapporten hamnar bredvid årets fil
 som `<namn>_sifferkontroll_UTKAST.xlsx`. Python 3.10+ med `pypdf` och `openpyxl` måste finnas på datorn.
 
-## I Claude Chat
+## Bara skillen
 
-Chat har ingen väg för en enskild person att installera ett plugin, men var och en kan ladda upp en egen skill som
-bara syns för en själv. Skill-mappen måste då innehålla programkoden:
+Pluginet laddas upp i Claude som zip (ovan). Vill någon i stället ladda upp bara skillen (Anpassa > Skills), måste
+skill-mappen innehålla programkoden:
 
 ```powershell
 python verktyg/bygg_skill.py
 ```
 
 Det ger mappen `dist/sifferkontroll/`. Packa den som zip (mappen `sifferkontroll` överst i arkivet) och ladda upp
-den under Anpassa > Skills > Ladda upp en skill. Ladda sedan upp årsredovisningen i en chatt och be om en
-sifferkontroll. Rapporten kommer som en fil att ladda ner. I Chat körs kontrollen i Claudes körmiljö, inte på den
+den under Anpassa > Skills. Ladda sedan upp årsredovisningen i en chatt och be om en sifferkontroll. Rapporten
+kommer som en fil att ladda ner. I Claude-appen körs kontrollen i Claudes körmiljö, inte på den
 egna datorn; den miljön ska enligt Accrus inställning vara godkänd för konfidentiella data. Prova först med
 testpaketet i `tests/testkorpus/k2-testpaket/`.
 

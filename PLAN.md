@@ -54,7 +54,8 @@ gör den kvalificerade granskningen.
 2. **Konvertera först, kontrollera sedan.** All inläsning landar i ett gemensamt format. Kontrollerna vet inget om
    Capego, Penneo eller pdf:er.
 3. **Kod räknar, AI räknar aldrig.** Alla kontroller är deterministiska Python. AI används bara för att starta
-   körningen och, om vi tar med skannade pdf:er, för att läsa av sidbilder.
+   körningen och för att läsa av skannade sidor: två oberoende läsningar som koden jämför, och bara belopp som
+   lästs lika används.
 4. **Gissa aldrig.** Ett belopp som kan tolkas på flera sätt blir *kunde inte kontrolleras*, inte ett antagande.
 5. **Liten kärna.** En skill, ett kommando, en rapport. Kärnan är ett Python-paket utan beroende till Claude, så att
    den kan flyttas till en tjänst med databas senare utan omskrivning.
@@ -126,7 +127,7 @@ grön (stämmer), röd (avviker, med beräknat värde i kommentar), grå (kunde 
 | `las_arsredovisning.py` | Ersätts. Delar återanvänds: avsnittsrubriker, notrubriker, räkenskapsår, radskarvning | Mallmatchningen är grundorsaken till problemen |
 | `tid.py`, personnummerstoppet i `skydd.py` | Tas med | Små och användbara |
 | Testfallen (påhittade bolag) och facit | Tas med som start på testkorpusen | Redan rensade från verkliga data |
-| Bildavläsning (`sidbilder`, `avlasning`, `dubbellasning`, `ocr_till_text`) | Beslut efter fas 2 | Beror på hur vanliga skannade pdf:er är hos pilotbyråerna |
+| Bildavläsning (`sidbilder`, `avlasning`, `dubbellasning`, `ocr_till_text`) | Behövs i v1 (svar 2026-12-08) | Skannade pdf:er är vanliga hos piloten (Bolagsverket). Principen behålls: två oberoende avläsningar, ett tal godtas bara när båda är lika, annars "kan ej kontrolleras"; kod jämför och räknar |
 | Regelkataloger, specialister, `notkrav`, `hamta_regler`, `storlek`, `underskrifter`, `overgang`, `bolagsmapp`, `markera`, K2/K3-profiler | Tas inte med | Utanför v1 |
 
 Varje portad fil får en rad överst om varifrån den kommer (fil och version), så att arbetet går att spåra.
@@ -149,17 +150,22 @@ Varje portad fil får en rad överst om varifrån den kommer (fil och version), 
 | 0 | Repo, plan, återkoppling till piloten per mail | 2026-12-08 |
 | 1 | Inläsning + konverteringsmotor + S1–S2 på testkorpusen | Klar 2026-12-08 (bara påhittade testfiler) |
 | 2 | S3–S8 + Excel-rapport + plugin med ett kommando | Klar 2026-12-08 (bara påhittade testfiler; testpaketets alla kända fel hittas) |
+| 2b | Skannade pdf:er: sidbilder, två oberoende avläsningar, jämförelse i kod | Klar 2026-12-08 (prövat med genererade sidbilder och läsningar ur facit; Claudes avläsning av riktiga skanningar är inte prövad) |
 | 3 | Pilot hos About Value och Grissle, S9, rättningar | v. 51–52 |
-| 4 | Utökad testgrupp (Henrik), beslut om skannade pdf:er | Före årsskiftet |
+| 4 | Utökad testgrupp (Henrik), skannade pdf:er från Bolagsverket i skarp miljö | Före årsskiftet |
 | 5 | Bred utrullning till byråerna; separat beslut om tjänst med databas | Efter årsskiftet |
 
 ## 9. Öppna frågor
 
 1. Vilken version av det befintliga pluginet är den senaste? `plugin.json` säger 0.5.34, men `SKILL.md` hänvisar till
    ändringar upp till 0.6.57. (Albin)
-2. Vilka bokslutsprogram och signeringsverktyg används hos pilotbyråerna? (Caroline, Lisa)
-3. Hur vanliga är skannade årsredovisningar? Avgör om bildavläsningen kommer med i v1.
-4. Hur vill upprättarna se resultatet: Excel som speglar pdf:en, eller kommentarer direkt i pdf:en?
+2. Vilka bokslutsprogram och signeringsverktyg används hos pilotbyråerna? **Svar 2026-12-08:** Henrik har en lista
+   som mejlas. Testkorpusen kompletteras med varianter för programmen på listan.
+3. Hur vanliga är skannade årsredovisningar? **Svar 2026-12-08:** vanliga. Piloten hämtar ofta årsredovisningar från
+   Bolagsverket, och där är de inskannade papper. Bildavläsningen behöver därför komma med i v1; hur och när
+   beslutas (se förslag i 6 om bildavläsningen).
+4. Hur vill upprättarna se resultatet: Excel som speglar pdf:en, eller kommentarer direkt i pdf:en? **Svar
+   2026-12-08:** Excel räcker i steg 1 (en pilotbyrå; övriga får gärna lämna synpunkter).
 5. Var ska repot ägas långsiktigt (Accru-organisation på GitHub)?
 6. Budget och resurser för en mer robust tjänst med databas. (Henrik, Robert)
 

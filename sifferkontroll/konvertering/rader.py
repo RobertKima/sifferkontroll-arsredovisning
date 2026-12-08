@@ -13,6 +13,7 @@ FALT = re.compile(r"\S+(?: \S+)*")
 ORD = re.compile(r"\S+")
 # "2, 3" och "2 och 3" är flera noter. "47,6" utan mellanslag är ett decimaltal (soliditet), inte noter.
 FLERA_NOTER = re.compile(r"^\d{1,3}(?:(?:,\s+|\s+och\s+|\s*&\s*)\d{1,3})+$")
+OLASLIGT = "[?]"  # så skriver avläsaren ett belopp den inte kan läsa säkert (avlasning.py)
 AR = r"(?:19|20)\d\d"
 DATUM = rf"{AR}-\d\d-\d\d"
 PERIOD = re.compile(
@@ -123,6 +124,9 @@ def tolka_rad(sida, radnr, ra):
     rad = Rad(sida, radnr, ra)
     for m in FALT.finditer(ra):
         start, text = m.start(), m.group()
+        if text == OLASLIGT:  # avläsaren kunde inte läsa beloppet på en skannad sida
+            rad.falt.append(Falt(start, m.end(), text, "belopp", None, True))
+            continue
         if PERIOD.match(text) and not re.fullmatch(r"\d{4}", text):
             rad.falt.append(Falt(start, m.end(), text, "period"))
             continue
