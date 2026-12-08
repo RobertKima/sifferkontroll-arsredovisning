@@ -25,6 +25,11 @@ grått, som andra belopp som ingen kontroll omfattar). Hänvisar en rubrik utan 
 skulder  5") är helheten summaraden för gruppen ("Summa långfristiga skulder"). Andra noter (beviljad
 checkräkningskredit, ställda säkerheter, verkligt värde) kan vara större än posten och prövas inte så.
 
+**Koncerninterna belopp.** En rad om koncernföretag ("Räntekostnader, koncernföretag") är en del av en post som
+inte själv gäller koncernföretag ("Räntekostnader och liknande resultatposter"). En not med bara sådana rader prövas
+som delar ovan: aldrig grön, avviker om den är större. Tar noten också med övriga räntor är den en specifikation och
+jämförs som vanligt. Heter posten själv koncernföretag är noten en specifikation av den.
+
 **Skulder som avser flera poster** prövas för sig, rad för rad mot balansräkningen och mot beloppet i notens text
 (`flera_poster.py`), och aldrig som en summarad mot posten.
 """
@@ -37,6 +42,9 @@ from .gemensamt import cell, dokumentets_ar, jamfor_celler, kolumn_for_ar, post,
 
 DELMANGD = re.compile(r"^varav\b|\bsom avser\b|\b(?:förfaller|ska betalas|skall betalas)\b.*\b(?:senare|efter|inom)\b"
                       r"|\bsenare än (?:fem|5) år\b")
+# En rad om koncernföretag ("Räntekostnader, koncernföretag", "Koncerninterna räntekostnader") är en del av en post
+# som inte själv gäller koncernföretag: lagen kräver bara att koncerndelen anges (issue #12).
+KONCERN = re.compile(r"\bkoncern")
 REDOVISAT = re.compile(r"^(?:summa )?(?:redovisat|bokfört) värde(?: vid (?:årets|räkenskapsårets|periodens) "
                        r"(?:slut|utgång))?$")
 
@@ -75,12 +83,19 @@ def _summarader(tabeller):
     return None, []
 
 
-def _bara_delar(tabeller, kandidater):
-    """True när noten har summarader men alla andra beloppsrader är delar av posten (DELMANGD)."""
+def _ar_del(text, posttext):
+    """Säger raden i noten att den är en del av posten? DELMANGD, eller en rad om koncernföretag när posten själv
+    inte gäller koncernföretag."""
+    n = normalisera_namn(text)
+    return bool(DELMANGD.search(n) or (KONCERN.search(n) and not KONCERN.search(normalisera_namn(posttext))))
+
+
+def _bara_delar(tabeller, kandidater, posttext):
+    """True när noten har summarader men alla andra beloppsrader är delar av posten (_ar_del)."""
     summor = {id(x[2]) for x in kandidater}
     ovriga = [r for _, t in tabeller for r in t["rader"] if r["typ"] == "belopp" and id(r) not in summor
               and r.get("summaord") != "stark" and jamforelsenamn(r["text"])]
-    return bool(ovriga) and all(DELMANGD.search(normalisera_namn(r["text"])) for r in ovriga)
+    return bool(ovriga) and all(_ar_del(r["text"], posttext) for r in ovriga)
 
 
 def _delar(tabeller, nr, artal, lage, a, t, r, ki):
@@ -92,7 +107,7 @@ def _delar(tabeller, nr, artal, lage, a, t, r, ki):
         return ut
     helhet = abs(c[1])
     for na, nt, nrad in [(x, y, z) for x, y in tabeller for z in y["rader"] if z["typ"] == "belopp"]:
-        if nrad.get("summaord") == "stark" or not DELMANGD.search(normalisera_namn(nrad["text"])):
+        if nrad.get("summaord") == "stark" or not _ar_del(nrad["text"], r["text"]):
             continue
         nk = kolumn_for_ar(nt, artal, lage)
         d = cell(nrad, nk) if nk is not None else ("tom",)
@@ -131,7 +146,7 @@ def _kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker, flera=()):
                            orsak=f"raden hänvisar till not {nr}, men den noten finns inte i årsredovisningen"))
             continue
         grupp, kandidater = _summarader(noter.get(nr, []))
-        if not kandidater or _bara_delar(noter.get(nr, []), kandidater):
+        if not kandidater or _bara_delar(noter.get(nr, []), kandidater, r["text"]):
             ut.extend(_delar(noter.get(nr, []), nr, artal, lage, a, t, r, ki))
             continue  # noten är ingen specifikation av beloppet
         jamforda = []
