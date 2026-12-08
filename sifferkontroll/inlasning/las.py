@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import pdftext
+from . import pdftext, rensning
 
 SIDMARKERING = re.compile(r"^=== SIDA (\d+) ===\s*$")
 XLSX_MARGINAL = 4  # tecken mellan kolumnerna i ett Excel-utkast
@@ -47,6 +47,13 @@ def _utan_stamplar(sidor):
     return ut, ["signeringsstämpeln togs bort (" + "; ".join(s[:60] for s in sorted(stampel)) + ")"]
 
 
+def _rensa(sidor, lag):
+    """Dubbelskriven text och sidnummer bort (rensning.py)."""
+    sidor, l1 = rensning.utan_dubbeltext(sidor)
+    sidor, l2 = rensning.utan_sidnummer(sidor)
+    return sidor, lag + l1 + l2
+
+
 def las_text(path: Path) -> Inlast:
     sidor, nr, aktuell = [], 1, []
     for rad in path.read_text(encoding="utf-8").splitlines():
@@ -60,6 +67,7 @@ def las_text(path: Path) -> Inlast:
     sidor.append((nr, aktuell))
     sidor = [(n, r) for n, r in sidor if any(x.strip() for x in r)]
     sidor, lag = _utan_stamplar(sidor)
+    sidor, lag = _rensa(sidor, lag)
     return Inlast(str(path), "text", sidor, lag)
 
 
@@ -77,7 +85,8 @@ def las_pdf(path: Path) -> Inlast:
         skannade = list(k.get("bildsidor", []))
     except Exception:  # klassningen är en varning, inte ett krav för att läsa textsidorna
         skannade = []
-    return Inlast(str(path), "pdf", sidor, [besk] if besk else [], skannade)
+    sidor, lag = _rensa(sidor, [besk] if besk else [])
+    return Inlast(str(path), "pdf", sidor, lag, skannade)
 
 
 def _cellvarde(c):

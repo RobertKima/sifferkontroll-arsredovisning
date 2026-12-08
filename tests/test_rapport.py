@@ -35,11 +35,12 @@ def test_oversikten_har_antalen(testpaket):
     varden = {ws.cell(row=r, column=1).value: ws.cell(row=r, column=3).value for r in range(1, 40)}
     s = res["sammanfattning"]
     assert varden["Belopp i årsredovisningen"] == s["belopp_totalt"]
-    assert varden["Avprickade (stämmer)"] == s["belopp_avprickade"]
-    assert varden["Avviker"] == s["belopp_avviker"] == 6
-    assert varden["Ej kontrollerade"] == s["belopp_ej_kontrollerade"]
+    assert varden["Belopp som stämmer"] == s["belopp_avprickade"]
+    assert varden["Belopp som avviker"] == s["belopp_avviker"] == 6
+    assert varden["Belopp som inte kunde kontrolleras"] == s["belopp_ej_kontrollerade"]
     texter = [ws.cell(row=r, column=1).value for r in range(1, ws.max_row + 1)]
-    assert "Avvikelser (6)" in texter and "Kunde inte kontrolleras (3)" in texter
+    assert "Kontroller som avviker (6)" in texter and "Kontroller som inte kunde göras (3)" in texter
+    assert any(t and t.startswith("Listorna nedan räknar kontroller, inte belopp") for t in texter)
 
 
 def test_varje_belopp_har_fargen_for_sin_status(testpaket):

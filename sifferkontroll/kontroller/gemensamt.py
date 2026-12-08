@@ -102,6 +102,21 @@ def cell(rad, ki):
     return ("tom",)
 
 
+def _decimaler(rad, ki):
+    for c in rad.get("celler", []):
+        if c["kolumn"] == ki:
+            m = re.search(r",(\d+)", c.get("text") or "")
+            return len(m.group(1)) if m else 0
+    return 0
+
+
+def tolerans_avrundning(r1, k1, r2, k2):
+    """Tolerans för ett nyckeltal som står med olika många decimaler (7 mot 7,4): en halv enhet i den grövre
+    avrundningen. None när båda har lika många decimaler."""
+    d1, d2 = _decimaler(r1, k1), _decimaler(r2, k2)
+    return None if d1 == d2 else 0.5 * 10 ** -min(d1, d2)
+
+
 def ar_belopp(namn, *varden):
     """False när raden inte anger kronor: procent, antal, kvoter. De jämförs som de står, utan omräkning."""
     if any(isinstance(v, float) and not float(v).is_integer() for v in varden if v is not None):
@@ -175,5 +190,6 @@ def jamfor_celler(kontroll, a1, t1, r1, k1, a2, t2, r2, k2, text=None, tecken_fr
     if c1[0] == "osaker" or c2[0] == "osaker":
         return dict(p, status="kan_ej_kontrolleras", orsak="ett av beloppen kunde inte läsas säkert")
     belopp = ar_belopp(r1["text"], c1[1], c2[1])
+    tol = None if belopp else tolerans_avrundning(r1, k1, r2, k2)
     return dict(p, **jamfor(c1[1], t1.get("enhet"), c2[1], t2.get("enhet"), tecken_fritt=tecken_fritt,
-                             belopp=belopp))
+                             belopp=belopp, tolerans=tol))

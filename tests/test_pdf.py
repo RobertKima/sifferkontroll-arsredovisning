@@ -66,3 +66,17 @@ def test_testpaketets_kanda_fel_i_pdf(tmp_path):
     assert [(k["kontroll"], k["angivet"], k["beraknat"]) for k in res["kontroller"] if k["status"] == "avviker"] == [
         ("S1", -7760000, -7770000), ("S6", 8540, 8450), ("S6", 47.6, 58.0), ("S8", 1100000, 1080000),
         ("S8", 35000, 55000), ("S8", 450, 410)]
+
+
+@pytest.mark.parametrize("variant", ["smala_mellanslag", "utan_tusental", "typografiskt_minus", "sidfot",
+                                     "sidfot_oneflow", "signeringssida"])
+def test_program_och_signeringsvarianter_i_pdf(variant, tmp_path):
+    """Skillnaderna från systemkartläggningen 2026-12, satta som pdf: inga larm och samma avprickning."""
+    from varianter import VARIANTER
+
+    t = text("HAN-REN", "fg_arsredovisning_2025.txt")
+    _, res = _kor_pdf(VARIANTER[variant](t), tmp_path)
+    fel = [k for k in res["kontroller"] if k["status"] != "stammer"]
+    assert fel == [], [(k["text"], k["status"], k.get("orsak")) for k in fel]
+    bas = kontroller.kor(konvertera(las(KORPUS / "HAN-REN" / "fg_arsredovisning_2025.txt")))
+    assert res["sammanfattning"]["belopp_avprickade"] == bas["sammanfattning"]["belopp_avprickade"]

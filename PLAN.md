@@ -151,7 +151,8 @@ Varje portad fil får en rad överst om varifrån den kommer (fil och version), 
 | 1 | Inläsning + konverteringsmotor + S1–S2 på testkorpusen | Klar 2026-12-08 (bara påhittade testfiler) |
 | 2 | S3–S8 + Excel-rapport + plugin med ett kommando | Klar 2026-12-08 (bara påhittade testfiler; testpaketets alla kända fel hittas) |
 | 2b | Skannade pdf:er: sidbilder, två oberoende avläsningar, jämförelse i kod | Klar 2026-12-08 (prövat med genererade sidbilder och läsningar ur facit; Claudes avläsning av riktiga skanningar är inte prövad) |
-| 3 | Pilot hos About Value och Grissle, S9, rättningar | v. 51–52 |
+| 2c | Varianter för programmen och signeringsverktygen i systemkartläggningen | Klar 2026-12-08 (0.3.1; generiska varianter, inte riktiga pdf:er från programmen) |
+| 3 | Pilot hos About Value och Grissle, S9, rättningar | Pågår v. 51–52 (0.3.2, 2026-12-08: rättningar efter Grissles två första årsredovisningar; del av en post som är större än posten markeras som avvikelse) |
 | 4 | Utökad testgrupp (Henrik), skannade pdf:er från Bolagsverket i skarp miljö | Före årsskiftet |
 | 5 | Bred utrullning till byråerna; separat beslut om tjänst med databas | Efter årsskiftet |
 
@@ -159,8 +160,18 @@ Varje portad fil får en rad överst om varifrån den kommer (fil och version), 
 
 1. Vilken version av det befintliga pluginet är den senaste? `plugin.json` säger 0.5.34, men `SKILL.md` hänvisar till
    ändringar upp till 0.6.57. (Albin)
-2. Vilka bokslutsprogram och signeringsverktyg används hos pilotbyråerna? **Svar 2026-12-08:** Henrik har en lista
-   som mejlas. Testkorpusen kompletteras med varianter för programmen på listan.
+2. Vilka bokslutsprogram och signeringsverktyg används hos pilotbyråerna? **Svar 2026-12-08:** Accrus
+   systemkartläggning (31 byråer, sammanställd 2026-12-07). Bokslutsprogram: Capego 19, Visma Bokslut 6, Hogia
+   Bokslut 5, Wolters Kluwer 2, Fortnox Bokslut & Skatt 1, Kapel 1 (plus Fortnox Avstämning och Excelmall som stöd
+   för avstämning). Signeringsverktyg: Verified 8, Penneo 7, Capego SmartSign, Oneflow, Scrive och Visma Sign 3
+   vardera, Accountec, Blick och Hogia Sign 2, Fortnox, Resly och Sign it 1. About Value: Capego, signerar med
+   Capego SmartSign, Scrive och Fortnox. Grissle: Capego (koncern) och Kapel, signerar med Penneo.
+   Testkorpusen har fått varianter för det som skiljer: smala mellanslag som tusentalsavgränsare (rättat i 0.3.1),
+   belopp utan tusentalsavgränsare, typografiskt minus, sidfot med signerings-id och sidnummer och en bifogad
+   signeringssida. Stämplar från alla tolv signeringsverktygen (på beloppsraden, i sidfot och sidhuvud, vriden i
+   marginalen) prövades och gav inga falska larm. **Inte prövat:** riktiga pdf:er från respektive program. Varianterna
+   är generiska och härmar inte ett visst programs exakta layout; det prövas när piloten kör egna filer.
+   Tusentalspunkt ("1.234.567") stöds inte: beloppen läses då inte alls (inga larm, men inget avprickat).
 3. Hur vanliga är skannade årsredovisningar? **Svar 2026-12-08:** vanliga. Piloten hämtar ofta årsredovisningar från
    Bolagsverket, och där är de inskannade papper. Bildavläsningen behöver därför komma med i v1; hur och när
    beslutas (se förslag i 6 om bildavläsningen).

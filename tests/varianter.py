@@ -3,7 +3,10 @@
 Varianterna härmar det som skiljer mellan bokslutsprogram och signeringsverktyg: kolumner som flyttar sig mellan
 sidor, ojämna högerkanter, kostnader utan minustecken, negativa belopp inom parentes, ingen notkolumn, etiketter
 som bryts på två rader, versaler, signeringsstämpel i marginalen, sidbrytning mitt i resultaträkningen och
-tankstreck för noll. Alla bolag är påhittade.
+tankstreck för noll. Dessutom det som skiljer i Accrus systemkartläggning 2026-12 (6 bokslutsprogram och 12
+signeringsverktyg): smala mellanslag som tusentalsavgränsare, belopp utan tusentalsavgränsare, typografiskt minus,
+sidfot med signerings-id och sidnummer (Verified, Oneflow m.fl.) och en bifogad signeringssida med logg. Alla bolag
+och personer är påhittade.
 """
 import random
 import re
@@ -187,6 +190,61 @@ def tankstreck(text, efter="Övriga fordringar", ny="Kortfristiga placeringar"):
     return "\n".join(ut) + "\n"
 
 
+_BELOPP = re.compile(r"(?<=\s)(-?)(\d{1,3}(?: \d{3})+)(?=\s|$)")
+
+
+def _per_rad(text, f):
+    return "\n".join(f(r) for r in text.splitlines()) + "\n"
+
+
+def smala_mellanslag(text):
+    """Tusentalsavgränsaren är ett smalt mellanslag (U+2009), som vissa program sätter i pdf:en."""
+    return _per_rad(text, lambda r: _BELOPP.sub(lambda m: m.group(1) + m.group(2).replace(" ", "\u2009"), r))
+
+
+def utan_tusental(text):
+    """Belopp utan tusentalsavgränsare ("22386000"), med samma högerkant."""
+    return _per_rad(text, lambda r: _BELOPP.sub(
+        lambda m: " " * m.group(2).count(" ") + m.group(1) + m.group(2).replace(" ", ""), r))
+
+
+def typografiskt_minus(text):
+    """Minus som U+2212 i stället för bindestreck."""
+    return _per_rad(text, lambda r: re.sub(r"(?<= )-(?=\d)", "\u2212", r))
+
+
+def sidfot(text, mall="Verifierat med Verified   Dokument-ID 8F3A2C1D   Sida {n} av {antal}"):
+    """En sidfot på varje sida med signeringstjänstens id och sidnumret, på en egen rad."""
+    sidor = _sidor(text)
+    for s in sidor:
+        s[1] += ["", mall.format(n=s[0], antal=len(sidor))]
+    return _text(sidor)
+
+
+SIGNERINGSSIDA = [
+    "Verifikat",
+    "Dokumentet har signerats elektroniskt av följande parter.",
+    "",
+    "Signerat av               Datum och tid                  Metod            IP-adress",
+    "Anna Exempelsson          2027-03-14 10:23:45 CET        BankID           192.168.10.24",
+    "Bertil Testsson           2027-03-14 11:02:17 CET        BankID           10.0.4.211",
+    "Revisor Påhittad          2027-03-20 09:15:02 CET        BankID           172.16.0.9",
+    "",
+    "Dokument-ID: 4a1f9c2e-77b3-4d1e-9a0c-5e2d8f6b1a30",
+    "Antal sidor: 8",
+    "Händelselogg",
+    "2027-03-14 10:20:11   Dokumentet skickades för signering",
+    "2027-03-20 09:15:02   Dokumentet är signerat av alla parter",
+]
+
+
+def signeringssida(text):
+    """En sista sida med signeringstjänstens verifikat: namn, tider, IP-adresser och dokument-id."""
+    sidor = _sidor(text)
+    sidor.append([sidor[-1][0] + 1, list(SIGNERINGSSIDA)])
+    return _text(sidor)
+
+
 VARIANTER = {
     "kolumnskift": lambda t: kolumnskift(t, "EGET KAPITAL OCH SKULDER", 7),
     "jitter": jitter,
@@ -198,6 +256,12 @@ VARIANTER = {
     "stampel": stampel,
     "sidbrytning": sidbrytning,
     "tankstreck": tankstreck,
+    "smala_mellanslag": smala_mellanslag,
+    "utan_tusental": utan_tusental,
+    "typografiskt_minus": typografiskt_minus,
+    "sidfot": sidfot,
+    "sidfot_oneflow": lambda t: sidfot(t, "Oneflow ID 4512397                     Sida {n} / {antal}"),
+    "signeringssida": signeringssida,
 }
 
 

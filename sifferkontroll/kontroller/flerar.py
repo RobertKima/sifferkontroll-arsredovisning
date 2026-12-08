@@ -10,8 +10,11 @@ Resultat efter finansiella poster). Översikten är ofta i tkr och räkningarna 
 tkr godtas.
 
 Soliditeten räknas om: (eget kapital + andel av obeskattade reserver) / summa tillgångar. Andelen läses ur
-årsredovisningens egen definition ("eget kapital och 79,4 % av obeskattade reserver"). Saknas definitionen och
-bolaget har obeskattade reserver kan soliditeten inte kontrolleras, eftersom den då kan räknas på två sätt.
+årsredovisningens egen definition ("eget kapital och 79,4 % av obeskattade reserver"; "justerat eget kapital" är
+eget kapital och obeskattade reserver efter skatt). Saknas definitionen (K2 kräver ingen) räknas soliditeten med den
+vanliga definitionen, eget kapital och 79,4 % av obeskattade reserver (bolagsskatt 20,6 %). Stämmer den blir
+soliditeten avprickad med en anmärkning om definitionen; annars kan den inte kontrolleras. Den markeras aldrig som
+avvikande när definitionen saknas.
 
 Äldre år i översikten finns inte i räkningarna. De stäms av mot fjolårets årsredovisning (S8).
 """
@@ -30,6 +33,7 @@ BENAMNINGAR = [
     (r"^årets resultat$", "resultatrakning", r"^årets resultat$"),
 ]
 SOLIDITET = re.compile(r"^soliditet")
+VANLIG_ANDEL = 0.794  # 1 - bolagsskatten 20,6 %: obeskattade reserver efter skatt
 ANDEL = re.compile(r"(\d{1,3}(?:[,.]\d+)?)\s*%\s*(?:av\s+)?(?:de\s+)?obeskattade reserver", re.I)
 
 
@@ -60,13 +64,15 @@ def _flerars_kolumner(tabell, ar):
 def _andel_obeskattade(dokument):
     """Andelen av obeskattade reserver som räknas som eget kapital enligt årsredovisningens definition, 0 när
     definitionen bara nämner eget kapital, None när ingen definition finns."""
-    texter = [s["text"] for a in dokument["avsnitt"] if a["typ"] in ("flerarsoversikt", "forvaltningsberattelse")
-              for s in a.get("stycken", [])]
+    texter = [s["text"] for a in dokument["avsnitt"] if a["typ"] in ("flerarsoversikt", "forvaltningsberattelse",
+                                                                       "noter") for s in a.get("stycken", [])]
     text = " ".join(texter)
     m = ANDEL.search(text)
     if m:
         return float(m.group(1).replace(",", ".")) / 100
     n = normalisera_namn(text)
+    if "justerat eget kapital" in n:
+        return VANLIG_ANDEL
     if "soliditet" in n and "eget kapital" in n and "obeskattade" not in n and re.search(
             r"balansomslutning|totala tillgångar|summa tillgångar", n):
         return 0.0
@@ -100,9 +106,9 @@ def _soliditet(dokument, a, t, r, ki, artal, lage):
              for x in _alla_br_rader(dokument)):
         return dict(p, status="kan_ej_kontrolleras", orsak="obeskattade reserver finns men ingen summarad för dem")
     andel = _andel_obeskattade(dokument)
-    if obes and andel is None:
-        return dict(p, status="kan_ej_kontrolleras",
-                    orsak="årsredovisningen anger inte hur obeskattade reserver räknas in i soliditeten")
+    antagen = bool(obes) and andel is None
+    if antagen:
+        andel = VANLIG_ANDEL
     beraknat = (v_ek[1] + obes * (andel or 0)) / v_bo[1] * 100
     decimaler = 0 if float(c[1]).is_integer() and "," not in _celltext(r, ki) else 1
     beraknat_avr = round(beraknat, decimaler)
@@ -116,6 +122,14 @@ def _soliditet(dokument, a, t, r, ki, artal, lage):
     procent = formatera(round((andel or 0) * 100, 1))
     p["formel"] = (f"(eget kapital + {procent} % av obeskattade reserver) / summa tillgångar"
                    if obes else "eget kapital / summa tillgångar")
+    if antagen:
+        if res["status"] != "stammer":
+            return dict(p, status="kan_ej_kontrolleras", beraknat=None, differens=None,
+                        orsak=f"årsredovisningen anger inte hur obeskattade reserver räknas in i soliditeten, och "
+                              f"den vanliga definitionen (eget kapital och {procent} % av obeskattade reserver) ger "
+                              f"{formatera(beraknat_avr)}")
+        res["anmarkning"] = (f"ingen definition angiven; räknad med den vanliga definitionen, eget kapital och "
+                             f"{procent} % av obeskattade reserver")
     return dict(p, **res)
 
 

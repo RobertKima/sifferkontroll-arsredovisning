@@ -11,6 +11,10 @@ import re
 import unicodedata
 
 MINUS = "-−–—"
+# Hårda och smala mellanslag som program sätter som tusentalsavgränsare (U+00A0, U+2000–U+200A, U+202F, U+205F,
+# U+3000). De blir vanliga mellanslag, ett tecken mot ett, så att kolumnlägena står kvar.
+MELLANSLAG = str.maketrans({c: " " for c in "\u00a0\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009"
+                                             "\u200a\u202f\u205f\u3000"})
 _TOKEN = re.compile(rf"^[{MINUS}]?\(?\d+(?:,\d+)?\)?%?$")
 _NOLL = re.compile(rf"^[{MINUS}]$")
 TUSENTAL = re.compile(r"(?<![a-zåäö])(?:tkr|ksek|tsek|kkr|tusen(?:tals)? kronor)(?![a-zåäö])", re.I)
@@ -73,7 +77,7 @@ def tolka_falt(text: str):
     Returnerar {"text", "varde", "osaker"}: varde är ett heltal, ett decimaltal (procent, nyckeltal) eller None;
     osaker är True när fältet inte entydigt är ett belopp. Ett ensamt tankstreck är noll.
     """
-    t = (text or "").replace(" ", " ").replace(" ", " ").strip()
+    t = (text or "").translate(MELLANSLAG).strip()
     if not t:
         return {"text": "", "varde": None, "osaker": False}
     if _NOLL.match(t):

@@ -7,7 +7,7 @@ se vilka belopp som står i samma kolumn; inget belopp flyttas eller gissas.
 import re
 from dataclasses import dataclass, field
 
-from ..belopp import MINUS, ar_taltoken, dela_belopp, normalisera_namn, tolka_falt
+from ..belopp import MELLANSLAG, MINUS, ar_taltoken, dela_belopp, normalisera_namn, tolka_falt
 
 FALT = re.compile(r"\S+(?: \S+)*")
 ORD = re.compile(r"\S+")
@@ -74,7 +74,7 @@ class Rad:
 
 
 def _ar_beloppstext(text):
-    t = text.replace(" ", " ").strip()
+    t = text.translate(MELLANSLAG).strip()
     if re.fullmatch(rf"[{MINUS}]", t):
         return True
     toks = t.split()
@@ -120,7 +120,7 @@ def _delningar(tokens, antal):
 
 
 def tolka_rad(sida, radnr, ra):
-    ra = ra.replace(" ", " ").replace(" ", " ").replace("\t", "    ")
+    ra = ra.translate(MELLANSLAG).replace("\t", "    ")
     rad = Rad(sida, radnr, ra)
     for m in FALT.finditer(ra):
         start, text = m.start(), m.group()

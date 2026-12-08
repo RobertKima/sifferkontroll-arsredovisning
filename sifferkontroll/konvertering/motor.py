@@ -31,6 +31,8 @@ def summaord(etikett):
     """"stark" när raden kallar sig summa (Summa, Totalt), "svag" när namnet brukar vara en summa men också kan vara
     en post (Årets resultat, Utgående ..., Redovisat värde), annars None. Sifferkontrollen avgör resten."""
     n = normalisera_namn(etikett)
+    if not n:
+        return "svag"  # summarad utan text under raderna ("7 616" i en not); är den ingen summa blir den en post
     if STARKA_SUMMOR.match(n):
         return "stark"
     if SVAGA_SUMMOR.match(n):
@@ -59,18 +61,33 @@ def _dokumentets_enhet(text):
     return enhet(m.group(1)) or "kr"
 
 
+def _bolagsnamn(rader):
+    """Bolagets namn ur försättsbladet: "Årsredovisning för X" på en rad, eller uppdelat på flera rader
+    ("Årsredovisning" / "för" / "X"), också med spärrad text ("Å R S R E D O V I S N I N G")."""
+    def bokstaver(s):
+        return re.sub(r"\s+", "", s).lower()
+
+    for i, r in enumerate(rader):
+        m = re.match(r"årsredovisning\s+för\s+(.+?)\s*$", r, re.I)
+        if m and re.search(r"[a-zåäö]", m.group(1), re.I):
+            return m.group(1)
+        if bokstaver(r) in ("årsredovisning", "årsredovisningför"):
+            for nasta in rader[i + 1:i + 4]:
+                if re.fullmatch(r"(?:för\s*)+", nasta, re.I):
+                    continue
+                if (re.match(r"[A-ZÅÄÖ]", nasta) and len(nasta) <= 120 and not re.search(r"\d{6}-\d{4}", nasta)
+                        and not re.match(r"(?i)org|räkenskapsår", nasta)):
+                    return nasta
+                break
+    return None
+
+
 def _metadata(sidor):
     alla = " ".join(" ".join(r.split()) for _, rader in sidor for r in rader)
     forsta = " ".join(" ".join(r.split()) for _, rader in sidor[:1] for r in rader)
     orgnr = re.search(r"\b(\d{6}-\d{4})\b", forsta) or re.search(r"\b(\d{6}-\d{4})\b", alla)
     rar = re.search(r"räkenskapsåret\s+(\d{4}-\d\d-\d\d)\s*[–—-]+\s*(\d{4}-\d\d-\d\d)", alla, re.I)
-    bolag = None
-    for _, rader in sidor[:1]:
-        for r in rader:
-            m = re.match(r"\s*årsredovisning\s+för\s+(.+?)\s*$", r, re.I)
-            if m:
-                bolag = " ".join(m.group(1).split())
-                break
+    bolag = _bolagsnamn([" ".join(r.split()) for _, rader in sidor[:1] for r in rader if r.strip()])
     return {
         "bolag": bolag,
         "orgnr": orgnr.group(1) if orgnr else None,
@@ -142,7 +159,7 @@ def _dela_i_avsnitt(rader):
                 continue
             avsnitt.append({"typ": typ, "rubrik": et, "rader": [("avsnittsrubrik", r)]})
             continue
-        if not r.beloppsfalt and notrubrik(r.etikett):
+        if (not r.beloppsfalt or _bara_artal(r)) and notrubrik(r.etikett):
             if cur["typ"] != "noter":
                 avsnitt.append({"typ": "noter", "rubrik": None, "rader": []})
             avsnitt[-1]["rader"].append(("notrubrik", r))
@@ -161,6 +178,37 @@ def _ar_lopande_text(r):
     return len(et) > 90 or (et[-1:] in ".:;" and len(et.split()) >= 4) or (len(et.split()) >= 9)
 
 
+HUVUD_INDRAG = 20  # tecken: en rad som börjar längre in än så har ingen etikett till vänster
+
+
+def _fortsatt_huvud(r, forra):
+    """Andra raden i en kolumnrubrik som bryts ("Aktie-" / "kapital", "Balanserat" / "resultat"): bara text, ingen
+    etikett till vänster, och varje fält står under ett fält i raden ovanför."""
+    if r.tom or r.beloppsfalt or not r.falt or any(f.typ != "text" for f in r.falt):
+        return False
+    if r.falt[0].start < HUVUD_INDRAG or any(len(f.text) > 30 for f in r.falt):
+        return False
+    ovan = [f for f in forra.falt if f.start >= HUVUD_INDRAG or f is not forra.falt[0]]
+    return bool(ovan) and all(any(f.start <= o.slut + 2 and o.start <= f.slut + 2 for o in ovan) for f in r.falt)
+
+
+def _bara_artal(r):
+    """Raden har bara årtal till höger, i följd ("Not 3 Inventarier   2026   2025"): kolumnrubriker, inga belopp."""
+    ar = [f for f in r.falt if f.typ != "text"]
+    return (len(ar) >= 2 and all(f.typ == "belopp" and re.fullmatch(r"(19|20)\d\d", f.text) for f in ar)
+            and all(abs(x.varde - y.varde) == 1 for x, y in zip(ar, ar[1:])))
+
+
+def _notetikett(r):
+    """Notrubriken utan kolumnrubriker som står på samma rad (åren)."""
+    delar = []
+    for f in r.falt:
+        if f.typ != "text" and delar:
+            break
+        delar.append(f.text)
+    return " ".join(delar)
+
+
 def _ny_tabell(rubrik=None, not_=None):
     return {"rubrik": rubrik, "not": not_, "huvud": [], "rader": [], "fore": []}
 
@@ -172,9 +220,13 @@ def _gruppera(avsnitt):
     for slag, r in avsnitt["rader"]:
         if slag == "notrubrik":
             nr, titel = notrubrik(r.etikett)
-            cur = _ny_tabell(r.etikett, nr)
+            cur = _ny_tabell(_notetikett(r), nr)
+            cur["notrad"] = (r.sida, r.radnr)
             tabeller.append(cur)
             vantande, huvud_senast = [], False
+            if any(f.typ == "period" for f in r.falt) or _bara_artal(r):  # "Not 2  Byggnader och mark   2025-04-30   2024-04-30"
+                cur["huvud"].append(r)
+                huvud_senast = True
             continue
         if slag in ("avsnittsrubrik", "upprepad_rubrik"):
             if r.falt and ar_kolumnhuvud(r, ar_avsnittsrubrik=True) and len(r.falt) > 1:
@@ -185,7 +237,14 @@ def _gruppera(avsnitt):
         if slag == "text":
             stycken.append(r)
             continue
-        if ar_kolumnhuvud(r, ar_avsnittsrubrik=bool(avsnittstyp(r.falt[0].text if r.falt else ""))):
+        if (cur is not None and cur["not"] is not None and not cur["rader"] and len(cur["huvud"]) <= 1
+                and len(r.falt) == 1 and r.falt[0].typ == "text" and r.falt[0].text[:1].islower()
+                and len(r.falt[0].text) <= 80 and (cur["rubrik"] or "")[-1:] not in ".:"
+                and (r.sida, r.radnr - 1) == cur.get("notrad")):
+            cur["rubrik"] = f"{cur['rubrik']} {r.falt[0].text}"  # notrubriken fortsätter på nästa rad
+            continue
+        if (huvud_senast and cur is not None and cur["huvud"] and _fortsatt_huvud(r, cur["huvud"][-1])) or \
+                ar_kolumnhuvud(r, ar_avsnittsrubrik=bool(avsnittstyp(r.falt[0].text if r.falt else ""))):
             if cur is not None and huvud_senast:
                 cur["huvud"].append(r)
             elif cur is not None and not any(x.beloppsfalt for x in cur["rader"]):
@@ -299,7 +358,10 @@ def _kolumner(tabell, avsnittstyp_):
     def _sla_ihop(delar):
         ut = ""
         for d in delar:
-            ut = (ut + d) if ut[-1:] in "–—-" else (f"{ut} {d}" if ut else d)
+            if ut[-1:] == "-" and ut[-2:-1].isalpha() and d[:1].islower():
+                ut = ut[:-1] + d  # avstavat ord: "Aktie-" + "kapital" = "Aktiekapital"
+            else:
+                ut = (ut + d) if ut[-1:] in "–—-" else (f"{ut} {d}" if ut else d)
         return ut or None
 
     kolumner = [{"index": i, "namn": _sla_ihop(n), "hoger": round(lagen[i], 1)} for i, n in enumerate(namn)]
@@ -384,7 +446,9 @@ def konvertera(inlast):
                   "stycken": [{"sida": r.sida, "text": r.etikett} for r in stycken]}
         if a["typ"] == "noter":
             # Alla notrubriker, också noter som bara har text (en not som raden hänvisar till kan finnas utan tabell).
-            del_ut["noter"] = [{"nr": notrubrik(r.etikett)[0], "rubrik": r.etikett, "sida": r.sida}
+            fran_tabell = {str(t["not"]): t["rubrik"] for t in tabeller if t["not"] is not None}
+            del_ut["noter"] = [{"nr": notrubrik(r.etikett)[0], "sida": r.sida,
+                                "rubrik": fran_tabell.get(str(notrubrik(r.etikett)[0])) or _notetikett(r)}
                                for slag, r in a["rader"] if slag == "notrubrik"]
         avsnitt_ut.append(del_ut)
     return {"schema": SCHEMA, "kalla": inlast.kalla, "format": inlast.format, **meta,

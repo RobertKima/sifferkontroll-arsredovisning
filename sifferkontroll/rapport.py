@@ -202,9 +202,9 @@ def _oversikt(ws, dok, res, plats):
     ws.cell(row=rad, column=1, value="Belopp").font = Font(bold=True, size=12)
     rad += 1
     for namn, varde, farg in [("Belopp i årsredovisningen", s["belopp_totalt"], None),
-                              ("Avprickade (stämmer)", s["belopp_avprickade"], GRON),
-                              ("Avviker", s["belopp_avviker"], ROD),
-                              ("Ej kontrollerade", s["belopp_ej_kontrollerade"], GRA)]:
+                              ("Belopp som stämmer", s["belopp_avprickade"], GRON),
+                              ("Belopp som avviker", s["belopp_avviker"], ROD),
+                              ("Belopp som inte kunde kontrolleras", s["belopp_ej_kontrollerade"], GRA)]:
         ws.cell(row=rad, column=1, value=namn)
         c = ws.cell(row=rad, column=3, value=varde)
         if farg:
@@ -219,8 +219,12 @@ def _oversikt(ws, dok, res, plats):
     rad += 1
     avvikelser = [k for k in res["kontroller"] if k["status"] == "avviker"]
     kan_ej = [k for k in res["kontroller"] if k["status"] == "kan_ej_kontrolleras"]
-    rad = _lista(ws, rad, f"Avvikelser ({len(avvikelser)})", avvikelser, plats)
-    _lista(ws, rad, f"Kunde inte kontrolleras ({len(kan_ej)})", kan_ej, plats)
+    ws.cell(row=rad, column=1, value="Listorna nedan räknar kontroller, inte belopp. Ett belopp kan ingå i flera "
+                                     "kontroller (summan, noten, flerårsöversikten, fjolåret), så antalen skiljer sig "
+                                     "från antalen ovan.").font = Font(italic=True)
+    rad += 2
+    rad = _lista(ws, rad, f"Kontroller som avviker ({len(avvikelser)})", avvikelser, plats)
+    _lista(ws, rad, f"Kontroller som inte kunde göras ({len(kan_ej)})", kan_ej, plats)
     for kol, bredd in zip("ABCDEFGH", (10, 7, 50, 22, 13, 13, 13, 70)):
         ws.column_dimensions[kol].width = bredd
 

@@ -15,12 +15,22 @@ värde- eller Summa-raden. Flera Utgående-rader utan Redovisat värde kan inte 
 men som inte finns kan inte kontrolleras, och det sägs.
 
 I resultaträkningen stämmer också samma belopp med omvänt tecken: noter visar ofta kostnader utan minus.
+
+**Delar av posten.** En not utan summarad vars rad säger att den är en del av posten ("varav ...", "... som avser
+...", "förfaller senare än fem år", "skulder som ska betalas senare än fem år efter balansdagen") kan inte stämmas av
+mot posten, men delen kan aldrig vara större än helheten. Är delen större (till beloppet) avviker den; annars ger
+prövningen inget resultat (beloppet förblir grått, som andra belopp som ingen kontroll omfattar). Hänvisar en rubrik utan belopp till noten
+("Långfristiga skulder  5") är helheten summaraden för gruppen ("Summa långfristiga skulder"). Andra noter (beviljad
+checkräkningskredit, ställda säkerheter, verkligt värde) kan vara större än posten och prövas inte så.
 """
 import re
 
+from ..belopp import formatera, normalisera_namn
 from ..namn import jamforelsenamn
-from .gemensamt import cell, dokumentets_ar, jamfor_celler, kolumn_for_ar, post
+from .gemensamt import cell, dokumentets_ar, jamfor_celler, kolumn_for_ar, post, ref
 
+DELMANGD = re.compile(r"^varav\b|\bsom avser\b|\b(?:förfaller|ska betalas|skall betalas)\b.*\b(?:senare|efter|inom)\b"
+                      r"|\bsenare än (?:fem|5) år\b")
 REDOVISAT = re.compile(r"^(?:summa )?(?:redovisat|bokfört) värde(?: vid (?:årets|räkenskapsårets|periodens) "
                        r"(?:slut|utgång))?$")
 
@@ -59,6 +69,39 @@ def _summarader(tabeller):
     return None, []
 
 
+def _delar(tabeller, nr, artal, lage, a, t, r, ki):
+    """Notens rader som är en del av posten (DELMANGD) mot posten i kolumnen ki: större till beloppet avviker,
+    annars inget resultat."""
+    ut = []
+    c = cell(r, ki)
+    if c[0] != "varde":
+        return ut
+    helhet = abs(c[1])
+    for na, nt, nrad in [(x, y, z) for x, y in tabeller for z in y["rader"] if z["typ"] == "belopp"]:
+        if not DELMANGD.search(normalisera_namn(nrad["text"])):
+            continue
+        nk = kolumn_for_ar(nt, artal, lage)
+        d = cell(nrad, nk) if nk is not None else ("tom",)
+        if d[0] == "tom":
+            continue
+        p = post("S4", na, nt, nrad, nk, text=f"Not {nr}: {nrad['text']} är en del av {r['text']}",
+                 mot=ref(a, t, r, ki), jamfort_med=r["text"])
+        if d[0] == "osaker":
+            ut.append(dict(p, status="kan_ej_kontrolleras", orsak="beloppet kunde inte läsas säkert"))
+        elif abs(d[1]) > helhet:
+            ut.append(dict(p, status="avviker", beraknat=None, differens=abs(d[1]) - helhet,
+                           orsak=f"delen ({formatera(abs(d[1]))}) är större än hela posten {r['text']} "
+                                 f"({formatera(helhet)}), vilket inte går"))
+    return ut
+
+
+def _helhet_for_rubrik(t, r):
+    """Summaraden för en rubrik utan belopp ("Långfristiga skulder" -> "Summa långfristiga skulder")."""
+    namn = jamforelsenamn(r["text"])
+    efter = [x for x in t["rader"] if x["nr"] > r["nr"] and x["typ"] == "belopp"]
+    return next((x for x in efter if jamforelsenamn(x["text"]) == f"summa {namn}"), None)
+
+
 def _kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker):
     ut = []
     tecken_fritt = a["typ"] == "resultatrakning"
@@ -73,6 +116,7 @@ def _kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker):
             continue
         grupp, kandidater = _summarader(noter.get(nr, []))
         if not kandidater:
+            ut.extend(_delar(noter.get(nr, []), nr, artal, lage, a, t, r, ki))
             continue  # noten är ingen specifikation av beloppet
         jamforda = []
         for na, nt, nrad in kandidater:
@@ -109,9 +153,20 @@ def kontrollera(dokument):
             continue
         for t in a["tabeller"]:
             for r in t["rader"]:
-                if r["typ"] != "belopp" or not r.get("not"):
+                if not r.get("not"):
                     continue
                 nummer = notnummer(r["not"])
+                if not any(c["varde"] is not None for c in r.get("celler", [])):
+                    helhet = _helhet_for_rubrik(t, r)  # rubrik med nothänvisning men utan belopp
+                    if helhet is not None:
+                        for nr in nummer:
+                            for artal, lage in ((ar, 0), (fg, 1)):
+                                ki = kolumn_for_ar(t, artal, lage)
+                                if ki is not None:
+                                    ut.extend(_delar(noter.get(nr, []), nr, artal, lage, a, t, helhet, ki))
+                    continue
+                if r["typ"] != "belopp":
+                    continue
                 if len(nummer) != 1:
                     resultat = []
                     for nr in nummer:

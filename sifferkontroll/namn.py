@@ -22,6 +22,7 @@ NAMNGIVNA_FRASER = [
     (r"\bavskrivningar utöver plan\b", "överavskrivningar"),
     (r"\bmedelantalet anställda\b", "medelantal anställda"),
     (r"\bföretagsinteckning\b", "företagsinteckningar"),
+    (r"\bfastighetsinteckning\b", "fastighetsinteckningar"),
     (r"^res\b", "resultat"),
     (r"\bfin\b", "finansiella"),
 ]

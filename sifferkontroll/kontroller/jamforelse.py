@@ -22,9 +22,15 @@ from datetime import date, timedelta
 from ..belopp import formatera, normalisera_namn
 from ..namn import namnnyckel, samma_namn
 from .eget_kapital import INGANG, UTGANG
-from .gemensamt import ar_belopp, cell, dokumentets_ar, jamfor, kolumn_for_ar, kolumnens_ar, post, ref
+from .gemensamt import (ar_belopp, cell, dokumentets_ar, jamfor, kolumn_for_ar, kolumnens_ar, post, ref,
+                        tolerans_avrundning)
 
 DELAR = {"resultatrakning": "resultaträkning", "balansrakning": "balansräkning"}
+
+
+def _etikett(r):
+    """Radens text, eller vad raden är när den saknar text (en summa utan etikett)."""
+    return r["text"] or ("summarad utan text" if r.get("summaord") else "rad utan text")
 
 
 def _fjolref(a, t, r, ki):
@@ -47,8 +53,8 @@ def _rader(dokument, typ, tabeller=None):
                                                   for t in a["tabeller"]]
     for a, t in par:
         for r in t["rader"]:
-            if r["typ"] == "rubrik":
-                rubrik = namnnyckel(r["text"])
+            if r["typ"] == "rubrik" or not any(c["varde"] is not None or c["osaker"] for c in r.get("celler", [])):
+                rubrik = namnnyckel(r["text"])  # också "Kortfristiga skulder  6": notnummer men inga belopp
             else:
                 ut.append((a, t, r, rubrik))
     return ut
@@ -103,7 +109,7 @@ def _jamfor_rad(x, k_a, y, k_f, tecken_fritt, vad):
     a, t, r, _ = x
     fa, ft, fr, _ = y
     c_a, c_f = cell(r, k_a), cell(fr, k_f)
-    p = post("S8", a, t, r, k_a, text=f"{r['text']}: jämförelsetal mot fjolårets {vad}",
+    p = post("S8", a, t, r, k_a, text=f"{_etikett(r)}: jämförelsetal mot fjolårets {vad}",
              fjolar=_fjolref(fa, ft, fr, k_f), jamfort_med=f"fjolårets {vad}")
     if c_a[0] == "osaker" or c_f[0] == "osaker":
         return dict(p, status="kan_ej_kontrolleras", orsak="ett av beloppen kunde inte läsas säkert")
@@ -111,7 +117,9 @@ def _jamfor_rad(x, k_a, y, k_f, tecken_fritt, vad):
     vf = c_f[1] if c_f[0] == "varde" else 0
     p["angivet"] = va
     belopp = ar_belopp(r["text"], va, vf)
-    return dict(p, **jamfor(va, t.get("enhet"), vf, ft.get("enhet"), tecken_fritt=tecken_fritt, belopp=belopp))
+    tol = None if belopp else tolerans_avrundning(r, k_a, fr, k_f)
+    return dict(p, **jamfor(va, t.get("enhet"), vf, ft.get("enhet"), tecken_fritt=tecken_fritt, belopp=belopp,
+                            tolerans=tol))
 
 
 def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, saknas_fg=True):
@@ -133,7 +141,7 @@ def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, sakna
                 continue
             ut.append(_jamfor_rad(x, k_a, y, k_f, tecken_fritt, vad))
             continue
-        p = post("S8", a, t, r, k_a, text=f"{r['text']}: jämförelsetal mot fjolårets {vad}",
+        p = post("S8", a, t, r, k_a, text=f"{_etikett(r)}: jämförelsetal mot fjolårets {vad}",
                  jamfort_med=f"fjolårets {vad}")
         if c[0] == "varde" and c[1] == 0:
             ut.append(dict(p, status="stammer", beraknat=0, differens=0,
@@ -201,7 +209,7 @@ def _jamfor_noter(dok, fjol, fg, ut):
                     c = cell(r, k_a)
                     if r["typ"] != "belopp" or c[0] == "tom":
                         continue
-                    p = post("S8", a, t, r, k_a, text=f"{r['text']}: jämförelsetal mot fjolårets not",
+                    p = post("S8", a, t, r, k_a, text=f"{_etikett(r)}: jämförelsetal mot fjolårets not",
                              jamfort_med="fjolårets noter")
                     if c[0] == "varde" and c[1] == 0:
                         ut.append(dict(p, status="stammer", beraknat=0, differens=0,
@@ -245,6 +253,16 @@ def _flerar(dok, fjol, ar, ut):
                       saknas_fg=False)
 
 
+EK_TOTALT = {"totalt", "summa", "summaegetkapital", "egetkapital", "totaltegetkapital"}
+
+
+def _ek_kolumn(namn):
+    """Kolumnnamnet i eget kapital-tabellen som det jämförs: summakolumnen heter olika ("Totalt", "Summa eget
+    kapital") mellan åren och program."""
+    n = namnnyckel(namn or "")
+    return "totalt" if n in EK_TOTALT else n
+
+
 def _eget_kapital(dok, fjol, ut):
     def tabell(d):
         t = [(a, t) for a in d["avsnitt"] if a["typ"] == "eget_kapital" for t in a["tabeller"]]
@@ -259,12 +277,12 @@ def _eget_kapital(dok, fjol, ut):
     if len(ing) != 1 or not utg:
         return
     r, fr = ing[0], utg[-1]
-    kol_f = {namnnyckel(k["namn"] or ""): k["index"] for k in ft["kolumner"]}
+    kol_f = {_ek_kolumn(k["namn"]): k["index"] for k in ft["kolumner"]}
     for k in t["kolumner"]:
         ki = k["index"]
         if cell(r, ki)[0] == "tom":
             continue
-        kf = kol_f.get(namnnyckel(k["namn"] or ""))
+        kf = kol_f.get(_ek_kolumn(k["namn"]))
         if kf is None or not k["namn"]:
             ut.append(dict(post("S8", a, t, r, ki, text=f"{r['text']}: mot fjolårets utgående eget kapital"),
                            status="kan_ej_kontrolleras",
