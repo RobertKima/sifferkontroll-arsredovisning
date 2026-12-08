@@ -1,6 +1,6 @@
 # Plan: Sifferkontroll för årsredovisningar
 
-Status: utkast, 2026-12-08. Ägare: Robert Klima (Accru Partners). Pilot: About Value och Grissle.
+Status: utkast, 2026-12-08. Fas 1 och 2 klara (se avsnitt 8). Ägare: Robert Klima (Accru Partners). Pilot: About Value och Grissle.
 
 ## 1. Bakgrund och beslut
 
@@ -99,11 +99,12 @@ Ingen rad placeras om. En rad som inte går att tolka säkert flaggas.
 | S4 | Noter mot RR/BR | Notnumret som dokumentet anger på raden |
 | S5 | Notsummor | Som S1, inom noten |
 | S6 | Flerårsöversikt mot RR/BR | Namnmatchning med synonymer |
-| S7 | Resultatdisposition mot BR | Ankarrader |
+| S7 | Resultatdisposition mot BR, och dess summor (S1 räknar inte dispositionen) | Ankarrader; första Summa-raden skiljer medlen från dispositionen |
 | S8 | Jämförelsekolumnen mot fjolårets årsredovisning | Namnmatchning mellan åren |
 | S9 | Belopp i löptext mot RR/BR | Från `belopp_i_text.py` |
 
-Avrundning: i tkr/Mkr godtas högst en enhet per rad, som i dag.
+Avrundning: i tkr/Mkr godtas högst en enhet per rad, som i dag. Belopp i olika enheter (flerår i tkr, RR i kr) räknas om till den grövre enheten och
+en enhet godtas. Detaljer och utdataformatet: [docs/kontroller-1.md](docs/kontroller-1.md).
 
 ### 5.4 Rapport
 
@@ -147,7 +148,7 @@ Varje portad fil får en rad överst om varifrån den kommer (fil och version), 
 |---|---|---|
 | 0 | Repo, plan, återkoppling till piloten per mail | 2026-12-08 |
 | 1 | Inläsning + konverteringsmotor + S1–S2 på testkorpusen | Klar 2026-12-08 (bara påhittade testfiler) |
-| 2 | S3–S8 + Excel-rapport + plugin med ett kommando | v. 51 |
+| 2 | S3–S8 + Excel-rapport + plugin med ett kommando | Klar 2026-12-08 (bara påhittade testfiler; testpaketets alla kända fel hittas) |
 | 3 | Pilot hos About Value och Grissle, S9, rättningar | v. 51–52 |
 | 4 | Utökad testgrupp (Henrik), beslut om skannade pdf:er | Före årsskiftet |
 | 5 | Bred utrullning till byråerna; separat beslut om tjänst med databas | Efter årsskiftet |
