@@ -16,17 +16,23 @@ men som inte finns kan inte kontrolleras, och det sägs.
 
 I resultaträkningen stämmer också samma belopp med omvänt tecken: noter visar ofta kostnader utan minus.
 
-**Delar av posten.** En not utan summarad vars rad säger att den är en del av posten ("varav ...", "... som avser
+**Delar av posten.** En not vars beloppsrader alla säger att de är en del av posten ("varav ...", "... som avser
 ...", "förfaller senare än fem år", "skulder som ska betalas senare än fem år efter balansdagen") kan inte stämmas av
-mot posten, men delen kan aldrig vara större än helheten. Är delen större (till beloppet) avviker den; annars ger
-prövningen inget resultat (beloppet förblir grått, som andra belopp som ingen kontroll omfattar). Hänvisar en rubrik utan belopp till noten
-("Långfristiga skulder  5") är helheten summaraden för gruppen ("Summa långfristiga skulder"). Andra noter (beviljad
+mot posten, men delen kan aldrig vara större än helheten. Det gäller också när noten har en egen summarad: den är
+summan av delarna, inte av posten, och jämförs inte som lika (då kunde ett lika belopp bli grönt fast noten bara
+visar en del). Är delen större (till beloppet) avviker den; annars ger prövningen inget resultat (beloppet förblir
+grått, som andra belopp som ingen kontroll omfattar). Hänvisar en rubrik utan belopp till noten ("Långfristiga
+skulder  5") är helheten summaraden för gruppen ("Summa långfristiga skulder"). Andra noter (beviljad
 checkräkningskredit, ställda säkerheter, verkligt värde) kan vara större än posten och prövas inte så.
+
+**Skulder som avser flera poster** prövas för sig, rad för rad mot balansräkningen och mot beloppet i notens text
+(`flera_poster.py`), och aldrig som en summarad mot posten.
 """
 import re
 
 from ..belopp import formatera, normalisera_namn
 from ..namn import jamforelsenamn
+from . import flera_poster
 from .gemensamt import cell, dokumentets_ar, jamfor_celler, kolumn_for_ar, post, ref
 
 DELMANGD = re.compile(r"^varav\b|\bsom avser\b|\b(?:förfaller|ska betalas|skall betalas)\b.*\b(?:senare|efter|inom)\b"
@@ -69,16 +75,24 @@ def _summarader(tabeller):
     return None, []
 
 
+def _bara_delar(tabeller, kandidater):
+    """True när noten har summarader men alla andra beloppsrader är delar av posten (DELMANGD)."""
+    summor = {id(x[2]) for x in kandidater}
+    ovriga = [r for _, t in tabeller for r in t["rader"] if r["typ"] == "belopp" and id(r) not in summor
+              and r.get("summaord") != "stark" and jamforelsenamn(r["text"])]
+    return bool(ovriga) and all(DELMANGD.search(normalisera_namn(r["text"])) for r in ovriga)
+
+
 def _delar(tabeller, nr, artal, lage, a, t, r, ki):
     """Notens rader som är en del av posten (DELMANGD) mot posten i kolumnen ki: större till beloppet avviker,
-    annars inget resultat."""
+    annars inget resultat. Notens summarader prövas inte: de är summan av delarna."""
     ut = []
     c = cell(r, ki)
     if c[0] != "varde":
         return ut
     helhet = abs(c[1])
     for na, nt, nrad in [(x, y, z) for x, y in tabeller for z in y["rader"] if z["typ"] == "belopp"]:
-        if not DELMANGD.search(normalisera_namn(nrad["text"])):
+        if nrad.get("summaord") == "stark" or not DELMANGD.search(normalisera_namn(nrad["text"])):
             continue
         nk = kolumn_for_ar(nt, artal, lage)
         d = cell(nrad, nk) if nk is not None else ("tom",)
@@ -102,8 +116,10 @@ def _helhet_for_rubrik(t, r):
     return next((x for x in efter if jamforelsenamn(x["text"]) == f"summa {namn}"), None)
 
 
-def _kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker):
+def _kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker, flera=()):
     ut = []
+    if nr in flera:
+        return ut  # Skulder som avser flera poster: prövas av flera_poster
     tecken_fritt = a["typ"] == "resultatrakning"
     for artal, lage in ((ar, 0), (fg, 1)):
         ki = kolumn_for_ar(t, artal, lage)
@@ -115,7 +131,7 @@ def _kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker):
                            orsak=f"raden hänvisar till not {nr}, men den noten finns inte i årsredovisningen"))
             continue
         grupp, kandidater = _summarader(noter.get(nr, []))
-        if not kandidater:
+        if not kandidater or _bara_delar(noter.get(nr, []), kandidater):
             ut.extend(_delar(noter.get(nr, []), nr, artal, lage, a, t, r, ki))
             continue  # noten är ingen specifikation av beloppet
         jamforda = []
@@ -147,6 +163,10 @@ def kontrollera(dokument):
     ar = dokumentets_ar(dokument)
     fg = ar - 1 if ar else None
     noter, rubriker = _noter(dokument)
+    flera = {str(n["nr"]) for a in dokument["avsnitt"] if a["typ"] == "noter" for n in a.get("noter", [])
+             if flera_poster.ar_flerpostnot(n["rubrik"])}
+    flera |= {nr for nr, tabeller in noter.items() if any(flera_poster.ar_flerpostnot(t.get("rubrik"))
+                                                          for _, t in tabeller)}
     ut = []
     for a in dokument["avsnitt"]:
         if a["typ"] not in ("resultatrakning", "balansrakning"):
@@ -159,7 +179,7 @@ def kontrollera(dokument):
                 if not any(c["varde"] is not None for c in r.get("celler", [])):
                     helhet = _helhet_for_rubrik(t, r)  # rubrik med nothänvisning men utan belopp
                     if helhet is not None:
-                        for nr in nummer:
+                        for nr in [x for x in nummer if x not in flera]:
                             for artal, lage in ((ar, 0), (fg, 1)):
                                 ki = kolumn_for_ar(t, artal, lage)
                                 if ki is not None:
@@ -170,7 +190,7 @@ def kontrollera(dokument):
                 if len(nummer) != 1:
                     resultat = []
                     for nr in nummer:
-                        resultat.extend(_kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker))
+                        resultat.extend(_kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker, flera))
                     # Raden hänvisar till flera noter: det räcker att en av dem har beloppet.
                     def postens_kolumn(p):
                         return p["mot"]["kolumn"] if "mot" in p else p["kolumn"]
@@ -186,5 +206,5 @@ def kontrollera(dokument):
                                            orsak=f"raden hänvisar till noterna {', '.join(nummer)} och ingen av dem "
                                                  "har en summarad med beloppet"))
                     continue
-                ut.extend(_kontrollera_post(dokument, ar, fg, a, t, r, nummer[0], noter, rubriker))
-    return ut
+                ut.extend(_kontrollera_post(dokument, ar, fg, a, t, r, nummer[0], noter, rubriker, flera))
+    return ut + flera_poster.kontrollera(dokument, ar, fg, noter)
