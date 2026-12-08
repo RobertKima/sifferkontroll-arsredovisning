@@ -14,7 +14,7 @@ ingen AI räknar. En kontroll som inte kan avgöra något säkert säger det, me
 | S5 | Noternas summor | Som S1, inom varje not |
 | S6 | Flerårsöversikten mot RR/BR, årets och jämförelseårets kolumn; soliditeten räknas om | Namn med vanliga benämningar (Balansomslutning = Summa tillgångar). Andelen av obeskattade reserver läses ur årsredovisningens egen definition |
 | S7 | Resultatdispositionen mot BR (balanserat resultat, årets resultat), summa till förfogande och disponerat = summa | Den första Summa-raden skiljer medlen från dispositionen |
-| S8 | Jämförelsekolumnen mot fjolårets årsredovisning: RR, BR, noter, flerårsöversiktens äldre år, eget kapital (årets ingång = fjolårets utgång) | Rader paras på namn (`sifferkontroll/namn.py`), i ordning när namnet förekommer lika många gånger, annars med rubriken ovanför. Noter paras på rubrik, inte nummer. Körs bara med `--fjolar` |
+| S8 | Jämförelsekolumnen mot fjolårets årsredovisning: RR, BR, noter, flerårsöversiktens äldre år, eget kapital (årets ingång = fjolårets utgång) | Rader paras på namn (`sifferkontroll/namn.py`), i ordning när namnet förekommer lika många gånger, annars med rubriken ovanför. Noter paras på rubrik, inte nummer. En rad (eller not) som saknas i fjol stämmer bara om jämförelsetalet är 0 och fjolårets del inte har någon rad (eller not) med belopp som inte kunde paras; annars kan 0 vara samma post under ett nytt namn. Körs bara med `--fjolar` |
 | S9 | Belopp i förvaltningsberättelsens text mot RR/BR: årets belopp mot årets kolumn, beloppet inom parentes mot jämförelsekolumnen | Bara när texten nämner posten (nettoomsättning, rörelseresultat, resultat efter finansiella poster, resultat före skatt, årets resultat, balansomslutning, eget kapital) och direkt därefter beloppet med enhet. Textens avrundning godtas ("22,4 Mkr"). Förändringar ("ökade med"), andra bolag ("dotterbolagets") och noterna jämförs inte. Färgar inga belopp, eftersom beloppet står i texten |
 
 Kolumner hittas på året i kolumnrubriken ("2026", "2026-12-31", "2025/26"). Har en tabell inga årsrubriker står
@@ -38,7 +38,7 @@ enhet godtas. Procent jämförs med det antal decimaler som står (soliditet 58,
 
 | Fält | Innehåll |
 |---|---|
-| `kontroll` | `S1` ... `S9` |
+| `kontroll` | `S1` ... `S9`. Koderna är arbetsnamn: Excel-rapporten visar kontrollens namn i klartext ("Jämförelse med fjolårets årsredovisning"), inte koden |
 | `status` | `stammer`, `avviker` eller `kan_ej_kontrolleras` |
 | `avsnitt`, `avsnittstyp`, `tabell`, `rad`, `sida`, `kolumn`, `kolumnnamn` | cellen som kontrolleras. `null` för en S8-post som inte gäller en cell i årets årsredovisning (en not som bara finns i fjol) och för S9 (beloppet står i texten; `sida` anges) |
 | `text` | vad som kontrolleras, i klartext |

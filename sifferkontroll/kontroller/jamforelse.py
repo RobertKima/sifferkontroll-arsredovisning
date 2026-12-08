@@ -14,7 +14,9 @@
 
 Rader paras på namn, aldrig på belopp. Ett namn som förekommer lika många gånger båda åren paras i ordning; annars
 med rubriken ovanför. En rad med jämförelsetal som inte finns i fjolårets årsredovisning kan inte kontrolleras (med
-skäl); är beloppet 0 stämmer det. En rad eller not i fjolårets årsredovisning som saknas i år redovisas också.
+skäl); är beloppet 0 stämmer det, men bara när fjolårets del (noten, räkningen) inte har någon rad med belopp som
+inte kunde paras: då kan 0 vara just det beloppet under ett nytt namn. Detsamma gäller en not som är ny i år. En rad
+eller not i fjolårets årsredovisning som saknas i år redovisas också.
 
 Undantag som bara minskar bruset, aldrig täckningen:
 - En summarad (Summa, Totalt eller ett belopp utan text under andra rader) som bara finns ena året redovisas inte:
@@ -139,10 +141,27 @@ def _jamfor_rad(x, k_a, y, k_f, tecken_fritt, vad):
                             tolerans=tol))
 
 
+def _oparade_fg(fg_rader, parade_f, kol_f):
+    """[(fjolårets rad, kolumn, belopp)] för fjolårets rader med belopp som ingen av årets rader parades med.
+    Summarader som bara finns i fjol räknas inte: raderna de summerar jämförs var för sig."""
+    ut = []
+    for j, y in enumerate(fg_rader):
+        if j in parade_f:
+            continue
+        fa, ft, fr, _ = y
+        k_f = kol_f(ft)
+        c = cell(fr, k_f) if k_f is not None else ("tom",)
+        if c[0] != "varde" or c[1] == 0 or _ensam_summarad(ft, fr):
+            continue
+        ut.append((y, k_f, c[1]))
+    return ut
+
+
 def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, saknas_fg=True):
     """Para raderna och jämför. kol_a(tabell) och kol_f(tabell) ger kolumnen för jämförelseåret."""
     par = dict(para(ar_rader, fg_rader))
     parade_f = set(par.values())
+    oparade = _oparade_fg(fg_rader, parade_f, kol_f)
     for i, x in enumerate(ar_rader):
         a, t, r, _ = x
         k_a = kol_a(t)
@@ -162,23 +181,22 @@ def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, sakna
             continue  # summaraden finns inte i fjol; raderna den summerar jämförs var för sig
         p = post("S8", a, t, r, k_a, text=f"{_etikett(r)}: jämförelsetal mot fjolårets {vad}",
                  jamfort_med=f"fjolårets {vad}")
-        if c[0] == "varde" and c[1] == 0:
+        if c[0] == "varde" and c[1] == 0 and not oparade:
             ut.append(dict(p, status="stammer", beraknat=0, differens=0,
                            anmarkning="raden finns inte i fjolårets årsredovisning; 0 stämmer med det"))
+        elif c[0] == "varde" and c[1] == 0:
+            namn = ", ".join(f"{y[2]['text']} ({formatera(v)})" for y, _, v in oparade[:2])
+            namn += f" och {len(oparade) - 2} till" if len(oparade) > 2 else ""
+            ut.append(dict(p, status="kan_ej_kontrolleras",
+                           orsak=f"raden finns inte under samma namn i fjolårets {vad}, och där finns rader med "
+                                 f"belopp som inte kunde paras: {namn}; 0 kan vara samma post under ett nytt namn"))
         else:
             ut.append(dict(p, status="kan_ej_kontrolleras",
                            orsak=f"raden finns inte i fjolårets {vad} (eller kan inte paras säkert)"))
     if not saknas_fg:
         return
-    for j, y in enumerate(fg_rader):
-        if j in parade_f:
-            continue
-        fa, ft, fr, _ = y
-        k_f = kol_f(ft)
-        c = cell(fr, k_f) if k_f is not None else ("tom",)
-        if c[0] != "varde" or c[1] == 0 or _ensam_summarad(ft, fr):
-            continue
-        ut.append(_overgripande(f"{fr['text']} ({formatera(c[1])}) i fjolårets {vad}",
+    for (fa, ft, fr, _), k_f, v in oparade:
+        ut.append(_overgripande(f"{fr['text']} ({formatera(v)}) i fjolårets {vad}",
                                 f"raden finns i fjolårets {vad} men inte i årets jämförelsekolumn",
                                 avsnittstyp=fa["typ"], fjolar=_fjolref(fa, ft, fr, k_f)))
 
@@ -224,6 +242,14 @@ def _jamfor_noter(dok, fjol, fg, ut):
     na, nf = _noter(dok), _noter(fjol)
     for n in (na, nf):
         n.pop(PRINCIPER, None)  # avskrivningstider och liknande är inga belopp
+
+    def med_belopp(fg_tabeller):
+        return any(cell(r, k)[0] == "varde" and cell(r, k)[1] != 0 for _, t in fg_tabeller
+                   for k in [kolumn_for_ar(t, fg, 0)] if k is not None for r in t["rader"])
+
+    # Fjolårets noter med belopp som inte finns i år: en ny not i år kan vara någon av dem med ny rubrik, och då
+    # säger 0 i jämförelsekolumnen inte att fjolåret var 0.
+    saknade_fg = [rubrik for nyckel, (_, rubrik, t) in nf.items() if nyckel not in na and med_belopp(t)]
     for nyckel, (nr, rubrik, tabeller) in na.items():
         if nyckel not in nf:
             ej = []  # (avsnitt, tabell, rad, kolumn) med jämförelsetal som inte kan kontrolleras
@@ -235,7 +261,7 @@ def _jamfor_noter(dok, fjol, fg, ut):
                     c = cell(r, k_a)
                     if r["typ"] != "belopp" or c[0] == "tom":
                         continue
-                    if c[0] == "varde" and c[1] == 0:
+                    if c[0] == "varde" and c[1] == 0 and not saknade_fg:
                         p = post("S8", a, t, r, k_a, text=f"{_etikett(r)}: jämförelsetal mot fjolårets not",
                                  jamfort_med="fjolårets noter")
                         ut.append(dict(p, status="stammer", beraknat=0, differens=0,
@@ -258,9 +284,7 @@ def _jamfor_noter(dok, fjol, fg, ut):
                       f"not ({rubrik})", ut)
     for nyckel, (nr, rubrik, fg_tabeller) in nf.items():
         # En not som bara är text (händelser efter årets slut) får skifta mellan åren; en not med belopp redovisas.
-        belopp = any(cell(r, k)[0] == "varde" and cell(r, k)[1] != 0 for _, t in fg_tabeller
-                     for k in [kolumn_for_ar(t, fg, 0)] if k is not None for r in t["rader"])
-        if nyckel not in na and belopp:
+        if nyckel not in na and med_belopp(fg_tabeller):
             ut.append(_overgripande(f"{rubrik} i fjolårets årsredovisning",
                                     "noten finns i fjolårets årsredovisning men inte i årets", avsnittstyp="noter"))
 

@@ -11,8 +11,12 @@ Flikar:
    helt kontrollerat (skälet i kommentaren).
 3. Kontroller: varje kontroll som kördes, för den som vill se hur ett belopp prickades av.
 
+Varje färgat belopp har en kommentar som börjar med kontrollens namn i klartext och säger vad beloppet jämfördes med.
+Koderna S1–S9 är utvecklarens arbetsnamn: de finns i kontroller/1 men visas inte i rapporten.
+
 Rapporten räknar inget själv. Den visar bara dokument/1 och kontroller/1.
 """
+import re
 from pathlib import Path
 
 from openpyxl import Workbook
@@ -33,9 +37,11 @@ STATUSTEXT = {"stammer": "Stämmer", "avviker": "Avviker", "kan_ej_kontrolleras"
 DELNAMN = {"flerarsoversikt": "Flerårsöversikt", "eget_kapital": "Förändringar i eget kapital",
            "resultatdisposition": "Resultatdisposition", "resultatrakning": "Resultaträkning",
            "balansrakning": "Balansräkning", "kassaflodesanalys": "Kassaflödesanalys", "noter": "Noter"}
-KONTROLLNAMN = {"S1": "summa", "S2": "balansräkningen går ihop", "S3": "årets resultat och eget kapital",
-                "S4": "not mot räkning", "S5": "notsumma", "S6": "flerårsöversikt", "S7": "resultatdisposition",
-                "S8": "jämförelsetal mot fjolåret", "S9": "belopp i texten"}
+KONTROLLNAMN = {"S1": "Summa", "S2": "Balansräkningen går ihop", "S3": "Årets resultat och eget kapital",
+                "S4": "Noten mot resultat- eller balansräkningen", "S5": "Notens summa",
+                "S6": "Flerårsöversikten mot räkningarna", "S7": "Resultatdispositionen",
+                "S8": "Jämförelse med fjolårets årsredovisning", "S9": "Belopp i förvaltningsberättelsens text"}
+KOD = re.compile(r"\bS[1-9]\b")
 FORSTA_BELOPPSKOLUMN = 4  # A sida, B text, C not, D ... belopp
 
 
@@ -45,14 +51,37 @@ def _tal(v, decimal=False):
 
 def _kommentar(cell, text):
     c = Comment(text, "Sifferkontroll")
-    c.width, c.height = 320, 140
+    rader = sum(len(stycke) // 50 + 1 for stycke in text.split("\n"))
+    c.width, c.height = 360, max(140, 18 * rader)
     cell.comment = c
 
 
+def _namn(kod):
+    return KONTROLLNAMN.get(kod, kod)
+
+
+def _utan_koder(text):
+    """Byt kontrollkoder i en text från kontrollerna ("stämmer i S5, men ...") mot namnen."""
+    return KOD.sub(lambda m: _namn(m.group())[0].lower() + _namn(m.group())[1:], text or "")
+
+
+def _fjolarets(k, decimal):
+    """S8: raden, sidan och beloppet i fjolårets årsredovisning som jämförelsetalet jämfördes med."""
+    f = k["fjolar"]
+    plats = f"fjolårets årsredovisning, {f.get('text')}, sida {f.get('sida')}"
+    if k["status"] not in ("stammer", "avviker") or k.get("beraknat") is None:
+        return f"I {plats}."
+    belopp = k["beraknat"]
+    if (k.get("anmarkning") or "").startswith("samma belopp med omvänt tecken"):
+        belopp = -belopp  # beraknat har årets tecken; fjolåret skrev beloppet med omvänt tecken
+    belopp = _tal(belopp, decimal) + (" (omräknat till årets enhet)" if k.get("enhetsbyte") else "")
+    return f"Samma som i {plats}: {belopp}." if k["status"] == "stammer" else f"I {plats}: {belopp}."
+
+
 def _beskriv(k):
-    """En kontroll i en mening, för kommentarer och listor."""
+    """En kontroll i några meningar, för kommentarer och listor: kontrollens namn först, sedan vad som jämfördes."""
     decimal = isinstance(k.get("angivet"), float)
-    delar = [f"{k['kontroll']} ({KONTROLLNAMN.get(k['kontroll'], '')}): {k['text']}."]
+    delar = [f"{_namn(k['kontroll'])} – {k['text']}."]
     if k["status"] == "avviker":
         delar.append(f"Står {_tal(k.get('angivet'), decimal)}, beräknat {_tal(k.get('beraknat'), decimal)}, "
                      f"differens {_tal(k.get('differens'), decimal)}.")
@@ -61,14 +90,21 @@ def _beskriv(k):
     if k.get("mot"):
         delar.append(f"Jämfört med {k['mot'].get('text')} (sida {k['mot'].get('sida')}).")
     if k.get("fjolar"):
-        delar.append(f"Jämfört med fjolårets {k['fjolar'].get('text')} (sida {k['fjolar'].get('sida')}).")
+        delar.append(_fjolarets(k, decimal))
     if k.get("formel"):
         delar.append(f"Räknat som {k['formel']}.")
     if k.get("enhetsbyte"):
         delar.append(f"Enheterna skiljer ({k['enhetsbyte']}); en enhets avrundning godtas.")
     if k.get("anmarkning"):
         delar.append(k["anmarkning"][0].upper() + k["anmarkning"][1:] + ".")
-    return " ".join(delar)
+    return _utan_koder(" ".join(delar))
+
+
+def _beskriv_for(k, nyckel):
+    """Kontrollen sedd från beloppet nyckel = (tabell, rad, kolumn): beloppet som prövades, eller en del av den."""
+    if (k.get("tabell"), k.get("rad"), k.get("kolumn")) == nyckel:
+        return _beskriv(k)
+    return _utan_koder(f"{_namn(k['kontroll'])} – ingår i {k['text']!r} (sida {k.get('sida')}), som stämmer.")
 
 
 def _rubrikrad(ws, rad, varden, farg=RUBRIKFARG, fet=True):
@@ -96,7 +132,7 @@ def _arsredovisning(wb, dok, res):
     ws.column_dimensions["C"].width = 6
     for i in range(maxkol):
         ws.column_dimensions[get_column_letter(FORSTA_BELOPPSKOLUMN + i)].width = 16
-    ws.column_dimensions[get_column_letter(sista)].width = 18
+    ws.column_dimensions[get_column_letter(sista)].width = 40
     ws.cell(row=2, column=1, value="Grönt = allt som prövades stämmer, rött = avviker (beräknat värde i kommentaren), "
                                    "grått = inte kontrollerat eller inte helt kontrollerat (skälet i kommentaren)."
             ).font = Font(italic=True)
@@ -139,18 +175,23 @@ def _arsredovisning(wb, dok, res):
                     plats[(t["id"], r["nr"], cl["kolumn"])] = f"'Årsredovisning'!{x.coordinate}"
                     berorda = [kontroller[i] for i in b["kontroller"]]
                     koder.update(k["kontroll"] for k in berorda)
-                    if b["status"] == "avviker":
+                    nyckel = (t["id"], r["nr"], cl["kolumn"])
+                    if b["status"] == "stammer":
+                        _kommentar(x, "\n\n".join(_beskriv_for(k, nyckel) for k in berorda
+                                                    if k["status"] == "stammer"))
+                    elif b["status"] == "avviker":
                         egna = [k for k in berorda if k["status"] == "avviker" and k["tabell"] == t["id"]
                                 and k["rad"] == r["nr"] and k["kolumn"] == cl["kolumn"]] or \
                                [k for k in berorda if k["status"] == "avviker"]
                         _kommentar(x, "\n\n".join(_beskriv(k) for k in egna))
                     elif b["status"] == "ej_kontrollerad":
-                        _kommentar(x, f"Ej kontrollerat: {b.get('orsak')}.")
+                        _kommentar(x, f"Ej kontrollerat: {_utan_koder(b.get('orsak'))}.")
                     if b.get("avlast") and b["status"] != "ej_kontrollerad":
                         tillagg = "Avläst från en skannad sida: två oberoende läsningar gav samma belopp."
                         _kommentar(x, (x.comment.text + "\n\n" if x.comment else "") + tillagg)
                 if koder:
-                    ws.cell(row=rad, column=sista, value=", ".join(sorted(koder)))
+                    c = ws.cell(row=rad, column=sista, value=", ".join(_namn(k) for k in sorted(koder)))
+                    c.alignment = Alignment(wrap_text=True, vertical="top")
                 rad += 1
             rad += 1
     ws.freeze_panes = "A4"
@@ -167,12 +208,12 @@ def _lista(ws, rad, rubrik, poster, plats):
     rad += 1
     for k in poster:
         decimal = isinstance(k.get("angivet"), float)
-        varden = [k["kontroll"], k.get("sida"), k["text"], k.get("kolumnnamn"),
+        varden = [_namn(k["kontroll"]), k.get("sida"), k["text"], k.get("kolumnnamn"),
                   _tal(k.get("angivet"), decimal), _tal(k.get("beraknat"), decimal),
                   _tal(k.get("differens"), decimal), _beskriv(k)]
         for i, v in enumerate(varden, start=1):
             c = ws.cell(row=rad, column=i, value=v)
-            c.alignment = Alignment(wrap_text=i in (3, 8), vertical="top")
+            c.alignment = Alignment(wrap_text=i in (1, 3, 8), vertical="top")
         ref = plats.get((k.get("tabell"), k.get("rad"), k.get("kolumn")))
         if ref:
             c = ws.cell(row=rad, column=3)
@@ -230,7 +271,7 @@ def _oversikt(ws, dok, res, plats):
     rad += 2
     rad = _lista(ws, rad, f"Kontroller som avviker ({len(avvikelser)})", avvikelser, plats)
     _lista(ws, rad, f"Kontroller som inte kunde göras ({len(kan_ej)})", kan_ej, plats)
-    for kol, bredd in zip("ABCDEFGH", (10, 7, 50, 22, 13, 13, 13, 70)):
+    for kol, bredd in zip("ABCDEFGH", (24, 7, 50, 22, 13, 13, 13, 70)):
         ws.column_dimensions[kol].width = bredd
 
 
@@ -240,14 +281,14 @@ def _kontrollflik(wb, res):
     _rubrikrad(ws, 3, ["Kontroll", "Status", "Sida", "Vad", "Kolumn", "Står", "Beräknat", "Differens", "Förklaring"])
     for i, k in enumerate(res["kontroller"], start=4):
         decimal = isinstance(k.get("angivet"), float)
-        varden = [k["kontroll"], STATUSTEXT[k["status"]], k.get("sida"), k["text"], k.get("kolumnnamn"),
+        varden = [_namn(k["kontroll"]), STATUSTEXT[k["status"]], k.get("sida"), k["text"], k.get("kolumnnamn"),
                   _tal(k.get("angivet"), decimal), _tal(k.get("beraknat"), decimal), _tal(k.get("differens"), decimal),
                   _beskriv(k)]
         for j, v in enumerate(varden, start=1):
             ws.cell(row=i, column=j, value=v)
         ws.cell(row=i, column=2).fill = PatternFill("solid", fgColor={"stammer": GRON, "avviker": ROD}.get(
             k["status"], GRA))
-    for kol, bredd in zip("ABCDEFGHI", (9, 22, 6, 60, 22, 13, 13, 13, 80)):
+    for kol, bredd in zip("ABCDEFGHI", (30, 22, 6, 60, 22, 13, 13, 13, 80)):
         ws.column_dimensions[kol].width = bredd
     ws.freeze_panes = "A4"
 
