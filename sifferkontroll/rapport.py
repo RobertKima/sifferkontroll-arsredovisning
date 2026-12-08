@@ -35,7 +35,7 @@ DELNAMN = {"flerarsoversikt": "Flerårsöversikt", "eget_kapital": "Förändring
            "balansrakning": "Balansräkning", "kassaflodesanalys": "Kassaflödesanalys", "noter": "Noter"}
 KONTROLLNAMN = {"S1": "summa", "S2": "balansräkningen går ihop", "S3": "årets resultat och eget kapital",
                 "S4": "not mot räkning", "S5": "notsumma", "S6": "flerårsöversikt", "S7": "resultatdisposition",
-                "S8": "jämförelsetal mot fjolåret"}
+                "S8": "jämförelsetal mot fjolåret", "S9": "belopp i texten"}
 FORSTA_BELOPPSKOLUMN = 4  # A sida, B text, C not, D ... belopp
 
 

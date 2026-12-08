@@ -7,9 +7,9 @@ Ersätter sifferdelen av pluginet `granskningsstod-arsredovisning` med en enklar
 står i årsredovisningen, utan uppställningsmall. En konverteringsmotor gör om pdf:en till ett gemensamt format;
 verktyget integreras inte med bokslutsprogram eller signeringsverktyg.
 
-**Status:** fas 2 klar: inläsning, konverteringsmotor, kontrollerna S1–S8, Excel-rapport och plugin. Skannade
+**Status:** fas 2 klar: inläsning, konverteringsmotor, kontrollerna S1–S9, Excel-rapport och plugin. Skannade
 pdf:er läses av (två läsningar som koden jämför).
-Nästa steg är pilot hos About Value och Grissle. Se [PLAN.md](PLAN.md).
+Pilot pågår hos About Value och Grissle. Se [PLAN.md](PLAN.md).
 
 Utkast för pilot hos About Value och Grissle. Inte godkänt för skarpa uppdrag. Resultatet är underlag för den
 ansvariga medarbetarens granskning och bildar ingen revisionsuppfattning.
@@ -119,7 +119,7 @@ testpaketet i `tests/testkorpus/k2-testpaket/`.
 |---|---|---|
 | Inläsning | `sifferkontroll/inlasning/` | pdf, Excel eller layouttext till sidor med rader; lagar kända pdf-fel |
 | Konvertering | `sifferkontroll/konvertering/` | sidorna till [dokument/1](docs/dokument-1.md): delar, tabeller, kolumner, rader |
-| Kontroller | `sifferkontroll/kontroller/` | S1–S8, status per belopp ([kontroller/1](docs/kontroller-1.md)) |
+| Kontroller | `sifferkontroll/kontroller/` | S1–S9, status per belopp ([kontroller/1](docs/kontroller-1.md)) |
 | Rapport | `sifferkontroll/rapport.py` | Excel-rapporten |
 
 | Kod | Kontroll |
@@ -132,6 +132,7 @@ testpaketet i `tests/testkorpus/k2-testpaket/`.
 | S6 | Flerårsöversikten mot RR/BR, soliditeten räknad |
 | S7 | Resultatdispositionen mot BR och dess summor |
 | S8 | Jämförelsetalen mot fjolårets årsredovisning |
+| S9 | Belopp i förvaltningsberättelsens text mot RR/BR ("Nettoomsättningen uppgick till 22,4 Mkr") |
 
 ## Tester
 

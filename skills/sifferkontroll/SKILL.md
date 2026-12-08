@@ -1,6 +1,6 @@
 ---
 name: sifferkontroll
-description: "Sifferkontroll av en svensk årsredovisning (pdf eller Excel-utkast, K2 eller K3): prickar av summor, balans, årets resultat, eget kapital, noter mot RR/BR, flerårsöversikt, resultatdisposition och jämförelsetal mot fjolårets årsredovisning, och skriver en Excel-rapport där varje belopp är grönt, rött eller grått. Kod räknar, aldrig AI. Triggers: 'pricka av årsredovisningen', 'sifferkontroll', 'stäm av siffrorna i årsredovisningen', 'stämmer summorna', 'kontrollera jämförelsetalen mot fjolåret', /sifferkontroll. Inte för: textgranskning, regelkontroller mot K2/K3/ÅRL, checklistor, revisionsuppfattning."
+description: "Sifferkontroll av en svensk årsredovisning (pdf eller Excel-utkast, K2 eller K3): prickar av summor, balans, årets resultat, eget kapital, noter mot RR/BR, flerårsöversikt, resultatdisposition, belopp i förvaltningsberättelsens text och jämförelsetal mot fjolårets årsredovisning, och skriver en Excel-rapport där varje belopp är grönt, rött eller grått. Kod räknar, aldrig AI. Triggers: 'pricka av årsredovisningen', 'sifferkontroll', 'stäm av siffrorna i årsredovisningen', 'stämmer summorna', 'kontrollera jämförelsetalen mot fjolåret', /sifferkontroll. Inte för: textgranskning, regelkontroller mot K2/K3/ÅRL, checklistor, revisionsuppfattning."
 ---
 
 # Sifferkontroll av årsredovisning

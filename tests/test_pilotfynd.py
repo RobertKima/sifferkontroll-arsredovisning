@@ -313,3 +313,54 @@ def test_redovisningsprinciper_med_annan_rubrik_och_avskrivningstider(tmp_path):
                 "Inventarier, verktyg och installationer                                                            5\n")
     res = _kor_med_fjol(tmp_path, ar, fjol, valda={"S8"})
     assert _s8_ej(res) == [], [k["text"] for k in _s8_ej(res)]
+
+
+# --- S9: belopp i förvaltningsberättelsens text ---
+
+NETTO = "Nettoomsättningen uppgick till 22,4 Mkr (20,9 Mkr)."
+
+
+def _s9(kor, t):
+    _, res = kor(t)
+    return [k for k in res["kontroller"] if k["kontroll"] == "S9"]
+
+
+def test_s9_text_som_stammer(kor):
+    s9 = _s9(kor, HAN)
+    assert [(k["kolumnnamn"], k["status"]) for k in s9] == [("i år, Mkr", "stammer"), ("fjolåret, Mkr", "stammer")]
+    assert "texten avrundar till 22,4 Mkr" in s9[0]["anmarkning"]
+
+
+@pytest.mark.parametrize("ny,fel", [("22,9 Mkr (20,9 Mkr)", "i år, Mkr"), ("22,4 Mkr (21,9 Mkr)", "fjolåret, Mkr")])
+def test_s9_planterat_fel_i_texten(kor, ny, fel):
+    s9 = _s9(kor, _byt(HAN, "22,4 Mkr (20,9 Mkr)", ny))
+    assert [k["kolumnnamn"] for k in s9 if k["status"] == "avviker"] == [fel]
+
+
+@pytest.mark.parametrize("mening", [
+    "Nettoomsättningen ökade med 1,5 Mkr jämfört med föregående år.",   # en förändring, inte nivån
+    "Dotterbolagets nettoomsättning uppgick till 5,0 Mkr.",              # inte bolagets egna räkningar
+    "Koncernens nettoomsättning uppgick till 31,2 Mkr.",
+    "Bundet eget kapital uppgick till 0,1 Mkr.",                         # inte summa eget kapital
+    "Arbetet beräknas kosta cirka 1,8 Mkr.",                             # ingen post
+])
+def test_s9_jamfor_inte_osakra_meningar(kor, mening):
+    assert _s9(kor, _byt(HAN, NETTO, mening)) == []
+
+
+def test_s9_forlust_jamfors_med_tecknet(kor):
+    s9 = _s9(kor, _byt(HAN, NETTO, "Årets resultat uppgick till 521 tkr."))
+    assert [k["status"] for k in s9] == ["stammer"]
+    s9 = _s9(kor, _byt(HAN, NETTO, "Årets resultat blev en förlust om 521 tkr."))
+    assert [k["status"] for k in s9] == ["avviker"]
+
+
+def test_s9_lasar_inte_noterna(kor):
+    # HOL-REN beskriver dotterföretagen i en not med samma ord ("Eget kapital ... och årets resultat ... kr").
+    _, res = kor(text("HOL-REN", "arsredovisning_2026.txt"))
+    assert not [k for k in res["kontroller"] if k["kontroll"] == "S9"]
+
+
+def test_s9_mening_over_radbrytning(kor):
+    s9 = _s9(kor, _byt(HAN, NETTO, "Nettoomsättningen uppgick\ntill 22,4 Mkr (20,9 Mkr)."))
+    assert [k["status"] for k in s9] == ["stammer", "stammer"]

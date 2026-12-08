@@ -208,6 +208,11 @@ def utan_tusental(text):
         lambda m: " " * m.group(2).count(" ") + m.group(1) + m.group(2).replace(" ", ""), r))
 
 
+def tusentalspunkt(text):
+    """Punkt som tusentalsavgränsare ("22.386.000"), med samma högerkant."""
+    return _per_rad(text, lambda r: _BELOPP.sub(lambda m: m.group(1) + m.group(2).replace(" ", "."), r))
+
+
 def typografiskt_minus(text):
     """Minus som U+2212 i stället för bindestreck."""
     return _per_rad(text, lambda r: re.sub(r"(?<= )-(?=\d)", "\u2212", r))
@@ -258,6 +263,7 @@ VARIANTER = {
     "tankstreck": tankstreck,
     "smala_mellanslag": smala_mellanslag,
     "utan_tusental": utan_tusental,
+    "tusentalspunkt": tusentalspunkt,
     "typografiskt_minus": typografiskt_minus,
     "sidfot": sidfot,
     "sidfot_oneflow": lambda t: sidfot(t, "Oneflow ID 4512397                     Sida {n} / {antal}"),

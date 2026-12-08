@@ -47,7 +47,8 @@ def test_rena_med_fjolar_ger_inga_larm(bolag, kor2):
     assert _fel(res) == []
     assert _kan_ej(res) == []
     koder = {k["kontroll"] for k in res["kontroller"]}
-    assert koder == {"S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8"}
+    alla = {"S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8"}
+    assert koder - {"S9"} == alla  # S9 bara när förvaltningsberättelsen anger belopp i text (KON-REN, HAN-REN)
     s = res["sammanfattning"]
     assert s["belopp_avprickade"] / s["belopp_totalt"] > 0.95
 

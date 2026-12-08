@@ -209,6 +209,15 @@ def _notetikett(r):
     return " ".join(delar)
 
 
+def _textrader(avsnitt, stycken):
+    """Delens text rad för rad i dokumentets ordning: löptexten och också korta rader utan belopp (rubriker och
+    rader som en mening bryts på, "Nettoomsättningen uppgick" / "till 22,4 Mkr"), som stycken inte har."""
+    lopande = {id(r) for r in stycken}
+    return [{"sida": r.sida, "text": " ".join(r.ra.split())} for slag, r in avsnitt["rader"]
+            if slag not in ("avsnittsrubrik", "upprepad_rubrik") and r.falt
+            and (id(r) in lopande or not r.beloppsfalt)]
+
+
 def _ny_tabell(rubrik=None, not_=None):
     return {"rubrik": rubrik, "not": not_, "huvud": [], "rader": [], "fore": []}
 
@@ -443,7 +452,8 @@ def konvertera(inlast):
         sidor = sorted({r.sida for _, r in a["rader"]})
         del_ut = {"id": f"a{ai}", "typ": a["typ"], "rubrik": a["rubrik"], "sidor": sidor,
                   "kontrolleras": a["typ"] in TABELLDELAR, "tabeller": tab_ut,
-                  "stycken": [{"sida": r.sida, "text": r.etikett} for r in stycken]}
+                  "stycken": [{"sida": r.sida, "text": r.etikett} for r in stycken],
+                  "text": _textrader(a, stycken)}
         if a["typ"] == "noter":
             # Alla notrubriker, också noter som bara har text (en not som raden hänvisar till kan finnas utan tabell).
             fran_tabell = {str(t["not"]): t["rubrik"] for t in tabeller if t["not"] is not None}

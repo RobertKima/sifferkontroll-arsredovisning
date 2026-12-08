@@ -3,7 +3,7 @@
 # tusentalsgrupper är densamma.
 """Tolka belopp som de skrivs i svenska årsredovisningar.
 
-Belopp skrivs med mellanslag som tusentalsavgränsare ("1 234 567"), minus som -, − eller –, ibland inom parentes
+Belopp skrivs med mellanslag som tusentalsavgränsare ("1 234 567"; någon gång punkt, "1.234.567"), minus som -, − eller –, ibland inom parentes
 för negativa belopp, och ett ensamt tankstreck betyder noll. Ett fält som kan delas i belopp på mer än ett sätt
 blir osäkert, så att ingen kontroll räknar med ett gissat tal.
 """
@@ -15,10 +15,18 @@ MINUS = "-−–—"
 # U+3000). De blir vanliga mellanslag, ett tecken mot ett, så att kolumnlägena står kvar.
 MELLANSLAG = str.maketrans({c: " " for c in "\u00a0\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009"
                                              "\u200a\u202f\u205f\u3000"})
+# Punkt som tusentalsavgränsare: bara exakt tre siffror mellan punkterna, och inget decimalkomma efter. "1.5",
+# "31.12.2026" och "1.234,5" lämnas som de är (och läses då inte som belopp).
+_TUSENTALSPUNKT = re.compile(r"(?<![\d.,])\d{1,3}(?:\.\d{3})+(?![\d.]|,\d)")
 _TOKEN = re.compile(rf"^[{MINUS}]?\(?\d+(?:,\d+)?\)?%?$")
 _NOLL = re.compile(rf"^[{MINUS}]$")
 TUSENTAL = re.compile(r"(?<![a-zåäö])(?:tkr|ksek|tsek|kkr|tusen(?:tals)? kronor)(?![a-zåäö])", re.I)
 MILJONER = re.compile(r"(?<![a-zåäö])(?:mkr|msek|miljoner kronor)(?![a-zåäö])", re.I)
+
+
+def utan_tusentalspunkt(text: str) -> str:
+    """Punkter som tusentalsavgränsare blir mellanslag, ett tecken mot ett, så att kolumnlägena står kvar."""
+    return _TUSENTALSPUNKT.sub(lambda m: m.group().replace(".", " "), text)
 
 
 def normalisera_namn(text: str) -> str:
@@ -77,7 +85,7 @@ def tolka_falt(text: str):
     Returnerar {"text", "varde", "osaker"}: varde är ett heltal, ett decimaltal (procent, nyckeltal) eller None;
     osaker är True när fältet inte entydigt är ett belopp. Ett ensamt tankstreck är noll.
     """
-    t = (text or "").translate(MELLANSLAG).strip()
+    t = utan_tusentalspunkt((text or "").translate(MELLANSLAG)).strip()
     if not t:
         return {"text": "", "varde": None, "osaker": False}
     if _NOLL.match(t):

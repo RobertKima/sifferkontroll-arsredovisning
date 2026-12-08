@@ -32,7 +32,8 @@ En del av årsredovisningen, som dokumentet självt rubricerar den. `typ` är en
 | `rubrik`, `sidor` | rubriken som den står och sidorna delen finns på |
 | `kontrolleras` | `true` för delar med tabeller som sifferkontrollerna läser |
 | `tabeller` | se nedan |
-| `stycken` | löptext `{sida, text}` (för kontrollen av belopp i text, fas 3) |
+| `stycken` | löptext `{sida, text}`: rader som är meningar |
+| `text` | all text i delen rad för rad `{sida, text}`, också korta rader utan belopp (rubriker, rader som en mening bryts på); S9 läser den |
 | `noter` | bara i delen `noter`: alla notrubriker `{nr, rubrik, sida}`, också noter som bara är text |
 
 En rubrik som står direkt före en annan rubrik är en rad i innehållsförteckningen och startar ingen del. En rubrik

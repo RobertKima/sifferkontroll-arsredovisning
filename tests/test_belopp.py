@@ -36,3 +36,15 @@ def test_flera_noter_och_decimaltal():
 
 def test_formatera():
     assert formatera(-1234567) == "-1 234 567" and formatera(0) == "0" and formatera(None) == ""
+
+
+@pytest.mark.parametrize("text,varde", [("1.234.567", 1234567), ("-1.234", -1234), ("(12.500)", -12500),
+                                        ("22.386", 22386)])
+def test_punkt_som_tusentalsavgransare(text, varde):
+    f = tolka_falt(text)
+    assert f["varde"] == varde and not f["osaker"]
+
+
+@pytest.mark.parametrize("text", ["1.5", "31.12.2026", "1.234,5", "12.50", "1.2345"])
+def test_punkt_som_inte_ar_tusental_lases_inte_som_belopp(text):
+    assert tolka_falt(text)["varde"] is None
