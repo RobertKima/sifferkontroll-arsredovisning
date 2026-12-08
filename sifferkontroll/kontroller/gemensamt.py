@@ -136,6 +136,10 @@ def jamfor(angivet, enhet_a, mot, enhet_m, tecken_fritt=False, belopp=True, tole
         diff = round(angivet - mot, 6)
         tol = 0.05 if tolerans is None else tolerans
         ut = {"status": "stammer" if abs(diff) <= tol + 1e-9 else "avviker", "beraknat": mot, "differens": diff}
+        if tolerans is not None:
+            ut["decimaler"] = True
+            if ut["status"] == "stammer":
+                ut["anmarkning"] = "talen står med olika många decimaler; skillnaden är bara avrundning"
         return ut
     fa, fm = faktor(enhet_a), faktor(enhet_m)
     grov = max(fa, fm)

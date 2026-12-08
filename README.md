@@ -43,8 +43,8 @@ blir det *kan inte kontrolleras* med båda läsningarna som skäl. Ingen kontrol
 läsningar. Se `sifferkontroll/avlasning.py`.
 
 **Rapporten** (Excel, märkt utkast) har tre flikar: Översikt (antal och alla avvikelser med länk till beloppet),
-Årsredovisning (rad för rad, varje belopp grönt = stämmer, rött = avviker med beräknat värde i kommentaren, grått =
-inte kontrollerat med skäl) och Kontroller (allt som kördes).
+Årsredovisning (rad för rad, varje belopp grönt = allt som prövades stämmer, rött = avviker med beräknat värde i
+kommentaren, grått = inte kontrollerat eller inte helt kontrollerat, med skäl) och Kontroller (allt som kördes).
 
 ## Dela med användarna (zip)
 

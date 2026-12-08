@@ -7,7 +7,8 @@ Flikar:
 1. Översikt: utkastmärkning, bolag, antal belopp (avprickade, avvikelser, ej kontrollerade), alla avvikelser och allt
    som inte kunde kontrolleras, med länk till beloppet.
 2. Årsredovisning: delarna och tabellerna i dokumentets ordning med årets och fjolårets belopp som de står. Grönt =
-   stämmer, rött = avviker (beräknat värde i kommentaren), grått = inte kontrollerat (skälet i kommentaren).
+   allt som prövades stämmer, rött = avviker (beräknat värde i kommentaren), grått = inte kontrollerat eller inte
+   helt kontrollerat (skälet i kommentaren).
 3. Kontroller: varje kontroll som kördes, för den som vill se hur ett belopp prickades av.
 
 Rapporten räknar inget själv. Den visar bara dokument/1 och kontroller/1.
@@ -96,8 +97,9 @@ def _arsredovisning(wb, dok, res):
     for i in range(maxkol):
         ws.column_dimensions[get_column_letter(FORSTA_BELOPPSKOLUMN + i)].width = 16
     ws.column_dimensions[get_column_letter(sista)].width = 18
-    ws.cell(row=2, column=1, value="Grönt = stämmer, rött = avviker (beräknat värde i kommentaren), grått = inte "
-                                   "kontrollerat (skälet i kommentaren).").font = Font(italic=True)
+    ws.cell(row=2, column=1, value="Grönt = allt som prövades stämmer, rött = avviker (beräknat värde i kommentaren), "
+                                   "grått = inte kontrollerat eller inte helt kontrollerat (skälet i kommentaren)."
+            ).font = Font(italic=True)
     status = {(b["tabell"], b["rad"], b["kolumn"]): b for b in res["belopp"]}
     kontroller = res["kontroller"]
     plats = {}
@@ -204,7 +206,7 @@ def _oversikt(ws, dok, res, plats):
     for namn, varde, farg in [("Belopp i årsredovisningen", s["belopp_totalt"], None),
                               ("Belopp som stämmer", s["belopp_avprickade"], GRON),
                               ("Belopp som avviker", s["belopp_avviker"], ROD),
-                              ("Belopp som inte kunde kontrolleras", s["belopp_ej_kontrollerade"], GRA)]:
+                              ("Belopp som inte kunde kontrolleras (helt)", s["belopp_ej_kontrollerade"], GRA)]:
         ws.cell(row=rad, column=1, value=namn)
         c = ws.cell(row=rad, column=3, value=varde)
         if farg:
@@ -212,6 +214,9 @@ def _oversikt(ws, dok, res, plats):
         rad += 1
     for lag in dok.get("lagningar", []):
         ws.cell(row=rad, column=1, value=f"Inläsningen lagade: {lag}")
+        rad += 1
+    for anm in res.get("anmarkningar", []):
+        ws.cell(row=rad, column=1, value=f"Att notera: {anm}")
         rad += 1
     for v in dok.get("varningar", []):
         ws.cell(row=rad, column=1, value=f"Varning sida {v['sida']}: {v['text']}")

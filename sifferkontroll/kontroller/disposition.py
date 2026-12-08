@@ -13,11 +13,18 @@ kolumn efter rader som ger summan och kan inte avgöra vilka rader som avses nä
 3. Det disponerade beloppet = summa till förfogande. Har dispositionen en egen Summa-rad ska den vara summan av
    raderna ovanför och lika med summan till förfogande.
 
-En disposition utan Summa-rad jämförs bara mot balansräkningen, för de rader som finns där.
+En rad med belopp men utan text (bara ett streck och beloppet, som en del program skriver) räknas som en Summa-rad:
+i en disposition kan en sådan rad inte vara något annat. En disposition utan Summa-rad jämförs bara mot
+balansräkningen, för de rader som finns där.
 """
 from .gemensamt import cell, dokumentets_ar, faktor, hitta, hitta_namn, jamfor_celler, kolumn_for_ar, post, ref
 
 SUMMA_EK = r"^summa eget kapital$"
+
+
+def _ar_summa(r):
+    """Summa-rad: kallar sig summa, eller har belopp men ingen text."""
+    return r.get("summaord") == "stark" or (not r["text"].strip() and bool(r.get("summaord")))
 
 
 def _summa(a, t, summa, delar, ki, text):
@@ -49,7 +56,7 @@ def kontrollera(dokument):
                 continue  # en disposition har en beloppskolumn; annat är inte en disposition vi kan läsa säkert
             ki = t["kolumner"][0]["index"]
             rader = [r for r in t["rader"] if r["typ"] == "belopp"]
-            forsta = next((i for i, r in enumerate(rader) if r.get("summaord") == "stark"), None)
+            forsta = next((i for i, r in enumerate(rader) if _ar_summa(r)), None)
             for r in rader[:forsta]:
                 br = hitta_namn(dokument, "balansrakning", r["text"], fore=summa_ek[2] if summa_ek else None)
                 if br is None:
@@ -73,7 +80,7 @@ def kontrollera(dokument):
             if p:
                 ut.append(p)
             resten = rader[forsta + 1:]
-            andra = next((i for i, r in enumerate(resten) if r.get("summaord") == "stark"), None)
+            andra = next((i for i, r in enumerate(resten) if _ar_summa(r)), None)
             if andra is None:
                 p = _summa(a, t, summa, resten, ki, "Disponerat belopp = summa till förfogande")
                 if p:

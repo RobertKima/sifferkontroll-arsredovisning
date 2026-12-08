@@ -37,7 +37,7 @@ def test_oversikten_har_antalen(testpaket):
     assert varden["Belopp i årsredovisningen"] == s["belopp_totalt"]
     assert varden["Belopp som stämmer"] == s["belopp_avprickade"]
     assert varden["Belopp som avviker"] == s["belopp_avviker"] == 6
-    assert varden["Belopp som inte kunde kontrolleras"] == s["belopp_ej_kontrollerade"]
+    assert varden["Belopp som inte kunde kontrolleras (helt)"] == s["belopp_ej_kontrollerade"]
     texter = [ws.cell(row=r, column=1).value for r in range(1, ws.max_row + 1)]
     assert "Kontroller som avviker (6)" in texter and "Kontroller som inte kunde göras (3)" in texter
     assert any(t and t.startswith("Listorna nedan räknar kontroller, inte belopp") for t in texter)

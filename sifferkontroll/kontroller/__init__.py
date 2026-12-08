@@ -13,6 +13,7 @@ Status per kontroll: "stammer", "avviker" (med beräknat värde och differens) e
 | S7 | resultatdispositionen mot BR, disponerat = summa |
 | S8 | jämförelsekolumnen mot fjolårets årsredovisning (bara när den anges) |
 """
+import re
 from collections import Counter
 
 from . import balans, disposition, eget_kapital, flerar, jamforelse, noter, notsummor, summor
@@ -48,10 +49,12 @@ def _standardskal(avsnittstyp, fjolar):
 
 
 def _avprickning(dokument, kontroller, fjolar=None):
-    """Status per belopp: "stammer" när beloppet ingår i en kontroll som stämmer (som summa, del av den eller
-    motpart), "avviker" när det är beloppet som kontrolleras i en kontroll som avviker, annars "ej_kontrollerad"
-    med skäl. Varje belopp får också listan över kontrollerna som rör det (index i kontroller)."""
-    status, index, orsak = {}, {}, {}
+    """Status per belopp: "avviker" när det är beloppet som kontrolleras i en kontroll som avviker; "stammer" när
+    beloppet ingår i en kontroll som stämmer (som summa, del av den eller motpart) och ingen annan kontroll av det
+    avviker eller inte kunde göras; annars "ej_kontrollerad" med skäl (och vilka kontroller som ändå stämde). Grönt
+    betyder alltså att allt som prövades stämde. Varje belopp får också listan över kontrollerna som rör det
+    (index i kontroller)."""
+    status, index, orsak, stamde = {}, {}, {}, {}
     for i, k in enumerate(kontroller):
         if k.get("tabell") is None:
             continue
@@ -69,6 +72,7 @@ def _avprickning(dokument, kontroller, fjolar=None):
         elif k["status"] == "stammer":
             for n in [egen] + delar:
                 status.setdefault(n, "stammer")
+                stamde.setdefault(n, []).append(k["kontroll"])
         else:
             orsak.setdefault(egen, []).append(k.get("orsak"))
     celler = []
@@ -82,6 +86,8 @@ def _avprickning(dokument, kontroller, fjolar=None):
                         continue
                     n = (t["id"], r["nr"], c["kolumn"])
                     s = status.get(n, "ej_kontrollerad")
+                    if s == "stammer" and orsak.get(n):
+                        s = "ej_kontrollerad"  # en kontroll stämde, men en annan kunde inte göras eller avviker
                     cl = {"avsnitt": a["id"], "avsnittstyp": a["typ"], "tabell": t["id"], "rad": r["nr"],
                           "sida": r["sida"], "text": r["text"], "kolumn": c["kolumn"], "belopp": c["text"],
                           "status": s, "kontroller": index.get(n, [])}
@@ -89,6 +95,9 @@ def _avprickning(dokument, kontroller, fjolar=None):
                         cl["avlast"] = True
                     if s == "ej_kontrollerad":
                         skal = list(dict.fromkeys(x for x in [c.get("orsak")] + orsak.get(n, []) if x))
+                        if n in stamde and skal:
+                            skal[0] = (f"stämmer i {', '.join(dict.fromkeys(stamde[n]))}, men inte allt kunde "
+                                       f"kontrolleras: {skal[0]}")
                         cl["orsak"] = "; ".join(skal) or ("beloppet kunde inte läsas säkert" if c["osaker"]
                                                           else _standardskal(a["typ"], fjolar))
                     celler.append(cl)
@@ -107,6 +116,17 @@ def kor(dokument, valda=None, fjolar=None):
             kontroller.extend(fn(dokument))
     celler = _avprickning(dokument, kontroller, fjolar)
     antal = Counter(k["status"] for k in kontroller)
+    anmarkningar = []
+    if fjolar and (dokument.get("enhet") or "kr") != (fjolar.get("enhet") or "kr"):
+        anmarkningar.append(f"årets årsredovisning redovisar i {dokument.get('enhet') or 'kr'}, fjolårets i "
+                            f"{fjolar.get('enhet') or 'kr'}; jämförelsetalen räknades om till den grövre enheten "
+                            "och en enhets avrundning godtogs")
+    decimaler = list(dict.fromkeys(re.split(r":| räknad | mot ", k["text"].removeprefix("Flerårsöversikt: "))[0]
+                                   for k in kontroller
+                                   if k.get("decimaler") and k["status"] == "stammer"))
+    if decimaler:
+        anmarkningar.append(f"olika många decimaler i {', '.join(decimaler)}; skillnaden är bara avrundning och "
+                            "räknas som stämmer")
     beloppstatus = Counter(c["status"] for c in celler)
     return {
         "schema": "kontroller/1",
@@ -114,6 +134,7 @@ def kor(dokument, valda=None, fjolar=None):
         "fjolar": fjolar["kalla"] if fjolar else None,
         "kontroller": kontroller,
         "belopp": celler,
+        "anmarkningar": anmarkningar,
         "sammanfattning": {
             "kontroller": dict(antal),
             "avvikelser": antal.get("avviker", 0),

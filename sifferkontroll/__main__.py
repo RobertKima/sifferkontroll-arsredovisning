@@ -40,6 +40,8 @@ def sammanfattning(dok, res):
         rader.append(lag)
     if res.get("fjolar"):
         rader.append(f"Jämförelsetalen kontrolleras mot {Path(res['fjolar']).name}.")
+    for anm in res.get("anmarkningar", []):
+        rader.append(f"Att notera: {anm}.")
     rader.append(f"Belopp: {s['belopp_totalt']}, avprickade {s['belopp_avprickade']}, avviker {s['belopp_avviker']}, "
                  f"ej kontrollerade {s['belopp_ej_kontrollerade']}.")
     for k in res["kontroller"]:

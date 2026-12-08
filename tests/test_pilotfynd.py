@@ -163,3 +163,99 @@ def test_sidnummer_i_sidfoten_tas_bort(fot):
     ut, lag = utan_sidnummer([(2, rader)])
     assert ut[0][1][-1].strip() == "" and lag
     assert ut[0][1][:5] == rader[:5]
+
+
+# --- Grönt bara när allt som prövades stämde ---
+
+def _kor_med_fjol(tmp_path, ar, fjol, valda=None):
+    from sifferkontroll import kontroller
+    from sifferkontroll.inlasning import las
+    from sifferkontroll.konvertering import konvertera
+    p, f = tmp_path / "ar.txt", tmp_path / "fjol.txt"
+    p.write_text(ar, encoding="utf-8")
+    f.write_text(fjol, encoding="utf-8")
+    return kontroller.kor(konvertera(las(p)), valda=valda, fjolar=konvertera(las(f)))
+
+
+HAN_FJOL = text("HAN-REN", "fg_arsredovisning_2025.txt")
+
+
+def test_belopp_blir_inte_gront_nar_en_annan_kontroll_inte_kunde_goras(tmp_path):
+    ren = _kor_med_fjol(tmp_path, HAN, HAN_FJOL)
+    # Fjolårets Not 3 heter något annat: årets jämförelsetal i noten stämmer i S5 men kan inte jämföras med fjolåret.
+    fjol = _byt(HAN_FJOL, "Not 3 Inventarier, verktyg och installationer", "Not 3 Maskiner och andra tekniska anläggningar")
+    res = _kor_med_fjol(tmp_path, HAN, fjol)
+    s8 = {(k["tabell"], k["rad"], k["kolumn"]) for k in res["kontroller"]
+          if k["kontroll"] == "S8" and k["status"] == "kan_ej_kontrolleras" and k.get("tabell") is not None}
+    assert s8
+    graa = [c for c in res["belopp"] if (c["tabell"], c["rad"], c["kolumn"]) in s8]
+    assert graa and all(c["status"] == "ej_kontrollerad" for c in graa), graa
+    assert all(c["status"] == "stammer" for c in ren["belopp"] if (c["tabell"], c["rad"], c["kolumn"]) in s8)
+    assert any(c["orsak"].startswith("stämmer i S5, men inte allt kunde kontrolleras") for c in graa), graa
+
+
+def test_del_av_summa_som_avviker_blir_inte_gron(kor):
+    rad = next(r for r in HAN.splitlines() if r.startswith("Inköp "))
+    _, res = kor(_byt(HAN, rad, rad.replace("240 000", "250 000")))
+    inkop = [c for c in res["belopp"] if c["text"] == "Inköp" and c["kolumn"] == 0]
+    assert inkop and inkop[0]["status"] == "ej_kontrollerad", inkop
+    assert "som avviker" in inkop[0]["orsak"]
+
+
+# --- Resultatdisposition med summor utan text ---
+
+def _disposition_utan_summaord(t, andra=None):
+    rader = t.splitlines(keepends=True)
+    i = next(n for n, r in enumerate(rader) if r.startswith("Resultatdisposition"))
+    for n in range(i, i + 12):
+        if rader[n].startswith("Summa "):
+            rader[n] = " " * 5 + rader[n][5:]
+            if andra and n > i + 5:
+                rader[n] = rader[n].replace("5 786 248", andra)
+    return "".join(rader)
+
+
+def test_disposition_med_summor_utan_text_kontrolleras(kor):
+    _, res = kor(_disposition_utan_summaord(HAN))
+    s7 = [k for k in res["kontroller"] if k["kontroll"] == "S7"]
+    assert {k["text"] for k in s7 if k["status"] == "stammer"} >= {"Summa till förfogande",
+                                                                     "Disponerat belopp = summa till förfogande"}
+    disp = [c for c in res["belopp"] if c["avsnittstyp"] == "resultatdisposition"]
+    assert disp and all(c["status"] == "stammer" for c in disp), [c for c in disp if c["status"] != "stammer"]
+
+
+def test_disposition_med_fel_summa_utan_text_avviker(kor):
+    _, res = kor(_disposition_utan_summaord(HAN, andra="5 786 284"))
+    assert [(k["kontroll"], k["text"], k["differens"]) for k in res["kontroller"] if k["status"] == "avviker"] == [
+        ("S7", "Summa disponerat", 36), ("S7", "Disponerat belopp = summa till förfogande", 36)]
+
+
+# --- Byte mellan kr och tkr, och olika många decimaler ---
+
+def _till_tkr(t):
+    import re
+
+    def tkr(m):
+        v = int(m.group().replace(" ", ""))
+        s = f"{round(v / 1000):,}".replace(",", " ")
+        return " " * (len(m.group()) - len(s)) + s
+    fore, flerar, efter = re.split(r"(Flerårsöversikt\n.*?\n\n)", t, maxsplit=1, flags=re.S)
+    t = re.sub(r"(?<![\d,])-?\d{1,3}(?: \d{3})+(?![\d,])", tkr, fore + "@@FLERAR@@" + efter)
+    t = t.replace("@@FLERAR@@", flerar)  # flerårsöversikten står redan i tkr
+    return t.replace("hela kronor (kr)", "tusentals kronor (tkr)").replace("Belopp i kr ", "Belopp i tkr")
+
+
+def test_byte_fran_kr_till_tkr_namns_och_raknas_om(tmp_path):
+    res = _kor_med_fjol(tmp_path, HAN, _till_tkr(HAN_FJOL), valda={"S8"})
+    assert not [k for k in res["kontroller"] if k["status"] == "avviker"]
+    assert any(k.get("enhetsbyte") for k in res["kontroller"] if k["status"] == "stammer")
+    assert any("redovisar i kr, fjolårets i tkr" in a for a in res["anmarkningar"]), res["anmarkningar"]
+
+
+def test_olika_manga_decimaler_namns_men_stammer(tmp_path):
+    rad = next(r for r in HAN.splitlines() if r.startswith("Soliditet (%)"))
+    ar = _byt(HAN, rad, rad.replace("58,9", "  59"))
+    res = _kor_med_fjol(tmp_path, ar, HAN_FJOL, valda={"S8"})
+    sol = [k for k in res["kontroller"] if "Soliditet" in k["text"] and k.get("decimaler")]
+    assert sol and all(k["status"] == "stammer" and "decimaler" in k["anmarkning"] for k in sol), sol
+    assert any("olika många decimaler" in a for a in res["anmarkningar"]), res["anmarkningar"]

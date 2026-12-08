@@ -1,6 +1,6 @@
 {
   "name": "sifferkontroll-arsredovisning",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Prickar av beloppen i en svensk årsredovisning (summor, balans, eget kapital, noter, flerårsöversikt, resultatdisposition, jämförelsetal mot fjolåret) och skriver en Excel-rapport. Kod räknar, aldrig AI. Utkast för pilot.",
   "author": { "name": "Accru Partners" },
   "repository": "https://github.com/RobertKima/sifferkontroll-arsredovisning",
