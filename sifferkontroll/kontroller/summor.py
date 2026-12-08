@@ -99,6 +99,7 @@ def kontrollera_tabell(avsnitt, tabell, kontroll="S1"):
     tol = _tolerans(tabell)
     namn = {k["index"]: k["namn"] for k in tabell["kolumner"]}
     stack, rubriker, ut = [], [], []
+    summor = set()  # radindex för rader som själva kontrollerats som summor
     felaktiga = {}  # (radindex, kolumn) -> beräknat värde för summor som avviker
     for ri, r in enumerate(rader):
         if r["typ"] == "rubrik":
@@ -184,12 +185,18 @@ def kontrollera_tabell(avsnitt, tabell, kontroll="S1"):
             if resultat is None:
                 ut.append(dict(k, status="kan_ej_kontrolleras", orsak="en rad i summan kunde inte läsas säkert",
                                rader=[rader[i]["nr"] for i in stack[-m:]]))
+            elif (kontroll == "S5" and resultat["status"] == "stammer" and len(resultat["rader"]) == 1
+                  and stack[-1] not in summor):
+                # En not med en enda post: summan upprepar bara raden och stämmer av ingenting (issue #1). Ingen
+                # post, så att beloppen inte blir gröna av den; en kontroll mot räkningen (S4) får avgöra.
+                continue
             else:
                 ut.append(resultat)
                 if resultat["status"] == "avviker" and resultat["satt"] == "plus":
                     felaktiga[(ri, ki)] = resultat["beraknat"]
         if m is not None:
             del stack[-m:]
+            summor.add(ri)
         stack.append(ri)
     return ut
 
