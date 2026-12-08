@@ -48,10 +48,11 @@ def _utan_stamplar(sidor):
 
 
 def _rensa(sidor, lag):
-    """Dubbelskriven text och sidnummer bort (rensning.py)."""
+    """Dubbelskriven text, sidnummer och upprepade sidhuvuden och sidfötter bort (rensning.py)."""
     sidor, l1 = rensning.utan_dubbeltext(sidor)
     sidor, l2 = rensning.utan_sidnummer(sidor)
-    return sidor, lag + l1 + l2
+    sidor, l3 = rensning.utan_sidhuvud(sidor)
+    return sidor, lag + l1 + l2 + l3
 
 
 def las_text(path: Path) -> Inlast:

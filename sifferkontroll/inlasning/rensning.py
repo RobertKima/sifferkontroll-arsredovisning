@@ -1,4 +1,5 @@
-"""Rensa layouttexten från sådant som inte hör till årsredovisningen: dubbelskriven text och sidnummer.
+"""Rensa layouttexten från sådant som inte hör till årsredovisningen: dubbelskriven text, sidnummer och
+sidhuvud/sidfot.
 
 **Dubbelskriven text.** Vissa program gör fetstil genom att skriva samma text två gånger på samma plats ("fejkad
 fetstil"). Textlagret får då varje fet text två gånger i rad: "Årets resultatÅrets resultat", "166 821166 821".
@@ -11,9 +12,19 @@ duger, "123" inte), så att ett belopp som "1 000 000" aldrig kortas.
 **Sidnummer.** "2 (7)", "Sida 2 av 7", "3/7" och "- 3 -" i sidans tre första eller tre sista rader blir
 blanksteg, så att de inte läses som belopp. Ett ensamt tal på en egen rad bland de två sista raderna räknas också.
 
-Inget belopp i årsredovisningen ändras: bara dubbletter och sidnummer tas bort.
+**Sidhuvud och sidfot.** En rad bland sidans tre första (eller tre sista) rader som står på minst hälften av sidorna
+och minst två sidor, med samma text bortsett från siffror och blanksteg ("sida 3", datum), är sidhuvud eller sidfot:
+bolagsnamn med organisationsnummer, "Årsredovisning 2026", en adress. Den blir blanksteg, så att den varken läses
+som text eller belopp och radnumren står kvar. En rad som bara står en gång, som rubriken på första sidan, rörs inte.
+Raden måste ha bokstäver och får varken ha kolumnrubriker ("Belopp i kr", "Not", "Noter") eller belopp (ett fält
+som bara är tal med fler än tre siffror och inte ett årtal): en sådan rad hör till årsredovisningen och står kvar.
+Organisationsnummer ("556677-8899"), årtal och datum hindrar inte, så de försvinner med sidhuvudet.
+
+Inget belopp i årsredovisningen ändras: bara dubbletter, sidnummer, sidhuvuden och sidfötter tas bort.
 """
 import re
+
+from ..belopp import MELLANSLAG, ar_taltoken, utan_tusentalspunkt
 
 DUBBEL_MINST = 3
 _SIDNUMMER = re.compile(r"^(?:sida\s+)?\d{1,3}\s*(?:\(\s*\d{1,3}\s*\)|(?:av|/)\s*\d{1,3})$|^[-–]\s*\d{1,3}\s*[-–]$", re.I)
@@ -96,3 +107,67 @@ def utan_sidnummer(sidor):
                 antal += 1
         ut.append((nr, rader))
     return ut, ([f"sidnummer togs bort ({antal} st)"] if antal else [])
+
+
+KANT = 3  # så många rader överst och nederst på sidan som kan vara sidhuvud eller sidfot
+_TABELLORD = re.compile(r"^(?:belopp(?: i .*)?|(?:t|m)?kr|k?sek|not|noter)$", re.I)
+_AR = re.compile(r"^(?:19|20)\d\d$")
+
+
+def _kantrader(rader):
+    """Index för de icketomma raderna överst och nederst: [("topp", i), ..., ("botten", i), ...]."""
+    icketomma = [i for i, r in enumerate(rader) if r.strip()]
+    topp = icketomma[:KANT]
+    return [("topp", i) for i in topp] + [("botten", i) for i in icketomma[-KANT:] if i not in topp]
+
+
+def _ar_tabellbelopp(falt):
+    """True när fältet bara är tal ("1 250 000", "(4 500)") med fler än tre siffror och inte ett årtal."""
+    t = utan_tusentalspunkt(falt.translate(MELLANSLAG))
+    toks = t.split()
+    if not toks or not all(ar_taltoken(x) for x in toks):
+        return False
+    siffror = re.sub(r"\D", "", t)
+    return len(siffror) > 3 and not _AR.match(siffror)
+
+
+def _kan_vara_sidhuvud(rad):
+    """Raden har bokstäver, inga kolumnrubriker och inga belopp, så den kan vara sidhuvud eller sidfot."""
+    if not re.search(r"[^\W\d_]", rad):
+        return False
+    falt = [m.group() for m in _FALT.finditer(rad)]
+    return not any(_TABELLORD.match(f.rstrip(":")) or _ar_tabellbelopp(f) for f in falt)
+
+
+def _nyckel(rad):
+    """Raden med varje tal som # och blanksteg ihopslagna: "sida 3" och "sida 4" blir samma rad."""
+    return " ".join(re.sub(r"\d+", "#", rad).split())
+
+
+def utan_sidhuvud(sidor):
+    """(sidor, lagningar) utan rader som upprepas överst eller nederst på flera sidor (sidhuvud och sidfot)."""
+    n = len(sidor)
+    if n < 2:
+        return sidor, []
+    forekomst = {}
+    for s, (_, rader) in enumerate(sidor):
+        for kant, i in _kantrader(rader):
+            if _kan_vara_sidhuvud(rader[i]):
+                forekomst.setdefault((kant, _nyckel(rader[i])), set()).add(s)
+    grans = max(2, (n + 1) // 2)
+    upprepade = {k for k, s in forekomst.items() if len(s) >= grans}
+    if not upprepade:
+        return sidor, []
+    ut, antal, texter = [], 0, []
+    for nr, rader in sidor:
+        rader = list(rader)
+        for kant, i in _kantrader(rader):
+            if (kant, _nyckel(rader[i])) in upprepade and _kan_vara_sidhuvud(rader[i]):
+                t = " ".join(rader[i].split())
+                if t not in texter:
+                    texter.append(t)
+                rader[i] = ""
+                antal += 1
+        ut.append((nr, rader))
+    return ut, [f"sidhuvud och sidfot togs bort ({antal} rader: " + "; ".join(t[:60] for t in texter[:3])
+                + ("; …" if len(texter) > 3 else "") + ")"]

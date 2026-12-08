@@ -5,8 +5,9 @@ sidor, ojämna högerkanter, kostnader utan minustecken, negativa belopp inom pa
 som bryts på två rader, versaler, signeringsstämpel i marginalen, sidbrytning mitt i resultaträkningen och
 tankstreck för noll. Dessutom det som skiljer i Accrus systemkartläggning 2026-12 (6 bokslutsprogram och 12
 signeringsverktyg): smala mellanslag som tusentalsavgränsare, belopp utan tusentalsavgränsare, typografiskt minus,
-sidfot med signerings-id och sidnummer (Verified, Oneflow m.fl.) och en bifogad signeringssida med logg. Alla bolag
-och personer är påhittade.
+sidfot med signerings-id och sidnummer (Verified, Oneflow m.fl.) och en bifogad signeringssida med logg. Och från
+piloten: sidhuvud med bolagsnamn, organisationsnummer och "Årsredovisning 2026" på varje sida. Alla bolag och
+personer är påhittade.
 """
 import random
 import re
@@ -226,6 +227,37 @@ def sidfot(text, mall="Verifierat med Verified   Dokument-ID 8F3A2C1D   Sida {n}
     return _text(sidor)
 
 
+def _forstasidan(sidor):
+    """(bolagsnamn, organisationsnummer, räkenskapsårets slutår) ur första sidan."""
+    rader = [r.strip() for r in sidor[0][1]]
+    bolag = next(r[len("Årsredovisning för "):] for r in rader if r.startswith("Årsredovisning för "))
+    orgnr = next(m.group() for r in rader for m in [re.search(r"\d{6}-\d{4}", r)] if m)
+    ar = next(re.findall(r"(?:19|20)\d\d", r)[-1] for r in rader if r.startswith("Räkenskapsåret"))
+    return bolag, orgnr, ar
+
+
+def sidhuvud(text):
+    """Ett sidhuvud överst på varje sida: bolagsnamn och organisationsnummer till vänster, "Årsredovisning 2026"
+    till höger, som många bokslutsprogram sätter det."""
+    sidor = _sidor(text)
+    bolag, orgnr, ar = _forstasidan(sidor)
+    for s in sidor:
+        s[1][:0] = [f"{bolag}, org.nr {orgnr}".ljust(80) + f"Årsredovisning {ar}", ""]
+    return _text(sidor)
+
+
+def sidhuvud_tva_rader(text):
+    """Ett sidhuvud på två rader: bolagsnamnet och organisationsnumret i egna kolumner, och under dem årtalet,
+    ett datum och sidnumret ("sida 3") som ändras från sida till sida."""
+    sidor = _sidor(text)
+    bolag, orgnr, ar = _forstasidan(sidor)
+    for s in sidor:
+        s[1][:0] = [bolag.ljust(60) + orgnr,
+                    "Årsredovisning för räkenskapsåret".ljust(40) + ar.ljust(20) + "2027-03-14".ljust(20)
+                    + f"sida {s[0]}", ""]
+    return _text(sidor)
+
+
 SIGNERINGSSIDA = [
     "Verifikat",
     "Dokumentet har signerats elektroniskt av följande parter.",
@@ -268,6 +300,8 @@ VARIANTER = {
     "sidfot": sidfot,
     "sidfot_oneflow": lambda t: sidfot(t, "Oneflow ID 4512397                     Sida {n} / {antal}"),
     "signeringssida": signeringssida,
+    "sidhuvud": sidhuvud,
+    "sidhuvud_tva_rader": sidhuvud_tva_rader,
 }
 
 
