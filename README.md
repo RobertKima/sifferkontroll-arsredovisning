@@ -37,6 +37,18 @@ kontrolleras med skäl. Slutkod 1 betyder minst en avvikelse, 3 att filen inte g
 Årsredovisning (rad för rad, varje belopp grönt = stämmer, rött = avviker med beräknat värde i kommentaren, grått =
 inte kontrollerat med skäl) och Kontroller (allt som kördes).
 
+## Dela med användarna (zip)
+
+Slutanvändare får pluginet som en zip-fil, på samma sätt som det gamla pluginet delades ut. Bygg den med:
+
+```powershell
+python verktyg/bygg_plugin.py
+```
+
+Det ger `dist/sifferkontroll-arsredovisning-<version>.zip`, med programkoden inuti skillen. Användaren laddar upp
+zippen i Claude och behöver varken terminal, GitHub eller egen Python-installation. Körmiljön måste ha `pypdf` och
+`openpyxl`, precis som för det gamla pluginet.
+
 ## I Claude Code
 
 Repot är ett Claude Code-plugin (`.claude-plugin/`) som var och en installerar själv; det ligger inte i Accrus
