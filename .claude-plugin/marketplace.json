@@ -1,0 +1,11 @@
+{
+  "name": "sifferkontroll",
+  "owner": { "name": "Accru Partners" },
+  "plugins": [
+    {
+      "name": "sifferkontroll-arsredovisning",
+      "source": "./",
+      "description": "Sifferkontroll av svenska årsredovisningar, oberoende av regelverk. Utkast för pilot."
+    }
+  ]
+}
