@@ -379,9 +379,14 @@ def konvertera(inlast):
                            "enhet": _tabellens_enhet(t, a, meta["enhet"]), "notkolumn": har_not,
                            "kolumner": kolumner, "rader": rad_ut})
         sidor = sorted({r.sida for _, r in a["rader"]})
-        avsnitt_ut.append({"id": f"a{ai}", "typ": a["typ"], "rubrik": a["rubrik"], "sidor": sidor,
-                           "kontrolleras": a["typ"] in TABELLDELAR, "tabeller": tab_ut,
-                           "stycken": [{"sida": r.sida, "text": r.etikett} for r in stycken]})
+        del_ut = {"id": f"a{ai}", "typ": a["typ"], "rubrik": a["rubrik"], "sidor": sidor,
+                  "kontrolleras": a["typ"] in TABELLDELAR, "tabeller": tab_ut,
+                  "stycken": [{"sida": r.sida, "text": r.etikett} for r in stycken]}
+        if a["typ"] == "noter":
+            # Alla notrubriker, också noter som bara har text (en not som raden hänvisar till kan finnas utan tabell).
+            del_ut["noter"] = [{"nr": notrubrik(r.etikett)[0], "rubrik": r.etikett, "sida": r.sida}
+                               for slag, r in a["rader"] if slag == "notrubrik"]
+        avsnitt_ut.append(del_ut)
     return {"schema": SCHEMA, "kalla": inlast.kalla, "format": inlast.format, **meta,
             "lagningar": inlast.lagningar, "skannade_sidor": inlast.skannade_sidor,
             "avsnitt": avsnitt_ut, "varningar": varningar}

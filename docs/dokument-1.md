@@ -33,6 +33,7 @@ En del av årsredovisningen, som dokumentet självt rubricerar den. `typ` är en
 | `kontrolleras` | `true` för delar med tabeller som sifferkontrollerna läser |
 | `tabeller` | se nedan |
 | `stycken` | löptext `{sida, text}` (för kontrollen av belopp i text, fas 3) |
+| `noter` | bara i delen `noter`: alla notrubriker `{nr, rubrik, sida}`, också noter som bara är text |
 
 En rubrik som står direkt före en annan rubrik är en rad i innehållsförteckningen och startar ingen del. En rubrik
 som upprepas på nästa sida ("Balansräkning" igen) fortsätter samma del.
