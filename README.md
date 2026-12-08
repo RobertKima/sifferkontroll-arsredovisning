@@ -39,8 +39,19 @@ inte kontrollerat med skäl) och Kontroller (allt som kördes).
 
 ## I Claude Code
 
-Repot är ett Claude Code-plugin (`.claude-plugin/`). Lägg till det som marknadsplats och installera pluginet
-`sifferkontroll-arsredovisning`, och kör sedan:
+Repot är ett Claude Code-plugin (`.claude-plugin/`) som var och en installerar själv; det ligger inte i Accrus
+gemensamma bibliotek. Repot är privat, så datorn måste ha läsbehörighet till det på GitHub (till exempel via
+`gh auth login`). I Claude Code:
+
+```
+/plugin marketplace add RobertKima/sifferkontroll-arsredovisning
+```
+
+```
+/plugin install sifferkontroll-arsredovisning@sifferkontroll
+```
+
+Kör sedan:
 
 ```
 /sifferkontroll arsredovisning.pdf fjolarets_arsredovisning.pdf
@@ -49,6 +60,21 @@ Repot är ett Claude Code-plugin (`.claude-plugin/`). Lägg till det som marknad
 Kommandot och skillen `sifferkontroll` startar `skills/sifferkontroll/scripts/kor.py`, som kör hela kedjan i
 Python. Claude startar bara körningen och återger utskriften; den räknar aldrig. Rapporten hamnar bredvid årets fil
 som `<namn>_sifferkontroll_UTKAST.xlsx`. Python 3.10+ med `pypdf` och `openpyxl` måste finnas på datorn.
+
+## I Claude Chat
+
+Chat har ingen väg för en enskild person att installera ett plugin, men var och en kan ladda upp en egen skill som
+bara syns för en själv. Skill-mappen måste då innehålla programkoden:
+
+```powershell
+python verktyg/bygg_skill.py
+```
+
+Det ger mappen `dist/sifferkontroll/`. Packa den som zip (mappen `sifferkontroll` överst i arkivet) och ladda upp
+den under Anpassa > Skills > Ladda upp en skill. Ladda sedan upp årsredovisningen i en chatt och be om en
+sifferkontroll. Rapporten kommer som en fil att ladda ner. I Chat körs kontrollen i Claudes körmiljö, inte på den
+egna datorn; den miljön ska enligt Accrus inställning vara godkänd för konfidentiella data. Prova först med
+testpaketet i `tests/testkorpus/k2-testpaket/`.
 
 ## Kedjan
 

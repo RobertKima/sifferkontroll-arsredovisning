@@ -40,3 +40,50 @@ def test_skriptet_kor_hela_kedjan(tmp_path):
     assert r.returncode == 1, r.stdout + r.stderr
     assert "AVVIKER S8" in r.stdout
     assert (tmp_path / "arsredovisning_2026_sifferkontroll_UTKAST.xlsx").exists()
+
+
+def _skriptmodul():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("kor", ROT / "skills" / "sifferkontroll" / "scripts" / "kor.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def test_rapportmappen(tmp_path, monkeypatch):
+    kor = _skriptmodul()
+    fil = tmp_path / "in" / "ar.pdf"
+    monkeypatch.delenv("SIFFERKONTROLL_UTMAPP", raising=False)
+    monkeypatch.setattr(kor, "CHAT_UTMAPP", tmp_path / "finns_inte")
+    fil.parent.mkdir()
+    assert kor.rapportmapp(fil) == fil.parent.resolve()  # bredvid årets fil
+    monkeypatch.setattr(kor, "_skrivbar", lambda m: False)
+    monkeypatch.chdir(tmp_path)
+    assert kor.rapportmapp(fil) == tmp_path  # indatamappen är skrivskyddad
+    (tmp_path / "outputs").mkdir()
+    monkeypatch.setattr(kor, "CHAT_UTMAPP", tmp_path / "outputs")
+    assert kor.rapportmapp(fil) == tmp_path / "outputs"  # Claude Chat: nedladdningsbara filer
+    monkeypatch.setenv("SIFFERKONTROLL_UTMAPP", str(tmp_path / "egen"))
+    assert kor.rapportmapp(fil) == tmp_path / "egen"
+
+
+def test_skriptet_hittar_paketet_utan_pluginvariabel():
+    assert _skriptmodul().hitta_paketet() == ROT
+
+
+def test_fristaende_skill_for_chat(tmp_path):
+    """Skill-mappen för Claude Chat kör hela kedjan utan resten av repot."""
+    sys.path.insert(0, str(ROT / "verktyg"))
+    from bygg_skill import bygg
+
+    mal = bygg(tmp_path / "dist")
+    assert (mal / "SKILL.md").is_file() and (mal / "sifferkontroll" / "kontroller" / "__init__.py").is_file()
+    assert not list(mal.rglob("__pycache__"))
+    ut = tmp_path / "outputs"
+    r = subprocess.run([sys.executable, "-I", str(mal / "scripts" / "kor.py"),
+                        str(KORPUS / "k2-testpaket" / "arsredovisning_2026.txt"), "--fjolar",
+                        str(KORPUS / "k2-testpaket" / "fg_arsredovisning_2025.txt")],
+                       cwd=tmp_path, capture_output=True, encoding="utf-8", env={**__import__("os").environ,
+                                                                                 "SIFFERKONTROLL_UTMAPP": str(ut)})
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert (ut / "arsredovisning_2026_sifferkontroll_UTKAST.xlsx").exists()

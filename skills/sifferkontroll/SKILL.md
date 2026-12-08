@@ -24,11 +24,16 @@ Kör skriptet, med citattecken runt sökvägarna:
 python "${CLAUDE_PLUGIN_ROOT}/skills/sifferkontroll/scripts/kor.py" "<årets fil>" --fjolar "<fjolårets fil>"
 ```
 
-Utan `--fjolar` om fjolårets fil saknas. Finns inte `python`, prova `py -3`. Rapporten skrivs bredvid årets fil som
-`<namn>_sifferkontroll_UTKAST.xlsx` (ange `--rapport <fil.xlsx>` för en annan plats).
+Är `${CLAUDE_PLUGIN_ROOT}` inte ersatt med en sökväg, kör `scripts/kor.py` i den här skillens mapp. Utan `--fjolar`
+om fjolårets fil saknas. Finns inte `python`, prova `py -3`.
 
-Slutkoder: 0 inga avvikelser, 1 minst en avvikelse, 3 filen gick inte att läsa (skälet skrivs ut), 4 Python eller
-ett paket saknas (skriptet skriver vad som ska installeras; fråga innan du installerar något).
+Rapporten heter `<namn>_sifferkontroll_UTKAST.xlsx`. I Claude Code hamnar den bredvid årets fil; i Claude Chat i
+`/mnt/user-data/outputs`, så att användaren kan ladda ner den. Utskriftens sista rad säger var. Ange
+`--rapport <fil.xlsx>` för en annan plats.
+
+Slutkoder: 0 inga avvikelser, 1 minst en avvikelse, 3 filen gick inte att läsa (skälet skrivs ut), 4 Python, ett
+paket eller sifferkontrollens programkod saknas (skriptet skriver vad som behövs). Fråga innan du installerar något
+på användarens dator; i Chats körmiljö får du installera `pypdf` och `openpyxl` med pip.
 
 ## Visa resultatet
 
@@ -39,7 +44,7 @@ Svara kort, på svenska och utan teknisk jargong:
 3. Varje avvikelse som den står i utskriften: var (sida), vad, beloppet som står, det beräknade och differensen.
    Hitta inte på förklaringar till varför det avviker.
 4. Det som inte kunde kontrolleras, med skälet från utskriften.
-5. Sökvägen till rapporten, och att den är ett utkast till underlag för den ansvariga medarbetaren. Den intygar
+5. Rapporten (sökvägen i Code; i Chat som fil att ladda ner), och att den är ett utkast till underlag för den ansvariga medarbetaren. Den intygar
    inte att årsredovisningen är korrekt och bildar ingen revisionsuppfattning.
 
 Ta bara med siffror som står i utskriften. Räkna inte om, avrunda inte och dra inga slutsatser om vilket belopp som

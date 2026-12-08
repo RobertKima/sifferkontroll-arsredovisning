@@ -11,6 +11,7 @@
 # Arbetsfiler och rapporter från körningar
 arbetsfiler/
 rapporter/
+dist/
 *.zip
 
 # Python
