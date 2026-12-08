@@ -69,7 +69,8 @@ def test_testpaketets_kanda_fel_i_pdf(tmp_path):
 
 
 @pytest.mark.parametrize("variant", ["smala_mellanslag", "utan_tusental", "tusentalspunkt", "typografiskt_minus",
-                                     "sidfot", "sidfot_oneflow", "signeringssida"])
+                                     "sidfot", "sidfot_oneflow", "signeringssida", "sidhuvud",
+                                     "sidhuvud_tva_rader"])
 def test_program_och_signeringsvarianter_i_pdf(variant, tmp_path):
     """Skillnaderna från systemkartläggningen 2026-12, satta som pdf: inga larm och samma avprickning."""
     from varianter import VARIANTER

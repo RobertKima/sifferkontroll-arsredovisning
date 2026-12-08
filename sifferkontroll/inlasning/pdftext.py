@@ -636,7 +636,8 @@ def stamplar(sidtexter):
     """Fälten som är en signeringsstämpel: samma text (blanksteg ihopslagna) på minst hälften av sidorna och minst
     två sidor, minst STAMPEL_MINST tecken, och med ett id (uuid, långt hexadecimalt tal eller nummer, nyckel i
     grupper som Penneos) eller ordet signera/signatur. Sidhuvuden som bolagsnamn och "Org.nr 556540-9751" har
-    inget sådant id och står kvar. Returnerar en mängd fälttexter."""
+    inget sådant id och står kvar här; rensning.utan_sidhuvud tar dem om de upprepas. Returnerar en mängd
+    fälttexter."""
     n = len(sidtexter)
     if n < 2:
         return set()
