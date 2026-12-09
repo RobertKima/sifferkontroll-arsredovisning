@@ -14,7 +14,7 @@ Flikar:
 3. Kontroller: varje kontroll som kördes, för den som vill se hur ett belopp prickades av.
 
 Varje färgat belopp har en kommentar som börjar med kontrollens namn i klartext och säger vad beloppet jämfördes med.
-Koderna S1–S9 är utvecklarens arbetsnamn: de finns i kontroller/1 men visas inte i rapporten.
+Koderna S1–S10 är utvecklarens arbetsnamn: de finns i kontroller/1 men visas inte i rapporten.
 
 Rapporten räknar inget själv. Den visar bara dokument/1 och kontroller/1.
 """
@@ -67,7 +67,7 @@ KONTROLLNAMN = {"S1": "Summa", "S2": "Balansräkningen går ihop", "S3": "Årets
                 "S6": "Flerårsöversikten mot räkningarna", "S7": "Resultatdispositionen",
                 "S8": "Jämförelse med fjolårets årsredovisning", "S9": "Belopp i förvaltningsberättelsens text",
                 "S10": "Årets avskrivningar i noterna mot resultaträkningen"}
-KOD = re.compile(r"\bS[1-9]\b")
+KOD = re.compile(r"\bS(?:10|[1-9])\b")
 FORSTA_BELOPPSKOLUMN = 4  # A sida, B text, C not, D ... belopp
 
 

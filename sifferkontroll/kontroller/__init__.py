@@ -64,7 +64,8 @@ def _enda_term(k, provade, termer):
 
 def _provade(kontroller, orsak):
     """Cellerna som är prövade och stämmer i någon kontroll (issue #43). En summa med en enda term upprepar termen:
-    de två beloppen är samma tal, så är det ena prövat på annat sätt (och inte grått) är båda det."""
+    de två beloppen är samma tal, så är det ena prövat på annat sätt (och inte grått) är båda det. En enda del som
+    jämförs med en annan plats är motparten och prövad."""
     provade, par = set(), []
     for k in kontroller:
         if k.get("tabell") is None or k["status"] != "stammer":
@@ -74,6 +75,10 @@ def _provade(kontroller, orsak):
             par.append((p[0], t[0]))
         else:
             provade.update(p)
+            if k.get("jamfort_med") and len(set(t)) == 1:
+                # en enda del jämförd med en annan plats (S10 med en enda anläggningsnot): delen är motparten,
+                # samma tal som det prövade beloppet, och alltså själv prövad (issue #43, #48)
+                provade.update(t)
     andrat = True
     while andrat:
         andrat = False

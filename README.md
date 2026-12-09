@@ -7,7 +7,7 @@ Ersätter sifferdelen av pluginet `granskningsstod-arsredovisning` med en enklar
 står i årsredovisningen, utan uppställningsmall. En konverteringsmotor gör om pdf:en till ett gemensamt format;
 verktyget integreras inte med bokslutsprogram eller signeringsverktyg.
 
-**Status:** fas 2 klar: inläsning, konverteringsmotor, kontrollerna S1–S9, Excel-rapport och plugin. Skannade
+**Status:** fas 2 klar: inläsning, konverteringsmotor, kontrollerna S1–S10, Excel-rapport och plugin. Skannade
 pdf:er läses av (två läsningar som koden jämför).
 Pilot pågår hos About Value och Grissle. Se [PLAN.md](PLAN.md).
 
@@ -122,7 +122,7 @@ Hur kedjan, konverteringen och kontrollerna fungerar, med diagram: [Så fungerar
 |---|---|---|
 | Inläsning | `sifferkontroll/inlasning/` | pdf, Excel eller layouttext till sidor med rader; lagar kända pdf-fel |
 | Konvertering | `sifferkontroll/konvertering/` | sidorna till [dokument/1](docs/dokument-1.md): delar, tabeller, kolumner, rader |
-| Kontroller | `sifferkontroll/kontroller/` | S1–S9, status per belopp ([kontroller/1](docs/kontroller-1.md)) |
+| Kontroller | `sifferkontroll/kontroller/` | S1–S10, status per belopp ([kontroller/1](docs/kontroller-1.md)) |
 | Rapport | `sifferkontroll/rapport.py` | Excel-rapporten |
 
 | Kod | Kontroll |
@@ -136,6 +136,7 @@ Hur kedjan, konverteringen och kontrollerna fungerar, med diagram: [Så fungerar
 | S7 | Resultatdispositionen mot BR och dess summor |
 | S8 | Jämförelsetalen mot fjolårets årsredovisning |
 | S9 | Belopp i förvaltningsberättelsens text mot RR/BR ("Nettoomsättningen uppgick till 22,4 Mkr") |
+| S10 | Summan av årets avskrivningar i anläggningsnoterna mot avskrivningsraden i resultaträkningen |
 
 ## Tester
 

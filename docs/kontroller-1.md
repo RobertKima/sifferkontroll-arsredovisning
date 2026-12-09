@@ -81,7 +81,9 @@ Att en summa stämmer visar att termerna och summan hänger ihop, inte att någo
 därför `stammer` bara när det självt är prövat: som summan i en summakontroll, eller jämfört med en annan plats (en
 not, en annan del av årsredovisningen, fjolårets årsredovisning). Ett belopp som bara är term i summor som stämmer är
 `bara_i_summa`. Rollen läses ur kontrollens fält: cellen som kontrollen gäller (`tabell`, `rad`, `kolumn`) och `mot`
-(när den inte står i `rader` eller `delar`) är prövade; `rader` och `delar` är termer.
+(när den inte står i `rader` eller `delar`) är prövade; `rader` och `delar` är termer. Undantag: har en kontroll som jämför med en annan plats
+(`jamfort_med`) en enda del, är delen motparten och prövad (S10 med en enda anläggningsnot: notens rad är samma tal
+som resultaträkningens).
 
 | Kontroll | Prövat | Bara term |
 |---|---|---|

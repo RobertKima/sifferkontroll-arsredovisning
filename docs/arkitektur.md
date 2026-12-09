@@ -1,7 +1,7 @@
 # Så fungerar sifferkontrollen
 
 En genomgång av kedjan från fil till rapport, hur konverteringsmotorn läser en årsredovisning och vad var och en av
-kontrollerna S1–S9 gör. Formaten beskrivs fält för fält i [dokument/1](dokument-1.md) och
+kontrollerna S1–S10 gör. Formaten beskrivs fält för fält i [dokument/1](dokument-1.md) och
 [kontroller/1](kontroller-1.md); den här sidan förklarar logiken.
 
 Två principer gäller hela vägen:
@@ -94,7 +94,7 @@ Ett enhetsfält mellan radnamnet och beloppen ("Nettoomsättning   tkr   22 386"
 kolumn och ingen del av radnamnet. Det sparas som radens `enhet`. En rad i en annan kronenhet än tabellen räknas
 inte om och kan inte kontrolleras.
 
-## Kontrollerna S1–S9
+## Kontrollerna S1–S10
 
 ![Vad kontrollerna jämför](bilder/kontroller.svg)
 
