@@ -15,7 +15,8 @@
 Rader paras på namn, aldrig på belopp. Ett namn som förekommer lika många gånger båda åren paras i ordning; annars
 med rubriken ovanför. En rad med jämförelsetal som inte finns i fjolårets årsredovisning kan inte kontrolleras (med
 skäl); är beloppet 0 stämmer det, men bara när fjolårets del (noten, räkningen) inte har någon rad med belopp som
-inte kunde paras: då kan 0 vara just det beloppet under ett nytt namn. Detsamma gäller en not som är ny i år. En rad
+inte kunde paras: då kan 0 vara just det beloppet under ett nytt namn. Detsamma gäller en not som är ny i år.
+En notrad som bara är en del av posten ("varav", "som avser", koncernföretag) blir aldrig grön av 0 (issue #7). En rad
 eller not i fjolårets årsredovisning som saknas i år redovisas också.
 
 Undantag som bara minskar bruset, aldrig täckningen:
@@ -33,6 +34,7 @@ from datetime import date, timedelta
 from ..belopp import formatera, normalisera_namn
 from ..namn import namnnyckel, samma_namn
 from .eget_kapital import INGANG, UTGANG
+from .noter import _ar_del
 from .gemensamt import (ar_belopp, cell, dokumentets_ar, jamfor, kolumn_for_ar, kolumnens_ar, post, ref,
                         tolerans_avrundning)
 
@@ -157,8 +159,15 @@ def _oparade_fg(fg_rader, parade_f, kol_f):
     return ut
 
 
-def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, saknas_fg=True):
-    """Para raderna och jämför. kol_a(tabell) och kol_f(tabell) ger kolumnen för jämförelseåret."""
+# En notrad som bara är en del av posten ("varav", "som avser", koncernföretag) går inte att stämma av. Den blir
+# därför inte grön av att den är 0 och saknas i fjol (issue #7).
+DEL_UTAN_FJOL = ("raden är en del av posten och finns inte i {var}; "
+                 "0 i jämförelsekolumnen kan inte stämmas av mot fjolåret")
+
+
+def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, saknas_fg=True, notrubrik=None):
+    """Para raderna och jämför. kol_a(tabell) och kol_f(tabell) ger kolumnen för jämförelseåret. notrubrik anges
+    för en not: en rad som bara är en del av posten blir då inte grön av att 0 saknas i fjol (issue #7)."""
     par = dict(para(ar_rader, fg_rader))
     parade_f = set(par.values())
     oparade = _oparade_fg(fg_rader, parade_f, kol_f)
@@ -181,7 +190,9 @@ def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, sakna
             continue  # summaraden finns inte i fjol; raderna den summerar jämförs var för sig
         p = post("S8", a, t, r, k_a, text=f"{_etikett(r)}: jämförelsetal mot fjolårets {vad}",
                  jamfort_med=f"fjolårets {vad}")
-        if c[0] == "varde" and c[1] == 0 and not oparade:
+        if c[0] == "varde" and c[1] == 0 and notrubrik is not None and _ar_del(r["text"], notrubrik):
+            ut.append(dict(p, status="kan_ej_kontrolleras", orsak=DEL_UTAN_FJOL.format(var=f"fjolårets {vad}")))
+        elif c[0] == "varde" and c[1] == 0 and not oparade:
             ut.append(dict(p, status="stammer", beraknat=0, differens=0,
                            anmarkning="raden finns inte i fjolårets årsredovisning; 0 stämmer med det"))
         elif c[0] == "varde" and c[1] == 0:
@@ -261,7 +272,7 @@ def _jamfor_noter(dok, fjol, fg, ut):
                     c = cell(r, k_a)
                     if r["typ"] != "belopp" or c[0] == "tom":
                         continue
-                    if c[0] == "varde" and c[1] == 0 and not saknade_fg:
+                    if c[0] == "varde" and c[1] == 0 and not saknade_fg and not _ar_del(r["text"], rubrik):
                         p = post("S8", a, t, r, k_a, text=f"{_etikett(r)}: jämförelsetal mot fjolårets not",
                                  jamfort_med="fjolårets noter")
                         ut.append(dict(p, status="stammer", beraknat=0, differens=0,
@@ -281,7 +292,7 @@ def _jamfor_noter(dok, fjol, fg, ut):
         _, _, fg_tabeller = nf[nyckel]
         _jamfor_rader(_rader(dok, "noter", tabeller), _rader(fjol, "noter", fg_tabeller),
                       lambda t: kolumn_for_ar(t, fg, 1), lambda t: kolumn_for_ar(t, fg, 0), False,
-                      f"not ({rubrik})", ut)
+                      f"not ({rubrik})", ut, notrubrik=rubrik)
     for nyckel, (nr, rubrik, fg_tabeller) in nf.items():
         # En not som bara är text (händelser efter årets slut) får skifta mellan åren; en not med belopp redovisas.
         if nyckel not in na and med_belopp(fg_tabeller):
