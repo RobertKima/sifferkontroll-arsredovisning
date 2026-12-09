@@ -1,6 +1,6 @@
 [project]
 name = "sifferkontroll"
-version = "0.4.6"
+version = "0.4.7"
 description = "Sifferkontroll av svenska årsredovisningar, oberoende av regelverk."
 requires-python = ">=3.10"
 dependencies = ["pypdf>=4", "openpyxl>=3.1", "Pillow>=9"]

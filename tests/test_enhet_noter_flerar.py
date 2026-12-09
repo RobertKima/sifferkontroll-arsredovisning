@@ -69,7 +69,9 @@ def test_not_i_kr_med_verkligt_fel_larmar(tmp_path):
 
 
 def test_not_i_kr_dar_inget_ar_stammer_kan_inte_kontrolleras(tmp_path):
-    t = _i_not(_noter_i_kr(HAN), 3, [("739 000", "839 000"), ("685 000", "785 000")])
+    # 639 000 kr mot 739 tkr: inte större än posten läst i kr. Förut prövades 839 000 här; det är större än posten
+    # också läst i kr, alltså i varje enhet, och avviker sedan issue #47 (test_enradig_not_storre).
+    t = _i_not(_noter_i_kr(HAN), 3, [("739 000", "639 000"), ("685 000", "585 000")])
     _, res = _kor(tmp_path, t)
     s4 = _s4(res, "Not 3")
     assert len(s4) == 2 and {k["status"] for k in s4} == {"kan_ej_kontrolleras"}, s4

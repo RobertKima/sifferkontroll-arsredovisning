@@ -35,7 +35,7 @@ from datetime import date, timedelta
 
 from ..belopp import formatera, normalisera_namn
 from ..namn import namnnyckel, samma_namn
-from .eget_kapital import INGANG, UTGANG
+from .eget_kapital import INGANG, UTGANG, balansar
 from .enheter import obestamd, tabellernas_enheter, varifran
 from .gemensamt import (annan_enhet_an_tabellen, ar_belopp, cell, dokumentets_ar, faktor, jamfor, kolumn_for_ar, kolumnens_ar,
                         omraknat, post, radens_belopp_ar_kronor, ref, tolerans_avrundning)
@@ -379,6 +379,19 @@ def _ek_kolumn(namn):
     return "totalt" if n in EK_TOTALT else n
 
 
+def _balansrader(d, tabell, namn, ar_bakat):
+    """Raderna i eget kapital-tabellen som avser utgången av året (ar_bakat = 0) eller av året före (1, årets
+    ingång). En daterad rad ("Eget kapital 2025-12-31") avgörs på datumet; annars på namnet (Belopp vid årets
+    ingång, Utgående eget kapital). Issue #40."""
+    ar = dokumentets_ar(d)
+    belopp = [r for r in tabell["rader"] if r["typ"] == "belopp"]
+    datum = {r["nr"]: balansar(d, r["text"]) for r in belopp}
+    daterade = [r for r in belopp if ar is not None and datum[r["nr"]] == ("ar", ar - ar_bakat)]
+    if daterade:
+        return daterade
+    return [r for r in belopp if not datum[r["nr"]] and namn.match(normalisera_namn(r["text"]))]
+
+
 def _eget_kapital(dok, fjol, ut, enh):
     def tabell(d):
         t = [(a, t) for a in d["avsnitt"] if a["typ"] == "eget_kapital" for t in a["tabeller"]]
@@ -388,8 +401,8 @@ def _eget_kapital(dok, fjol, ut, enh):
     if not xa or not xf:
         return
     (a, t), (fa, ft) = xa, xf
-    ing = [r for r in t["rader"] if r["typ"] == "belopp" and INGANG.match(normalisera_namn(r["text"]))]
-    utg = [r for r in ft["rader"] if r["typ"] == "belopp" and UTGANG.match(normalisera_namn(r["text"]))]
+    ing = _balansrader(dok, t, INGANG, 1)
+    utg = _balansrader(fjol, ft, UTGANG, 0)
     if len(ing) != 1 or not utg:
         return
     r, fr = ing[0], utg[-1]

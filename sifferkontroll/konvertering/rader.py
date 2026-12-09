@@ -33,6 +33,7 @@ ETIKETT_I_HUVUD = re.compile(rf"^(?:belopp(?: i .*)?|not|{ENHET}|)$", re.I)
 # (issue #49, #53). Enheten i en tabellrad står i kolumnhuvudet eller före beloppen.
 VALUTA_EFTER = re.compile(r"^(?:kronor|kr|tkr|mkr|mnkr|msek|tsek|ksek|kkr|sek|miljoner|tusen)(?![a-zåäö])", re.I)
 ARTAL = re.compile(r"\(?(?:19|20)\d\d\)?")
+HUVUD_INDRAG = 20  # tecken: en rad som börjar längre in än så har ingen etikett till vänster
 
 
 def _ar_mening(falt):
@@ -192,10 +193,15 @@ def tolka_rad(sida, radnr, ra):
 
 def ar_kolumnhuvud(rad, ar_avsnittsrubrik=False):
     """True när raden är kolumnrubriker: år eller datum ("2026", "2026-12-31", "2025/26"), "Not", eller två eller
-    fler textrubriker med stora mellanrum (t.ex. Aktiekapital, Balanserat resultat, Totalt) utan belopp."""
+    fler textrubriker med stora mellanrum (t.ex. Aktiekapital, Balanserat resultat, Totalt) utan belopp. En rad
+    som börjar längre in än HUVUD_INDRAG har ingen etikett: alla fält är rubriker."""
     if rad.tom:
         return False
     etikett_falt = rad.falt[0] if rad.falt[0].typ == "text" else None
+    if etikett_falt is not None and etikett_falt.start >= HUVUD_INDRAG and len(rad.falt) >= 2:
+        # Högerställda rubriker utan etikett till vänster ("      Aktie-   Fritt eget   Totalt eget"): det
+        # första fältet är en kolumnrubrik, inte radens namn (issue #40).
+        etikett_falt = None
     rest = rad.falt[1:] if etikett_falt else rad.falt
     if not rest:
         return False

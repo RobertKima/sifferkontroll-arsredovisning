@@ -13,7 +13,7 @@ from collections import defaultdict
 
 from ..belopp import normalisera_namn
 from .avsnitt import TABELLDELAR, ar_ort_och_datum, avsnittstyp, notrubrik
-from .rader import ETIKETT_I_HUVUD, Falt, Rad, ar_kolumnhuvud, tolka_rad
+from .rader import ETIKETT_I_HUVUD, HUVUD_INDRAG, Falt, Rad, ar_kolumnhuvud, tolka_rad
 
 SCHEMA = "dokument/1"
 KLUSTERGRANS = 3  # tecken: högerkanter närmare än så är samma kolumn
@@ -25,7 +25,8 @@ SVAGA_SUMMOR = re.compile(
     r"^(?:rörelseresultat|bruttoresultat|bruttovinst|resultat (?:efter|före)\b|årets resultat$|periodens resultat$"
     r"|utgående\b|redovisat värde|redovisade värden|bokfört värde|bokförda värden|belopp vid årets utgång"
     r"|vid årets utgång|.*vid (?:årets|periodens) slut$|årets kassaflöde|periodens kassaflöde|kassaflöde från"
-    r"|summa)")
+    r"|summa"
+    r"|(?:eget kapital|belopp|balans)(?: per| den| vid)? (?:19|20)\d\d \d\d \d\d$)")  # "Eget kapital 2026-12-31" (#40)
 
 
 def summaord(etikett):
@@ -213,9 +214,6 @@ def _dela_i_avsnitt(rader):
 def _ar_lopande_text(r):
     et = r.etikett
     return len(et) > 90 or (et[-1:] in ".:;" and len(et.split()) >= 4) or (len(et.split()) >= 9)
-
-
-HUVUD_INDRAG = 20  # tecken: en rad som börjar längre in än så har ingen etikett till vänster
 
 
 def _fortsatt_huvud(r, forra):

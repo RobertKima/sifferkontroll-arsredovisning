@@ -91,7 +91,11 @@ def _ankare(rubriker, text, stack_len):
     return None
 
 
-def kontrollera_tabell(avsnitt, tabell, kontroll="S1"):
+def kontrollera_tabell(avsnitt, tabell, kontroll="S1", enradig=False):
+    """Summakontrollen för en tabell. Med enradig (S5, en nots första tabell, issue #47) prövas en Summa-rad som har
+    en enda rad ovanför sig mot den raden också när de inte stämmer i någon kolumn: summan kan då inte vara något
+    annat än raden, och den avviker. Utan enradig kan en sådan summa inte kontrolleras (raderna den summerar kan stå
+    utanför tabellen)."""
     if _decimaltabell(tabell):
         return []
     rader = tabell["rader"]
@@ -135,6 +139,10 @@ def kontrollera_tabell(avsnitt, tabell, kontroll="S1"):
             m, satt = ankare, "plus"
             valda = [(m, satt)]
             grund = "rubrik"
+        elif enradig and r["summaord"] == "stark" and len(stack) == 1:
+            m, satt = 1, "plus"
+            valda = [(m, satt)]
+            grund = "enda rad"
         elif r["summaord"] == "svag":
             stack.append(ri)  # namnet kan vara en post (t.ex. Årets resultat i balansräkningen)
             continue
@@ -152,6 +160,10 @@ def kontrollera_tabell(avsnitt, tabell, kontroll="S1"):
             if m is None:
                 ut.append(dict(k, status="kan_ej_kontrolleras",
                                orsak="inga rader ovanför ger summan, och ingen rubrik avgränsar den"))
+                continue
+            if grund == "enda rad" and _cell(rader[stack[-1]], ki)[0] == "tom":
+                ut.append(dict(k, status="kan_ej_kontrolleras", rader=[rader[stack[-1]]["nr"]],
+                               orsak="raden ovanför summan har inget belopp i kolumnen"))
                 continue
             resultat = None
             for am, asatt in valda:
@@ -182,6 +194,9 @@ def kontrollera_tabell(avsnitt, tabell, kontroll="S1"):
                         break
                 if resultat is None and (am, asatt) == (m, satt):
                     resultat = dict(k, status="avviker", **info)
+                    if grund == "enda rad":
+                        resultat["anmarkning"] = ("noten har en enda rad ovanför summan, och summan ska vara lika "
+                                                  "med den")
             if resultat is None:
                 ut.append(dict(k, status="kan_ej_kontrolleras", orsak="en rad i summan kunde inte läsas säkert",
                                rader=[rader[i]["nr"] for i in stack[-m:]]))

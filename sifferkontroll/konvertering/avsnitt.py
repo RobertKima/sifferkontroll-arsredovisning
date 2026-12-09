@@ -10,7 +10,7 @@ from ..belopp import normalisera_namn
 # skills/k2-granskning/scripts/las_arsredovisning.py (AVSNITT, NOT_RUBRIK, lopande_text, NOTER_SLUT).
 AVSNITT = [
     ("forvaltningsberattelse", ("förvaltningsberättelse",)),
-    ("flerarsoversikt", ("flerårsöversikt", "flerårsjämförelse", "femårsöversikt", "nyckeltal")),
+    ("flerarsoversikt", ("flerårsöversikt", "flerårsjämförelse", "femårsöversikt", "nyckeltal", "ekonomisk översikt")),
     ("eget_kapital", ("förändringar i eget kapital", "rapport över förändringar i eget kapital",
                       "förändring av eget kapital", "förändringar av eget kapital", "eget kapital förändringar")),
     ("resultatdisposition", ("resultatdisposition", "förslag till vinstdisposition", "förslag till resultatdisposition",
@@ -27,11 +27,12 @@ AVSNITT = [
 TABELLDELAR = {"flerarsoversikt", "eget_kapital", "resultatdisposition", "resultatrakning", "balansrakning",
                "kassaflodesanalys", "noter"}
 
-# En enhet efter rubriken ("Resultatdisposition (kronor)", "Flerårsöversikt tkr") hör inte till delens namn (issue #51).
+# En enhet efter rubriken ("Resultatdisposition (kronor)", "Flerårsöversikt tkr", "Flerårsöversikt, belopp i tkr") hör
+# inte till delens namn (issue #51, #52).
 _ENHET_I_RUBRIK = r"(?:t|m)?kr|(?:hela |tusen |tusentals |miljoner )?kronor|[tkm]?sek"
 _TILLAGG = re.compile(r"^(.*?)(?:\s*\((?:forts|fortsättning)\.?\)|\s+forts\.?|\s+per\s+\d{4}-\d\d-\d\d"
                       r"|\s+\d{4}-\d\d-\d\d\s*[–-]\s*\d{4}-\d\d-\d\d"
-                      rf"|\s+\((?:belopp i )?(?:{_ENHET_I_RUBRIK})\)|\s+(?:t|m)?kr)?\s*$", re.I)
+                      rf"|\s+\((?:belopp i )?(?:{_ENHET_I_RUBRIK})\)|,?\s+(?:belopp i )?(?:{_ENHET_I_RUBRIK}))?\s*$", re.I)
 NOT_RUBRIK = re.compile(r"^not\s+(\d{1,3})(?![\d-])\s*[.:–-]?\s*(.*)$", re.I)
 NOTER_SLUT = re.compile(r"^[A-ZÅÄÖ][\w-]*(?:\s+[A-ZÅÄÖ][\w-]*){0,2},?\s+den\s+"
                         r"(?:\d{1,2}\s+[a-zåäö]+\s+20\d\d|20\d\d-\d\d-\d\d)$")
@@ -46,6 +47,11 @@ def avsnittstyp(etikett: str):
     kort = normalisera_namn(m.group(1) if m else text)
     for typ, namn in AVSNITT:
         if kort in namn:
+            return typ
+    # Ett ord som pdf:ens textlager har delat ("Flerårs översikt", issue #52): samma bokstäver utan mellanslag.
+    ihop = kort.replace(" ", "")
+    for typ, namn in AVSNITT:
+        if ihop in {n.replace(" ", "") for n in namn}:
             return typ
     return None
 

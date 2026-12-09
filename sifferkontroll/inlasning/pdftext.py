@@ -298,9 +298,9 @@ def _expandera(ops, res, prefix, ut_res, djup):
 
 
 def _platta_formular(sida):
-    """Lägger sidans formulärobjekt direkt på sidan, även formulär i formulär (0.6.43, pilotfynd Balder i
-    Haninge: OpenPDF + iText, sidan -> /Xf3 -> /IF0 och en stämpel /Xf4 bredvid). True om sidan ändrades.
-    0.6.50 (pilotfynd Masmästaren Lugnet KB, signerad i GetAccept/pdf-lib): även sidor med egna typsnitt, när
+    """Lägger sidans formulärobjekt direkt på sidan, även formulär i formulär (0.6.43, pilotfynd:
+    OpenPDF + iText, sidan -> /Xf3 -> /IF0 och en stämpel /Xf4 bredvid). True om sidan ändrades.
+    0.6.50 (pilotfynd, signerad i GetAccept/pdf-lib): även sidor med egna typsnitt, när
     formulären har text. GetAccept lägger hela originalsidan som formuläret /IF0 och skriver sin signeringsstämpel
     med eget typsnitt på sidan; förut lästes bara stämpeln och resultat- och balansräkningen hittades inte."""
     from pypdf.generic import ContentStream, DictionaryObject, NameObject
@@ -440,8 +440,8 @@ def _mult6(a, b):
 
 
 def _ta_bort_text_utanfor_sidan(sida):
-    """Tar bort text som står utanför sidan och alltså inte syns (0.6.51, formattestet 2026-12-02: Masmästaren
-    Lugnet KB). Programmet som gjorde årsredovisningen lämnade sista raden i not 4 kvar ovanför nästa sida
+    """Tar bort text som står utanför sidan och alltså inte syns (0.6.51, formattestet 2026-12-02).
+    Programmet som gjorde årsredovisningen lämnade sista raden i not 4 kvar ovanför nästa sida
     (y = 951 på en sida som är 842 punkter hög). Sedan formulären plattas (0.6.50) lästes raden två gånger och noten
     summerades dubbelt (falsk Avvikelse). Textens startpunkt räknas fram ur textmatrisen och CTM; ligger den mer än
     UTANFOR_MARGINAL punkter ovanför, under eller till höger om sidan töms texten. True om sidan ändrades."""

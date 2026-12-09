@@ -50,7 +50,9 @@ i S3 och S7 (`gemensamt.Enhet`): enheten som står vid tabellen, annars den som 
 nots), annars kr om hela årsredovisningen står i kr, annars den enda enhet där notens summarader stämmer med
 posterna som hänvisar till noten, med båda årens kolumner och utan hänsyn till tecken. Står notnumret på flera rader
 jämförs summaraden med radernas summa. Går enheten inte att fastställa kan summaraden inte jämföras med posten, och
-det sägs.
+det sägs, utom när summaraden är större än posten (till beloppet) också läst i kr (issue #47). Kr är den minsta
+enheten, så summaraden är då större än posten i varje enhet den kan stå i, och ingen enhet behöver väljas: den
+avviker. Är den större bara läst i tkr eller Mkr kan den inte kontrolleras, som förut.
 
 En not som bara visar delar av posten har inga rader att härleda enheten ur. Anger den ingen enhet tar den enheten
 från notavsnittets övriga noter, när de noter vars enhet går att fastställa alla står i samma enhet (issue #36, beslut
@@ -69,7 +71,8 @@ from ..belopp import formatera, normalisera_namn
 from ..namn import jamforelsenamn
 from . import flera_poster
 from ..namn import namnnyckel
-from .gemensamt import Enhet, cell, dokumentets_ar, jamfor, jamfor_celler, kolumn_for_ar, post, ref
+from .gemensamt import (Enhet, annan_enhet_an_tabellen, ar_belopp, cell, dokumentets_ar, faktor, jamfor,
+                        jamfor_celler, kolumn_for_ar, post, radens_belopp_ar_kronor, ref, storre_an)
 
 DELMANGD = re.compile(r"^varav\b|\bsom avser\b|\b(?:förfaller|ska betalas|skall betalas)\b.*\b(?:senare|efter|inom)\b"
                       r"|\bsenare än (?:fem|5) år\b")
@@ -219,16 +222,43 @@ def _helhet_for_rubrik(t, r):
     return next((x for x in efter if jamforelsenamn(x["text"]) == f"summa {namn}"), None)
 
 
-def _valj(jamforda, grupp, nr):
+def _utan_enhet(p, best, d, nrad, b, bt, brad, vad):
+    """Notens summarad d mot posten b (raden brad i tabellen bt) när notens enhet inte går att fastställa (issue #47):
+    större än posten också läst i kr, och alltså i varje enhet noten kan stå i, avviker; annars kan den inte
+    kontrolleras. Bara belopp i kronor, och inte när notens rad anger en egen enhet. (resultat, True när det avviker
+    i varje enhet)."""
+    graa = dict(p, status="kan_ej_kontrolleras", orsak=best.orsak())
+    if d[0] != "varde" or b[0] != "varde" or nrad.get("enhet") is not None or annan_enhet_an_tabellen(bt, brad) \
+            or not (ar_belopp(nrad["text"], d[1], b[1]) and radens_belopp_ar_kronor(brad)):
+        return graa, False
+    eb = bt.get("enhet") or "kr"
+    over = storre_an(d[1], "kr", b[1], eb)
+    if over is None:
+        return graa, False
+    beraknat = (1 if d[1] >= 0 else -1) * abs(b[1]) * faktor(eb)
+    varfor = (f"noten ({flera_poster.belopp_med_enhet(d[1], 'kr', eb)}) är större än {vad} "
+              f"({flera_poster.belopp_med_enhet(b[1], eb, 'kr')}) också om noten står i kr, och alltså i varje enhet "
+              "den kan stå i (kr, tkr, Mkr)")
+    ny = f"notens enhet går inte att fastställa; {varfor}"
+    return dict(p, status="avviker", beraknat=beraknat, differens=d[1] - beraknat, orsak=f"{best.orsak()}; {varfor}",
+                anmarkning=f"{p['anmarkning']}; {ny}" if p.get("anmarkning") else ny), True
+
+
+def _valj(jamforda, grupp, nr, storre=()):
     """Ett resultat av notens summarader mot posten: en träff stämmer; annars den sista Redovisat värde- eller
-    Summa-raden; flera Utgående-rader utan Redovisat värde kan inte kontrolleras."""
+    Summa-raden; flera Utgående-rader utan Redovisat värde kan inte kontrolleras. storre är id för de jämförelser som
+    avviker i varje enhet noten kan stå i (_utan_enhet): är den rad som annars väljs en sådan går den före en
+    jämförelse som inte kunde göras."""
     traff = [p for p in jamforda if p["status"] == "stammer"]
     if traff:
         return traff[-1]
+    vald = jamforda[-1] if len(jamforda) == 1 or grupp in ("postnamn", "redovisat", "summa") else None
+    if vald is not None and id(vald) in storre:
+        return vald
     if any(p["status"] == "kan_ej_kontrolleras" for p in jamforda):
         return next(p for p in jamforda if p["status"] == "kan_ej_kontrolleras")
-    if len(jamforda) == 1 or grupp in ("postnamn", "redovisat", "summa"):
-        return jamforda[-1]
+    if vald is not None:
+        return vald
     return dict(jamforda[-1], status="kan_ej_kontrolleras",
                 orsak=f"not {nr} har flera Utgående-rader och ingen Redovisat värde; det går inte att säga vilken som "
                       "motsvarar posten")
@@ -247,7 +277,7 @@ def _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, enheter):
     if not kandidater or _bara_delar(noter.get(nr, []), kandidater, r["text"]):
         # noten är ingen specifikation av beloppet
         return _delar(noter.get(nr, []), nr, artal, lage, a, t, r, ki, enheter)
-    jamforda = []
+    jamforda, storre = [], set()
     vad = "resultaträkningen" if tecken_fritt else "balansräkningen"
     for na, nt, nrad in kandidater:
         nk = kolumn_for_ar(nt, artal, lage)
@@ -257,8 +287,12 @@ def _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, enheter):
         best = enheter[nt["id"]]
         if best.enhet is None:
             if cell(nrad, nk)[0] != "tom":
-                jamforda.append(dict(post("S4", na, nt, nrad, nk, text=text, mot=ref(a, t, r, ki), jamfort_med=vad),
-                                     status="kan_ej_kontrolleras", orsak=best.orsak()))
+                p, avviker = _utan_enhet(post("S4", na, nt, nrad, nk, text=text, mot=ref(a, t, r, ki),
+                                              jamfort_med=vad), best, cell(nrad, nk), nrad, cell(r, ki), t, r,
+                                         r["text"])
+                jamforda.append(p)
+                if avviker:
+                    storre.add(id(p))
             continue
         p = jamfor_celler("S4", na, best.tabell(nt), nrad, nk, a, t, r, ki, text=text, tecken_fritt=tecken_fritt,
                           vad=vad)
@@ -267,7 +301,7 @@ def _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, enheter):
             p = best.anmarkning(p, c[1] if c[0] == "varde" else None, t.get("enhet") or "kr")
         if p:
             jamforda.append(p)
-    return [_valj(jamforda, grupp, nr)] if jamforda else []
+    return [_valj(jamforda, grupp, nr, storre)] if jamforda else []
 
 
 def _kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker, enheter, flera=()):
@@ -322,7 +356,7 @@ def _flera_rader(ar, fg, nr, rader, noter, rubriker, notens):
         delar = [[t["id"], r["nr"], ki] for _, t, r, ki in med]
         celler = [cell(r, ki) for _, _, r, ki in med]
         enheter = {t.get("enhet") or "kr" for _, t, _, _ in med}
-        jamforda = []
+        jamforda, storre = [], set()
         for na, nt, nrad in kandidater:
             nk = kolumn_for_ar(nt, artal, lage)
             c = cell(nrad, nk) if nk is not None else ("tom",)
@@ -342,7 +376,12 @@ def _flera_rader(ar, fg, nr, rader, noter, rubriker, notens):
                                      orsak=f"raderna i {vad} har olika tecken (intäkt och kostnad); det går inte att "
                                            "säga hur de ska räknas ihop mot noten"))
             elif notens[nt["id"]].enhet is None:
-                jamforda.append(dict(p, status="kan_ej_kontrolleras", orsak=notens[nt["id"]].orsak()))
+                summa = sum(x[1] for x in celler)
+                q, avviker = _utan_enhet(p, notens[nt["id"]], c, nrad, ("varde", summa),
+                                         {"enhet": next(iter(enheter))}, {"text": ""}, f"summan av raderna i {vad}")
+                jamforda.append(q)
+                if avviker:
+                    storre.add(id(q))
             else:
                 best = notens[nt["id"]]
                 summa = sum(x[1] for x in celler)
@@ -351,7 +390,7 @@ def _flera_rader(ar, fg, nr, rader, noter, rubriker, notens):
                     j["anmarkning"] = f"{p['anmarkning']}; {j['anmarkning']}"
                 p = dict(p, **j)
                 jamforda.append(p if best.vid_tabellen else best.anmarkning(p, summa, next(iter(enheter))))
-        summan = _valj(jamforda, grupp, nr) if jamforda else None
+        summan = _valj(jamforda, grupp, nr, storre) if jamforda else None
         var_for_sig_ok = all(x and all(p["status"] == "stammer" for p in x) for x in var_for_sig)
         if summan is not None and summan["status"] == "stammer":
             ut.append(summan)
