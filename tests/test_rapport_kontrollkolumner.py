@@ -87,8 +87,8 @@ def test_varje_fargat_belopp_har_text_med_sitt_utfall(ws):
             if _farg(c) not in STATUSORD:
                 continue
             huvud = huvud or _huvud(ws, r)
-            if huvud[AR - 1] != "Kontroll av årets belopp" or huvud[JMF - 1] not in (None, "Kontroll av "
-                                                                                     "jämförelseåret"):
+            tva_ar = (None, "Kontroll av jämförelseåret")
+            if huvud[AR - 1] != "Kontroll av årets belopp" or huvud[JMF - 1] not in tva_ar:
                 continue
             text = r[AR - 1 + i].value
             assert text and text.startswith(STATUSORD[_farg(c)]), (r[1].value, i, text)
