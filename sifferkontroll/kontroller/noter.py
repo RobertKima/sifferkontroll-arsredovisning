@@ -30,6 +30,11 @@ inte själv gäller koncernföretag ("Räntekostnader och liknande resultatposte
 som delar ovan: aldrig grön, avviker om den är större. Tar noten också med övriga räntor är den en specifikation och
 jämförs som vanligt. Heter posten själv koncernföretag är noten en specifikation av den.
 
+**Samma notnummer på flera rader i balansräkningen** ("Skulder till kreditinstitut  17" under både långfristiga och
+kortfristiga skulder) prövas mot radernas summa, inte mot varje rad för sig (issue #24, `_flera_rader`). Kommentaren
+namnger raderna som räknades ihop. Heter raderna lika och stämmer noten med en av dem men inte med summan, räcker
+namnen inte för att avgöra vilka rader noten avser, och jämförelsen kan inte kontrolleras.
+
 **Skulder som avser flera poster** prövas för sig, rad för rad mot balansräkningen och mot beloppet i notens text
 (`flera_poster.py`), och aldrig som en summarad mot posten.
 """
@@ -38,7 +43,8 @@ import re
 from ..belopp import formatera, normalisera_namn
 from ..namn import jamforelsenamn
 from . import flera_poster
-from .gemensamt import cell, dokumentets_ar, jamfor_celler, kolumn_for_ar, post, ref
+from ..namn import namnnyckel
+from .gemensamt import cell, dokumentets_ar, jamfor, jamfor_celler, kolumn_for_ar, post, ref
 
 DELMANGD = re.compile(r"^varav\b|\bsom avser\b|\b(?:förfaller|ska betalas|skall betalas)\b.*\b(?:senare|efter|inom)\b"
                       r"|\bsenare än (?:fem|5) år\b")
@@ -131,46 +137,115 @@ def _helhet_for_rubrik(t, r):
     return next((x for x in efter if jamforelsenamn(x["text"]) == f"summa {namn}"), None)
 
 
-def _kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker, flera=()):
-    ut = []
-    if nr in flera:
-        return ut  # Skulder som avser flera poster: prövas av flera_poster
+def _valj(jamforda, grupp, nr):
+    """Ett resultat av notens summarader mot posten: en träff stämmer; annars den sista Redovisat värde- eller
+    Summa-raden; flera Utgående-rader utan Redovisat värde kan inte kontrolleras."""
+    traff = [p for p in jamforda if p["status"] == "stammer"]
+    if traff:
+        return traff[-1]
+    if any(p["status"] == "kan_ej_kontrolleras" for p in jamforda):
+        return next(p for p in jamforda if p["status"] == "kan_ej_kontrolleras")
+    if len(jamforda) == 1 or grupp in ("redovisat", "summa"):
+        return jamforda[-1]
+    return dict(jamforda[-1], status="kan_ej_kontrolleras",
+                orsak=f"not {nr} har flera Utgående-rader och ingen Redovisat värde; det går inte att säga vilken som "
+                      "motsvarar posten")
+
+
+def _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker):
+    """S4 för posten r mot not nr i ett års kolumn. [] när posten saknar belopp det året."""
+    ki = kolumn_for_ar(t, artal, lage)
+    if ki is None or cell(r, ki)[0] == "tom":
+        return []
     tecken_fritt = a["typ"] == "resultatrakning"
+    if nr not in rubriker:
+        return [dict(post("S4", a, t, r, ki, text=f"{r['text']} mot not {nr}"), status="kan_ej_kontrolleras",
+                     orsak=f"raden hänvisar till not {nr}, men den noten finns inte i årsredovisningen")]
+    grupp, kandidater = _summarader(noter.get(nr, []))
+    if not kandidater or _bara_delar(noter.get(nr, []), kandidater, r["text"]):
+        return _delar(noter.get(nr, []), nr, artal, lage, a, t, r, ki)  # noten är ingen specifikation av beloppet
+    jamforda = []
+    for na, nt, nrad in kandidater:
+        nk = kolumn_for_ar(nt, artal, lage)
+        if nk is None:
+            continue
+        p = jamfor_celler("S4", na, nt, nrad, nk, a, t, r, ki, text=f"Not {nr}: {nrad['text']} mot {r['text']}",
+                          tecken_fritt=tecken_fritt, vad="resultaträkningen" if tecken_fritt else "balansräkningen")
+        if p:
+            jamforda.append(p)
+    return [_valj(jamforda, grupp, nr)] if jamforda else []
+
+
+def _kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker, flera=()):
+    if nr in flera:
+        return []  # Skulder som avser flera poster: prövas av flera_poster
+    return [p for artal, lage in ((ar, 0), (fg, 1)) for p in _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker)]
+
+
+def _var(t, r):
+    """Raden med rubriken ovanför och sidan, så att granskaren ser vilken av två lika rader som avses."""
+    rubrik = next((x["text"] for x in reversed(t["rader"]) if x["nr"] < r["nr"] and x["typ"] == "rubrik"
+                   and x["text"].strip()), None)
+    return f"{r['text']} ({rubrik}, sida {r['sida']})" if rubrik else f"{r['text']} (sida {r['sida']})"
+
+
+def _uppraknat(namn):
+    return namn[0] if len(namn) == 1 else ", ".join(namn[:-1]) + " och " + namn[-1]
+
+
+def _flera_rader(ar, fg, nr, rader, noter, rubriker):
+    """S4 när notnumret står på flera rader i balansräkningen (issue #24), år för år.
+
+    1. Notens summarad mot radernas summa. Stämmer den är noten en specifikation av alla raderna.
+    2. Annars, stämmer varje rad för sig (noten har en Redovisat värde-rad per post) gäller det.
+    3. Annars, heter raderna lika ("Skulder till kreditinstitut" under både lång- och kortfristiga skulder) avser
+       noten deras summa och jämförelsen med summan avviker. Stämmer noten då med en av raderna räcker namnen inte
+       för att avgöra vilka rader noten avser: kan inte kontrolleras.
+    4. Heter raderna olika prövas de var för sig, som när noten bara har en rad."""
+    grupp, kandidater = _summarader(noter[nr])
+    samma = len({namnnyckel(r["text"]) for _, _, r in rader}) == 1
+    ut = []
     for artal, lage in ((ar, 0), (fg, 1)):
-        ki = kolumn_for_ar(t, artal, lage)
-        if ki is None or cell(r, ki)[0] == "tom":
+        var_for_sig = [_kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker) for a, t, r in rader]
+        med = [(a, t, r, kolumn_for_ar(t, artal, lage)) for a, t, r in rader]
+        med = [(a, t, r, ki) for a, t, r, ki in med if ki is not None and cell(r, ki)[0] != "tom"]
+        if len(med) < 2:
+            ut.extend(p for x in var_for_sig for p in x)
             continue
-        text = f"{r['text']} mot not {nr}"
-        if nr not in rubriker:
-            ut.append(dict(post("S4", a, t, r, ki, text=text), status="kan_ej_kontrolleras",
-                           orsak=f"raden hänvisar till not {nr}, men den noten finns inte i årsredovisningen"))
-            continue
-        grupp, kandidater = _summarader(noter.get(nr, []))
-        if not kandidater or _bara_delar(noter.get(nr, []), kandidater, r["text"]):
-            ut.extend(_delar(noter.get(nr, []), nr, artal, lage, a, t, r, ki))
-            continue  # noten är ingen specifikation av beloppet
+        namn = [_var(t, r) for _, t, r, _ in med]
+        delar = [[t["id"], r["nr"], ki] for _, t, r, ki in med]
+        celler = [cell(r, ki) for _, _, r, ki in med]
+        enheter = {t.get("enhet") or "kr" for _, t, _, _ in med}
         jamforda = []
         for na, nt, nrad in kandidater:
             nk = kolumn_for_ar(nt, artal, lage)
-            if nk is None:
+            c = cell(nrad, nk) if nk is not None else ("tom",)
+            if c[0] == "tom":
                 continue
-            p = jamfor_celler("S4", na, nt, nrad, nk, a, t, r, ki, text=f"Not {nr}: {nrad['text']} mot {r['text']}",
-                              tecken_fritt=tecken_fritt, vad="resultaträkningen" if tecken_fritt else "balansräkningen")
-            if p:
-                jamforda.append(p)
-        if not jamforda:
-            continue
-        traff = [p for p in jamforda if p["status"] == "stammer"]
-        if traff:
-            ut.append(traff[-1])
-        elif any(p["status"] == "kan_ej_kontrolleras" for p in jamforda):
-            ut.append(next(p for p in jamforda if p["status"] == "kan_ej_kontrolleras"))
-        elif len(jamforda) == 1 or grupp in ("redovisat", "summa"):
-            ut.append(jamforda[-1])
+            p = post("S4", na, nt, nrad, nk, text=f"Not {nr}: {nrad['text']} mot summan av {len(med)} rader i "
+                                                  "balansräkningen", delar=delar, jamfort_med="balansräkningen",
+                     anmarkning=f"notnumret står på {len(med)} rader i balansräkningen, som räknades ihop: "
+                                f"{_uppraknat(namn)}")
+            if c[0] == "osaker" or any(x[0] == "osaker" for x in celler):
+                jamforda.append(dict(p, status="kan_ej_kontrolleras", orsak="ett av beloppen kunde inte läsas säkert"))
+            elif len(enheter) > 1:
+                jamforda.append(dict(p, status="kan_ej_kontrolleras",
+                                     orsak="raderna i balansräkningen står i olika enheter"))
+            else:
+                summa = sum(x[1] for x in celler)
+                jamforda.append(dict(p, **jamfor(c[1], nt.get("enhet"), summa, next(iter(enheter)))))
+        summan = _valj(jamforda, grupp, nr) if jamforda else None
+        var_for_sig_ok = all(x and all(p["status"] == "stammer" for p in x) for x in var_for_sig)
+        if summan is not None and summan["status"] == "stammer":
+            ut.append(summan)
+        elif var_for_sig_ok or not samma or summan is None:
+            ut.extend(p for x in var_for_sig for p in x)
+        elif summan["status"] == "avviker" and any(p["status"] == "stammer" for x in var_for_sig for p in x):
+            ut.append(dict(summan, status="kan_ej_kontrolleras", beraknat=None, differens=None,
+                           orsak=f"not {nr} står på {len(med)} rader med samma namn och stämmer med en av dem men "
+                                 "inte med deras summa; namnen räcker inte för att avgöra vilka rader noten avser"))
         else:
-            ut.append(dict(jamforda[-1], status="kan_ej_kontrolleras",
-                           orsak=f"not {nr} har flera Utgående-rader och ingen Redovisat värde; det går inte att säga "
-                                 "vilken som motsvarar posten"))
+            ut.append(summan)
     return ut
 
 
@@ -182,7 +257,23 @@ def kontrollera(dokument):
              if flera_poster.ar_flerpostnot(n["rubrik"])}
     flera |= {nr for nr, tabeller in noter.items() if any(flera_poster.ar_flerpostnot(t.get("rubrik"))
                                                           for _, t in tabeller)}
+    # Notnummer som står ensamt på flera beloppsrader i balansräkningen prövas mot radernas summa (issue #24).
+    per_not = {}
+    for a in dokument["avsnitt"]:
+        if a["typ"] != "balansrakning":
+            continue
+        for t in a["tabeller"]:
+            for r in t["rader"]:
+                nummer = notnummer(r.get("not"))
+                if r["typ"] == "belopp" and len(nummer) == 1 and any(c["varde"] is not None for c in r["celler"]):
+                    per_not.setdefault(nummer[0], []).append((a, t, r))
+    samlade = {nr: rader for nr, rader in per_not.items()
+               if len(rader) > 1 and nr not in flera and nr in rubriker and _summarader(noter.get(nr, []))[1]
+               and not any(_bara_delar(noter[nr], _summarader(noter[nr])[1], r["text"]) for _, _, r in rader)}
+    i_grupp = {id(r) for rader in samlade.values() for _, _, r in rader}
     ut = []
+    for nr, rader in samlade.items():
+        ut.extend(_flera_rader(ar, fg, nr, rader, noter, rubriker))
     for a in dokument["avsnitt"]:
         if a["typ"] not in ("resultatrakning", "balansrakning"):
             continue
@@ -200,7 +291,7 @@ def kontrollera(dokument):
                                 if ki is not None:
                                     ut.extend(_delar(noter.get(nr, []), nr, artal, lage, a, t, helhet, ki))
                     continue
-                if r["typ"] != "belopp":
+                if r["typ"] != "belopp" or id(r) in i_grupp:
                     continue
                 if len(nummer) != 1:
                     resultat = []
