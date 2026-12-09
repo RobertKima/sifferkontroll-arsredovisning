@@ -48,10 +48,19 @@ i S3 och S7 (`gemensamt.Enhet`): enheten som står vid tabellen, annars den som 
 nots), annars kr om hela årsredovisningen står i kr, annars den enda enhet där notens summarader stämmer med
 posterna som hänvisar till noten, med båda årens kolumner och utan hänsyn till tecken. Står notnumret på flera rader
 jämförs summaraden med radernas summa. Går enheten inte att fastställa kan summaraden inte jämföras med posten, och
-det sägs. En not som bara visar delar av posten har inga rader att härleda enheten ur: är delen större än posten bara
-i dokumentets enhet kan den inte kontrolleras, är den större också i kr avviker den (den är för stor i varje enhet),
-och annars ger prövningen inget resultat, som förut.
+det sägs.
+
+En not som bara visar delar av posten har inga rader att härleda enheten ur. Anger den ingen enhet tar den enheten
+från notavsnittets övriga noter, när de noter vars enhet går att fastställa alla står i samma enhet (issue #36, beslut
+2026-12-09). Underlag är en not vars enhet står vid tabellen eller i notens text, eller är härledd ur notens rader mot
+räkningarna; en not som bara har ärvt dokumentets enhet räknas inte. En not räcker när ingen annan säger emot.
+Kommentaren säger att enheten är hämtad från de övriga noterna och vilka. Står de övriga noterna i olika enheter,
+eller går ingen att fastställa: är delen större än posten bara i dokumentets enhet kan den inte kontrolleras, är den
+större också i kr avviker den (den är för stor i varje enhet), och annars ger prövningen inget resultat. Den kända
+kostnaden: en delnot som ensam står i kr utan att säga det, bland noter i tkr, läses i tkr och avviker om den då är
+större än posten, eftersom den inte går att skilja från en delnot i tkr som är för stor.
 """
+import copy
 import re
 
 from ..belopp import formatera, normalisera_namn
@@ -139,8 +148,8 @@ def _delar(tabeller, nr, artal, lage, a, t, r, ki, enheter):
         if d[0] == "osaker":
             ut.append(dict(p, status="kan_ej_kontrolleras", orsak="beloppet kunde inte läsas säkert"))
             continue
-        storre = flera_poster.storre_an_posten(enheter[nt["id"]], nt, d[1], t, helhet,
-                                               f"noten visar bara delar av {r['text']}")
+        best, skal = _delens_enhet(enheter[nt["id"]], f"noten visar bara delar av {r['text']}")
+        storre = flera_poster.storre_an_posten(best, nt, d[1], t, helhet, skal)
         if storre is None:
             continue
         status, over, tillagg, enhet = storre
@@ -148,11 +157,52 @@ def _delar(tabeller, nr, artal, lage, a, t, r, ki, enheter):
             ut.append(dict(p, status=status, orsak=tillagg))
             continue
         et = t.get("enhet") or "kr"
+        if best is not enheter[nt["id"]]:
+            p["anmarkning"] = best.fran_ovriga
         ut.append(dict(p, status="avviker", beraknat=None, differens=over,
                        orsak=f"delen ({flera_poster.belopp_med_enhet(d[1], enhet, et)}) är större än hela posten "
                              f"{r['text']} ({flera_poster.belopp_med_enhet(helhet, et, enhet)})"
                              f"{', ' + tillagg if tillagg else ''}, vilket inte går"))
     return ut
+
+
+def _delens_enhet(best, skal):
+    """(enhet, skäl) för en delnot (issue #36): best som den är när notens enhet är fastställd eller när notens text
+    anger flera enheter; annars, när de övriga noterna ger en enda enhet (best.ovriga), en kopia med den enheten
+    och kommentaren i fran_ovriga. skal är skälet till kan inte kontrolleras, med vad de övriga noterna visar."""
+    if best.enhet is not None or best.kalla is not None or not hasattr(best, "ovriga"):
+        return best, skal
+    enhet, underlag = best.ovriga
+    if enhet is None:
+        return best, f"{skal}; {underlag}"
+    ny = copy.copy(best)
+    ny.enhet = enhet
+    ny.fran_ovriga = (f"{best.namn} anger ingen enhet och har inga rader att härleda den ur; enheten ({enhet}) är "
+                      f"hämtad från de övriga noterna ({underlag})")
+    return ny, skal
+
+
+def _ovriga_noters_enhet(nr, noter, ut):
+    """(enhet, vilka noter) när de övriga noterna vars enhet går att fastställa alla står i samma enhet, annars
+    (None, skäl). Underlag är en not vars enhet står vid tabellen eller i notens text, eller är härledd ur notens rader
+    mot räkningarna; en not som bara har ärvt dokumentets enhet (eller kr för att hela årsredovisningen står i kr)
+    räknas inte. En not räcker när ingen annan säger emot."""
+    per_enhet = {}
+    for ovr, tabeller in noter.items():
+        if ovr == nr:
+            continue
+        for _, t in tabeller:
+            e = ut[t["id"]]
+            if e.enhet is not None and (e.kalla or e.harledd):
+                per_enhet.setdefault(e.enhet, set()).add(ovr)
+    if not per_enhet:
+        return None, "ingen av de övriga noterna har en enhet som går att fastställa"
+    if len(per_enhet) > 1:
+        return None, f"de övriga noterna står i olika enheter ({', '.join(sorted(per_enhet))})"
+    enhet, nummer = next(iter(per_enhet.items()))
+    nummer = sorted(nummer, key=int)
+    vilka = f"not {nummer[0]}" if len(nummer) == 1 else f"noterna {_uppraknat(nummer)}"
+    return enhet, vilka
 
 
 def _helhet_for_rubrik(t, r):
@@ -360,6 +410,11 @@ def _notens_enheter(dokument, ar, fg, noter, flera, samlade):
         for na, nt in tabeller:
             ut[nt["id"]] = Enhet(dokument, flera_poster.notens_del(na, nr), nt, jamforelser.get(nt["id"], []),
                                  f"not {nr}", f"not {nr}:s text", vad, tecken_fritt=True)
+    # En delnot har inga rader att härleda enheten ur och får ta den från de övriga noterna (issue #36, _delar).
+    for nr, tabeller in noter.items():
+        for _, nt in tabeller:
+            if ut[nt["id"]].enhet is None and ut[nt["id"]].kalla is None:
+                ut[nt["id"]].ovriga = _ovriga_noters_enhet(nr, noter, ut)
     return ut
 
 
