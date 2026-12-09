@@ -1,6 +1,6 @@
 """S1–S7: noll falska larm på rena årsredovisningar i alla format, och varje planterat fel hittas."""
 import pytest
-from conftest import RENA, text
+from conftest import MIN_AVPRICKNING, RENA, avprickning, text
 from varianter import VARIANTER, plantera
 
 
@@ -17,8 +17,7 @@ def test_rena_ger_inga_larm(bolag, fil, kor):
     _, res = kor(text(bolag, fil))
     assert _avvikelser(res) == []
     assert _kan_ej(res) == []
-    s = res["sammanfattning"]
-    assert s["belopp_avprickade"] / s["belopp_totalt"] > 0.8
+    assert avprickning(res) >= MIN_AVPRICKNING, f"avprickning {avprickning(res):.1%}"
 
 
 @pytest.mark.parametrize("variant", sorted(VARIANTER))

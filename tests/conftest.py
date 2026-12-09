@@ -12,6 +12,18 @@ BOLAG = ["k2-testpaket", "KON-REN", "HAN-REN", "FAS-REN", "HOL-REN"]
 RENA = [(b, f) for b in BOLAG for f in ("arsredovisning_2026.txt", "fg_arsredovisning_2025.txt")
         if not (b == "k2-testpaket" and f == "arsredovisning_2026.txt")]  # testpaketets år har ett planterat fel
 
+# Spärren i issue #21: andelen avprickade belopp (status stämmer) i varje ren årsredovisning får inte falla under
+# det här. Uppmätt 2026-12-09 (0.4.0): 91,3-93,0 % per fil utan fjolåret, 97,9-98,5 % med fjolåret (S8). Golvet
+# ligger 1-3 procentenheter under, alltså högst två till fyra belopp per fil. Ett verktyg som inte larmar men inte
+# heller prickar av något ska inte se grönt ut.
+MIN_AVPRICKNING = 0.90
+MIN_AVPRICKNING_MED_FJOLAR = 0.97
+
+
+def avprickning(res):
+    s = res["sammanfattning"]
+    return s["belopp_avprickade"] / s["belopp_totalt"]
+
 
 @pytest.fixture
 def kor(tmp_path):
