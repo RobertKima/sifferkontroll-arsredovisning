@@ -29,6 +29,28 @@ PERIOD = re.compile(
 ENHET = r"\(?(?:[tm]?kr|[tkm]?sek|kkr|%|st|kr/(?:kvm|m2|m²))\)?"
 ENHET_I_RAD = re.compile(rf"^{ENHET}$", re.I)
 ETIKETT_I_HUVUD = re.compile(rf"^(?:belopp(?: i .*)?|not|{ENHET}|)$", re.I)
+# Ett valutaord direkt efter ett belopp ("1 250 000  kronor", "14 212  tkr)") står i löptext, inte i en tabell
+# (issue #49, #53). Enheten i en tabellrad står i kolumnhuvudet eller före beloppen.
+VALUTA_EFTER = re.compile(r"^(?:kronor|kr|tkr|mkr|mnkr|msek|tsek|ksek|kkr|sek|miljoner|tusen)(?![a-zåäö])", re.I)
+ARTAL = re.compile(r"\(?(?:19|20)\d\d\)?")
+
+
+def _ar_mening(falt):
+    """True när fälten är en mening i löptext som pdf-läsaren har delat med flera mellanslag (marginaljusterad text):
+    ett belopp, inte ett årtal, följs direkt av ett valutaord, och antingen står minst fyra ord före det första
+    beloppet eller fortsätter meningen med ett ord efter det. Raden blir då text, så att en parentes i den läses
+    som jämförelseårets belopp och inte som ett minustecken i en tabellcell."""
+    forsta = next((i for i, f in enumerate(falt) if f.typ == "belopp"), None)
+    if forsta is None:
+        return False
+    valuta = [i for i in range(forsta, len(falt) - 1) if falt[i].typ == "belopp" and not ARTAL.fullmatch(falt[i].text)
+              and falt[i + 1].typ in ("text", "period") and VALUTA_EFTER.match(falt[i + 1].text)]
+    if not valuta:
+        return False
+    ord_fore = sum(len(f.text.split()) for f in falt[:forsta] if f.typ == "text")
+    ord_efter = any(f.typ == "text" and re.match(r"[a-zåäö]", f.text) and not VALUTA_EFTER.match(f.text)
+                    for f in falt[valuta[0] + 2:])
+    return ord_fore >= 4 or ord_efter
 
 
 @dataclass
@@ -163,6 +185,8 @@ def tolka_rad(sida, radnr, ra):
             rad.falt.append(Falt(start, m.end(), text, "belopp", t["varde"], t["osaker"]))
             continue
         rad.falt.append(Falt(start, m.end(), text, "text"))
+    if _ar_mening(rad.falt):
+        rad.falt = [Falt(rad.falt[0].start, rad.falt[-1].slut, " ".join(f.text for f in rad.falt), "text")]
     return rad
 
 

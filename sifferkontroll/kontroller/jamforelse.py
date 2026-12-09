@@ -12,6 +12,8 @@
 - flerårsöversikten: varje äldre år mot samma år i fjolårets översikt;
 - eget kapital: årets ingång mot fjolårets utgång, kolumn för kolumn.
 
+Står fjolårets årsredovisning i en annan enhet än årets räknas jämförelsetalen om (se _enheterna, issue #50).
+
 Rader paras på namn, aldrig på belopp. Ett namn som förekommer lika många gånger båda åren paras i ordning; annars
 med rubriken ovanför. En rad med jämförelsetal som inte finns i fjolårets årsredovisning kan inte kontrolleras (med
 skäl); är beloppet 0 stämmer det, men bara när fjolårets del (noten, räkningen) inte har någon rad med belopp som
@@ -34,8 +36,9 @@ from datetime import date, timedelta
 from ..belopp import formatera, normalisera_namn
 from ..namn import namnnyckel, samma_namn
 from .eget_kapital import INGANG, UTGANG
-from .gemensamt import (annan_enhet_an_tabellen, ar_belopp, cell, dokumentets_ar, jamfor, kolumn_for_ar, kolumnens_ar,
-                        post, radens_belopp_ar_kronor, ref, tolerans_avrundning)
+from .enheter import obestamd, tabellernas_enheter, varifran
+from .gemensamt import (annan_enhet_an_tabellen, ar_belopp, cell, dokumentets_ar, faktor, jamfor, kolumn_for_ar, kolumnens_ar,
+                        omraknat, post, radens_belopp_ar_kronor, ref, tolerans_avrundning)
 from .noter import _ar_del
 
 DELAR = {"resultatrakning": "resultaträkning", "balansrakning": "balansräkning"}
@@ -126,7 +129,36 @@ def _kostnader_med_minus(dokument):
 
 # ---------- jämförelse av två rader ----------
 
-def _jamfor_rad(x, k_a, y, k_f, tecken_fritt, vad):
+# Enheten (issue #50). Står fjolårets årsredovisning i en annan enhet än årets räknas jämförelsetalen om till den
+# grövre enheten och en enhet godtas (gemensamt.jamfor), och kommentaren säger vad som räknades om. En tabell som inte
+# anger sin enhet (eget kapital-tabellen, en not eller flerårsöversikten i kronor i en årsredovisning i tusental) har
+# fått dokumentets enhet i konverteringen; dess enhet tas då från S3, S4 eller S6 (gemensamt.Enhet), i båda årens
+# årsredovisningar. Går den inte att fastställa jämförs tabellerna ändå när båda har ärvt samma enhet, eftersom
+# enheten då inte påverkar jämförelsen; annars kan raden inte kontrolleras, med skälet.
+
+def _enheterna(t, ft, enh):
+    """(årets tabell, fjolårets tabell, anmärkning, orsak) med enheterna som S8 jämför i. orsak när en enhet inte går
+    att fastställa och jämförelsen inte kan göras; tabellerna är då None."""
+    sidor = []
+    for tab, best, vems in ((t, enh[0].get(t["id"]), "årets"), (ft, enh[1].get(ft["id"]), "fjolårets")):
+        arvd = tab.get("enhet") or "kr"
+        if best is None or best.vid_tabellen:
+            sidor.append((arvd, arvd, False, best, vems))
+        else:
+            sidor.append((best.enhet, arvd, True, best, vems))
+    (ea, arvd_a, bestamd_a, _, _), (ef, arvd_f, bestamd_f, _, _) = sidor
+    if ea is None or ef is None:
+        if bestamd_a and bestamd_f and arvd_a == arvd_f:
+            return t, ft, None, None  # samma ärvda enhet båda åren: enheten påverkar inte jämförelsen
+        _, _, _, best, vems = sidor[0] if ea is None else sidor[1]
+        return None, None, None, (f"enheten i {vems} {obestamd(best.namn)} går inte att fastställa: {varifran(best)}; "
+                                  f"den kan därför inte jämföras med {'fjolårets' if vems == 'årets' else 'årets'}")
+    anm = [f"{vems} {obestamd(best.namn)} anger ingen enhet; den är i {e} ({varifran(best)})"
+           for e, arvd, bestamd, best, vems in sidor if bestamd and e != arvd]
+    return dict(t, enhet=ea), dict(ft, enhet=ef), "; ".join(anm) or None, None
+
+
+def _jamfor_rad(x, k_a, y, k_f, tecken_fritt, vad, enh):
     a, t, r, _ = x
     fa, ft, fr, _ = y
     c_a, c_f = cell(r, k_a), cell(fr, k_f)
@@ -137,13 +169,25 @@ def _jamfor_rad(x, k_a, y, k_f, tecken_fritt, vad):
     va = c_a[1] if c_a[0] == "varde" else 0
     vf = c_f[1] if c_f[0] == "varde" else 0
     p["angivet"] = va
+    belopp = ar_belopp(r["text"], va, vf) and radens_belopp_ar_kronor(r) and radens_belopp_ar_kronor(fr)
+    anm = None
+    if belopp:
+        t, ft, anm, orsak = _enheterna(t, ft, enh)
+        if orsak:
+            return dict(p, status="kan_ej_kontrolleras", orsak=orsak)
     orsak = annan_enhet_an_tabellen(t, r) or annan_enhet_an_tabellen(ft, fr)
     if orsak:
         return dict(p, status="kan_ej_kontrolleras", orsak=orsak)
-    belopp = ar_belopp(r["text"], va, vf) and radens_belopp_ar_kronor(r) and radens_belopp_ar_kronor(fr)
     tol = None if belopp else tolerans_avrundning(r, k_a, fr, k_f)
-    return dict(p, **jamfor(va, t.get("enhet"), vf, ft.get("enhet"), tecken_fritt=tecken_fritt, belopp=belopp,
-                            tolerans=tol))
+    p.update(jamfor(va, t.get("enhet"), vf, ft.get("enhet"), tecken_fritt=tecken_fritt, belopp=belopp, tolerans=tol))
+    if p.get("enhetsbyte") and vf:
+        # Omräkningen skrivs från den grövre enheten till den finare: "5 197 tkr = 5 197 000 kr".
+        ea, ef = t.get("enhet") or "kr", ft.get("enhet") or "kr"
+        om = omraknat(abs(vf), ef, ea) if faktor(ef) > faktor(ea) else omraknat(abs(va), ea, ef)
+        anm = "; ".join(x for x in (om, anm) if x)
+    if anm:
+        p["anmarkning"] = f"{p['anmarkning']}; {anm}" if p.get("anmarkning") else anm
+    return p
 
 
 def _oparade_fg(fg_rader, parade_f, kol_f):
@@ -168,7 +212,7 @@ DEL_UTAN_FJOL = ("raden är en del av posten och finns inte i {var}; "
                  "0 i jämförelsekolumnen kan inte stämmas av mot fjolåret")
 
 
-def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, saknas_fg=True, notrubrik=None):
+def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, enh, saknas_fg=True, notrubrik=None):
     """Para raderna och jämför. kol_a(tabell) och kol_f(tabell) ger kolumnen för jämförelseåret. notrubrik anges
     för en not: en rad som bara är en del av posten blir då inte grön av att 0 saknas i fjol (issue #7)."""
     par = dict(para(ar_rader, fg_rader))
@@ -187,7 +231,7 @@ def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, sakna
             k_f = kol_f(y[1])
             if k_f is None:
                 continue
-            ut.append(_jamfor_rad(x, k_a, y, k_f, tecken_fritt, vad))
+            ut.append(_jamfor_rad(x, k_a, y, k_f, tecken_fritt, vad, enh))
             continue
         if _ensam_summarad(t, r):
             continue  # summaraden finns inte i fjol; raderna den summerar jämförs var för sig
@@ -217,12 +261,12 @@ def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, sakna
 
 # ---------- delarna ----------
 
-def _rakningar(dok, fjol, ar, fg, ut):
+def _rakningar(dok, fjol, ar, fg, ut, enh):
     konv_a, konv_f = _kostnader_med_minus(dok), _kostnader_med_minus(fjol)
     for typ, vad in DELAR.items():
         tecken_fritt = typ == "resultatrakning" and konv_a is not None and konv_f is not None and konv_a != konv_f
         _jamfor_rader(_rader(dok, typ), _rader(fjol, typ), lambda t: kolumn_for_ar(t, fg, 1),
-                      lambda t: kolumn_for_ar(t, fg, 0), tecken_fritt, vad, ut)
+                      lambda t: kolumn_for_ar(t, fg, 0), tecken_fritt, vad, ut, enh)
 
 
 PRINCIPER = "redovisningsprinciper"
@@ -252,7 +296,7 @@ def _noter(dok):
     return {k: v for k, v in ut.items() if k not in dubbla}
 
 
-def _jamfor_noter(dok, fjol, fg, ut):
+def _jamfor_noter(dok, fjol, fg, ut, enh):
     na, nf = _noter(dok), _noter(fjol)
     for n in (na, nf):
         n.pop(PRINCIPER, None)  # avskrivningstider och liknande är inga belopp
@@ -295,7 +339,7 @@ def _jamfor_noter(dok, fjol, fg, ut):
         _, _, fg_tabeller = nf[nyckel]
         _jamfor_rader(_rader(dok, "noter", tabeller), _rader(fjol, "noter", fg_tabeller),
                       lambda t: kolumn_for_ar(t, fg, 1), lambda t: kolumn_for_ar(t, fg, 0), False,
-                      f"not ({rubrik})", ut, notrubrik=rubrik)
+                      f"not ({rubrik})", ut, enh, notrubrik=rubrik)
     for nyckel, (nr, rubrik, fg_tabeller) in nf.items():
         # En not som bara är text (händelser efter årets slut) får skifta mellan åren; en not med belopp redovisas.
         if nyckel not in na and med_belopp(fg_tabeller):
@@ -303,7 +347,7 @@ def _jamfor_noter(dok, fjol, fg, ut):
                                     "noten finns i fjolårets årsredovisning men inte i årets", avsnittstyp="noter"))
 
 
-def _flerar(dok, fjol, ar, ut):
+def _flerar(dok, fjol, ar, ut, enh):
     ta = [(a, t) for a in dok["avsnitt"] if a["typ"] == "flerarsoversikt" for t in a["tabeller"]]
     tf = [(a, t) for a in fjol["avsnitt"] if a["typ"] == "flerarsoversikt" for t in a["tabeller"]]
     if len(ta) != 1 or len(tf) != 1:
@@ -321,7 +365,7 @@ def _flerar(dok, fjol, ar, ut):
         return
     rader_a, rader_f = _rader(dok, "flerarsoversikt"), _rader(fjol, "flerarsoversikt")
     for ka, kf in kolpar:
-        _jamfor_rader(rader_a, rader_f, lambda t, ka=ka: ka, lambda t, kf=kf: kf, False, "flerårsöversikt", ut,
+        _jamfor_rader(rader_a, rader_f, lambda t, ka=ka: ka, lambda t, kf=kf: kf, False, "flerårsöversikt", ut, enh,
                       saknas_fg=False)
 
 
@@ -335,7 +379,7 @@ def _ek_kolumn(namn):
     return "totalt" if n in EK_TOTALT else n
 
 
-def _eget_kapital(dok, fjol, ut):
+def _eget_kapital(dok, fjol, ut, enh):
     def tabell(d):
         t = [(a, t) for a in d["avsnitt"] if a["typ"] == "eget_kapital" for t in a["tabeller"]]
         return t[0] if len(t) == 1 else None
@@ -361,7 +405,7 @@ def _eget_kapital(dok, fjol, ut):
                            orsak=f"kolumnen {k['namn']!r} finns inte i fjolårets eget kapital-tabell"))
             continue
         x, y = (a, t, r, ""), (fa, ft, fr, "")
-        res = _jamfor_rad(x, ki, y, kf, False, "eget kapital-tabell")
+        res = _jamfor_rad(x, ki, y, kf, False, "eget kapital-tabell", enh)
         res["text"] = f"{r['text']}: mot fjolårets {fr['text'].lower()}"
         ut.append(res)
 
@@ -395,10 +439,11 @@ def kontrollera(dokument, fjolar=None):
         return [_overgripande("Fjolårets årsredovisning", fel)]
     fg = ar - 1
     ut = []
-    _rakningar(dokument, fjolar, ar, fg, ut)
-    _jamfor_noter(dokument, fjolar, fg, ut)
-    _flerar(dokument, fjolar, ar, ut)
-    _eget_kapital(dokument, fjolar, ut)
+    enh = (tabellernas_enheter(dokument), tabellernas_enheter(fjolar))
+    _rakningar(dokument, fjolar, ar, fg, ut, enh)
+    _jamfor_noter(dokument, fjolar, fg, ut, enh)
+    _flerar(dokument, fjolar, ar, ut, enh)
+    _eget_kapital(dokument, fjolar, ut, enh)
     return ut
 
 
