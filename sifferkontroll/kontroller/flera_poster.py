@@ -14,12 +14,20 @@ prövas:
    i balansräkningen") ska summan av notens rader vara det beloppet. Bara säkra fall: meningen ska säga "följande"
    och ha ett enda belopp med enhet, eventuellt fjolårets inom parentes direkt efter. Texten får avrunda ("1,3
    Mkr"), som i S9. Stämmer summan är notens rader avstämda mot texten.
+
+**Enheten** (issue #33). Noten kan stå i kronor utan egen enhetsrubrik fast årsredovisningen säger tusental. Notens
+enhet bestäms som i S3 och S7 (`gemensamt.Enhet`), och raderna som är lika med sin rad i balansräkningen är det enda
+underlaget för härledningen (aldrig texten, som noten sedan prövas mot). Går enheten inte att fastställa:
+
+- är raden större än balansraden också läst i kr avviker den (den är för stor i varje enhet); är den större bara i
+  dokumentets enhet kan den inte kontrolleras; annars ger prövningen inget resultat, som förut;
+- kan summan inte prövas mot texten, och det sägs.
 """
 import re
 
 from ..belopp import formatera, normalisera_namn
 from ..namn import jamforelsenamn, samma_namn
-from .gemensamt import cell, faktor, kolumn_for_ar, kolumnnamn, post, ref
+from .gemensamt import Enhet, cell, faktor, kolumn_for_ar, kolumnnamn, post, ref, storre_an
 from .lopande_text import BELOPP, ENHETER, FJOL, VISAS, _tal
 
 RUBRIK = re.compile(r"\bskulder som avser flera poster\b")
@@ -75,7 +83,50 @@ def _para(dokument, t, r):
                   "balansräkningen beloppet hör till")
 
 
-def _mot_balansraden(dokument, ar, fg, nr, na, nt, r):
+def storre_an_posten(best, nt, d, bt, b, skal):
+    """Del mot helhet (S4) när notens enhet bestäms med gemensamt.Enhet: (status, differens, orsakens tillägg,
+    notens enhet) när delen d är större än helheten b, annars None. Går enheten inte att fastställa prövas delen i den enhet tabellen
+    har fått (dokumentets) och i kr: större också i kr avviker (för stor i varje enhet), större bara i dokumentets
+    enhet kan inte kontrolleras med skälet."""
+    if best.enhet is not None:
+        over = storre_an(d, best.enhet, b, bt.get("enhet"))
+        return None if over is None else ("avviker", over, None, best.enhet)
+    over = storre_an(d, nt.get("enhet"), b, bt.get("enhet"))
+    if over is None:
+        return None
+    over_kr = storre_an(d, "kr", b, bt.get("enhet"))
+    if over_kr is not None:
+        return "avviker", over_kr, "också om noten står i kr", "kr"
+    return ("kan_ej_kontrolleras", None,
+            best.orsak(f"{skal}; läst i {nt.get('enhet') or 'kr'} vore noten större än posten, läst i kr inte"), None)
+
+
+def belopp_med_enhet(v, enhet, annan):
+    """"1 300 000 kr" när enheten skiljer sig från den andra sidans, annars bara beloppet."""
+    return f"{formatera(abs(v))} {enhet}" if (enhet or "kr") != (annan or "kr") else formatera(abs(v))
+
+
+def notens_del(avsnitt, nr):
+    """Notens egen del av avsnittet Noter för gemensamt.Enhet: delens rubrik och notens text. En enhet som en annan
+    not anger gäller inte den här."""
+    return {"rubrik": avsnitt.get("rubrik"), "stycken": [{"text": t} for _, t in _notens_text(avsnitt, nr)]}
+
+
+def _jamforelser(dokument, ar, fg, nt, rader):
+    """[(rad, kolumn, balansrad, dess tabell, dess kolumn)] för notens rader och deras rader i balansräkningen."""
+    ut = []
+    for r in rader:
+        par, _ = _para(dokument, nt, r)
+        if par is None:
+            continue
+        for artal, lage in ((ar, 0), (fg, 1)):
+            nk, bk = kolumn_for_ar(nt, artal, lage), kolumn_for_ar(par[1], artal, lage)
+            if nk is not None and bk is not None:
+                ut.append((r, nk, par[2], par[1], bk))
+    return ut
+
+
+def _mot_balansraden(dokument, ar, fg, nr, na, nt, r, best):
     ut = []
     par, rubrik = _para(dokument, nt, r)  # utan par är rubrik skälet
     for artal, lage in ((ar, 0), (fg, 1)):
@@ -100,13 +151,19 @@ def _mot_balansraden(dokument, ar, fg, nr, na, nt, r):
         if d[0] == "osaker" or b[0] == "osaker":
             ut.append(dict(p, status="kan_ej_kontrolleras", orsak="ett av beloppen kunde inte läsas säkert"))
             continue
-        fn, fb = faktor(nt.get("enhet")), faktor(bt.get("enhet"))
-        tol = 0 if max(fn, fb) == 1 or fn == fb else max(fn, fb)
-        over = abs(d[1]) * fn - abs(b[1]) * fb
-        if over > tol:
-            ut.append(dict(p, status="avviker", beraknat=None, differens=round(over / fn),
-                           orsak=f"noten ({formatera(abs(d[1]))}) är större än {namn} i balansräkningen "
-                                 f"({formatera(abs(b[1]))}); noten kan visa en del av raden men inte mer än den"))
+        storre = storre_an_posten(best, nt, d[1], bt, b[1], "ingen av notens rader är lika med sin rad i "
+                                                             "balansräkningen")
+        if storre is None:
+            continue
+        status, over, tillagg, enhet = storre
+        if status == "kan_ej_kontrolleras":
+            ut.append(dict(p, status=status, orsak=tillagg))
+            continue
+        eb = bt.get("enhet") or "kr"
+        ut.append(dict(p, status="avviker", beraknat=None, differens=over,
+                       orsak=f"noten ({belopp_med_enhet(d[1], enhet, eb)}) är större än {namn} i balansräkningen "
+                             f"({belopp_med_enhet(b[1], eb, enhet)}){', ' + tillagg if tillagg else ''}; noten kan "
+                             "visa en del av raden men inte mer än den"))
     return ut
 
 
@@ -149,7 +206,7 @@ def _totalbelopp(avsnitt, nr):
     return None
 
 
-def _mot_texten(a, nr, tabeller, ar, fg):
+def _mot_texten(a, nr, tabeller, ar, fg, enheter):
     total = _totalbelopp(a, nr)
     if total is None:
         return []
@@ -182,6 +239,12 @@ def _mot_texten(a, nr, tabeller, ar, fg):
                 ut.append(dict(res, angivet=angivet, status="kan_ej_kontrolleras",
                                orsak="ett av notens belopp kunde inte läsas säkert"))
                 continue
+            best = enheter[nt["id"]]
+            if best.enhet is None:
+                ut.append(dict(res, angivet=angivet, status="kan_ej_kontrolleras",
+                               orsak=best.orsak("ingen av notens rader är lika med sin rad i balansräkningen")))
+                break
+            nt = best.tabell(nt)
             f_text, f_not = faktor(enhet), faktor(nt.get("enhet"))
             summa_kr = abs(sum(c[1] for c in celler)) * f_not
             tol = 0.5 * f_text * 10 ** -dec + (0.5 * f_not if f_not > 1 else 0)
@@ -214,9 +277,13 @@ def kontrollera(dokument, ar, fg, noter):
             if not ar_flerpostnot(n["rubrik"]):
                 continue
             tabeller = noter.get(nr, [])
+            enheter = {}
             for na, nt in tabeller:
-                for r in nt["rader"]:
-                    if r["typ"] == "belopp" and not _ar_summarad(r):
-                        ut.extend(_mot_balansraden(dokument, ar, fg, nr, na, nt, r))
-            ut.extend(_mot_texten(a, nr, tabeller, ar, fg))
+                rader = [r for r in nt["rader"] if r["typ"] == "belopp" and not _ar_summarad(r)]
+                best = Enhet(dokument, notens_del(na, nr), nt, _jamforelser(dokument, ar, fg, nt, rader),
+                             f"not {nr}", f"not {nr}:s text", "balansräkningen")
+                enheter[nt["id"]] = best
+                for r in rader:
+                    ut.extend(_mot_balansraden(dokument, ar, fg, nr, na, nt, r, best))
+            ut.extend(_mot_texten(a, nr, tabeller, ar, fg, enheter))
     return ut

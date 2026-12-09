@@ -17,12 +17,19 @@ soliditeten avprickad med en anmärkning om definitionen; annars kan den inte ko
 avvikande när definitionen saknas.
 
 Äldre år i översikten finns inte i räkningarna. De stäms av mot fjolårets årsredovisning (S8).
+
+**Enheten** (issue #33). Översikten kan stå i kronor utan egen enhetsrubrik fast årsredovisningen säger att
+beloppen redovisas i tusentals kronor. Översiktens enhet bestäms då som i S3 och S7 (`gemensamt.Enhet`): enheten som
+står vid tabellen, annars den som översiktens text anger, annars kr om hela årsredovisningen står i kr, annars den
+enda enhet där raderna stämmer med räkningarna. Går enheten inte att fastställa kan raderna inte jämföras med
+räkningarna, och det sägs. Soliditeten är en procentsats och berörs inte.
 """
 import re
 
 from ..belopp import formatera, normalisera_namn
 from ..namn import jamforelsenamn
-from .gemensamt import cell, dokumentets_ar, hitta, hitta_namn, jamfor, jamfor_celler, kolumn_for_ar, post
+from .gemensamt import (Enhet, cell, dokumentets_ar, hitta, hitta_namn, jamfor, jamfor_celler, kolumn_for_ar, post,
+                        ref)
 
 # Vanliga benämningar i flerårsöversikten -> (del, mönster för raden i räkningen).
 BENAMNINGAR = [
@@ -142,6 +149,22 @@ def _alla_br_rader(dokument):
             for r in t["rader"]]
 
 
+def _mot_rakningen(a, t, r, ki, mal, mk, best):
+    """Flerårsraden r i kolumnen ki mot räkningens rad, med översiktens enhet bestämd av best (gemensamt.Enhet)."""
+    vad = "resultaträkningen" if mal[0]["typ"] == "resultatrakning" else "balansräkningen"
+    text = f"Flerårsöversikt: {r['text']} mot {vad}"
+    cm = cell(mal[2], mk)
+    if best.enhet is None:
+        if cell(r, ki)[0] == "tom" or cm[0] == "tom":
+            return []
+        return [dict(post("S6", a, t, r, ki, text=text, mot=ref(*mal, mk), jamfort_med=vad),
+                     status="kan_ej_kontrolleras", orsak=best.orsak())]
+    p = jamfor_celler("S6", a, best.tabell(t), r, ki, *mal, mk, text=text, vad=vad)
+    if p and not best.vid_tabellen:
+        p = best.anmarkning(p, cm[1] if cm[0] == "varde" else None, mal[1].get("enhet") or "kr")
+    return [p] if p else []
+
+
 def kontrollera(dokument):
     ar = dokumentets_ar(dokument)
     ut = []
@@ -150,6 +173,19 @@ def kontrollera(dokument):
             continue
         for t in a["tabeller"]:
             kolumner = _flerars_kolumner(t, ar)
+            par = {}  # rad -> [(kolumn, räkningens (avsnitt, tabell, rad), dess kolumn)]
+            for r in t["rader"]:
+                if r["typ"] != "belopp" or SOLIDITET.match(normalisera_namn(r["text"])):
+                    continue
+                mal = _rakningens_rad(dokument, r["text"])
+                if mal is None:
+                    continue  # nyckeltal och rader som inte finns i räkningarna kontrolleras inte i version 1
+                for ki, artal, lage in kolumner:
+                    mk = kolumn_for_ar(mal[1], artal, lage)
+                    if mk is not None:
+                        par.setdefault(r["nr"], []).append((ki, mal, mk))
+            jamforelser = [(r, ki, m[2], m[1], mk) for r in t["rader"] for ki, m, mk in par.get(r["nr"], [])]
+            best = Enhet(dokument, a, t, jamforelser, "flerårsöversikten", "flerårsöversiktens text", "räkningarna")
             for r in t["rader"]:
                 if r["typ"] != "belopp":
                     continue
@@ -159,17 +195,7 @@ def kontrollera(dokument):
                         if p:
                             ut.append(p)
                     continue
-                mal = _rakningens_rad(dokument, r["text"])
-                if mal is None:
-                    continue  # nyckeltal och rader som inte finns i räkningarna kontrolleras inte i version 1
-                for ki, artal, lage in kolumner:
-                    mk = kolumn_for_ar(mal[1], artal, lage)
-                    if mk is None:
-                        continue
-                    vad = "resultaträkningen" if mal[0]["typ"] == "resultatrakning" else "balansräkningen"
-                    p = jamfor_celler("S6", a, t, r, ki, *mal, mk, text=f"Flerårsöversikt: {r['text']} mot {vad}",
-                                      vad=vad)
-                    if p:
-                        ut.append(p)
+                for ki, mal, mk in par.get(r["nr"], []):
+                    ut.extend(_mot_rakningen(a, t, r, ki, mal, mk, best))
     return ut
 

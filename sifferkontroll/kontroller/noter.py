@@ -41,6 +41,16 @@ ihop på en gissning: stämmer varje rad för sig är de gröna, annars kan note
 
 **Skulder som avser flera poster** prövas för sig, rad för rad mot balansräkningen och mot beloppet i notens text
 (`flera_poster.py`), och aldrig som en summarad mot posten.
+
+**Enheten** (issue #33). En not kan stå i kronor utan egen enhetsrubrik fast årsredovisningen säger att beloppen
+redovisas i tusentals kronor, och har då fått dokumentets enhet i konverteringen. Varje nottabells enhet bestäms som
+i S3 och S7 (`gemensamt.Enhet`): enheten som står vid tabellen, annars den som notens egen text anger (inte en annan
+nots), annars kr om hela årsredovisningen står i kr, annars den enda enhet där notens summarader stämmer med
+posterna som hänvisar till noten, med båda årens kolumner och utan hänsyn till tecken. Står notnumret på flera rader
+jämförs summaraden med radernas summa. Går enheten inte att fastställa kan summaraden inte jämföras med posten, och
+det sägs. En not som bara visar delar av posten har inga rader att härleda enheten ur: är delen större än posten bara
+i dokumentets enhet kan den inte kontrolleras, är den större också i kr avviker den (den är för stor i varje enhet),
+och annars ger prövningen inget resultat, som förut.
 """
 import re
 
@@ -48,7 +58,7 @@ from ..belopp import formatera, normalisera_namn
 from ..namn import jamforelsenamn
 from . import flera_poster
 from ..namn import namnnyckel
-from .gemensamt import cell, dokumentets_ar, jamfor, jamfor_celler, kolumn_for_ar, post, ref
+from .gemensamt import Enhet, cell, dokumentets_ar, jamfor, jamfor_celler, kolumn_for_ar, post, ref
 
 DELMANGD = re.compile(r"^varav\b|\bsom avser\b|\b(?:förfaller|ska betalas|skall betalas)\b.*\b(?:senare|efter|inom)\b"
                       r"|\bsenare än (?:fem|5) år\b")
@@ -108,9 +118,10 @@ def _bara_delar(tabeller, kandidater, posttext):
     return bool(ovriga) and all(_ar_del(r["text"], posttext) for r in ovriga)
 
 
-def _delar(tabeller, nr, artal, lage, a, t, r, ki):
+def _delar(tabeller, nr, artal, lage, a, t, r, ki, enheter):
     """Notens rader som är en del av posten (DELMANGD) mot posten i kolumnen ki: större till beloppet avviker,
-    annars inget resultat. Notens summarader prövas inte: de är summan av delarna."""
+    annars inget resultat. Notens summarader prövas inte: de är summan av delarna. Beloppen räknas om till samma
+    enhet; går notens enhet inte att fastställa, se modulens beskrivning."""
     ut = []
     c = cell(r, ki)
     if c[0] != "varde":
@@ -127,10 +138,20 @@ def _delar(tabeller, nr, artal, lage, a, t, r, ki):
                  mot=ref(a, t, r, ki), jamfort_med=r["text"])
         if d[0] == "osaker":
             ut.append(dict(p, status="kan_ej_kontrolleras", orsak="beloppet kunde inte läsas säkert"))
-        elif abs(d[1]) > helhet:
-            ut.append(dict(p, status="avviker", beraknat=None, differens=abs(d[1]) - helhet,
-                           orsak=f"delen ({formatera(abs(d[1]))}) är större än hela posten {r['text']} "
-                                 f"({formatera(helhet)}), vilket inte går"))
+            continue
+        storre = flera_poster.storre_an_posten(enheter[nt["id"]], nt, d[1], t, helhet,
+                                               f"noten visar bara delar av {r['text']}")
+        if storre is None:
+            continue
+        status, over, tillagg, enhet = storre
+        if status == "kan_ej_kontrolleras":
+            ut.append(dict(p, status=status, orsak=tillagg))
+            continue
+        et = t.get("enhet") or "kr"
+        ut.append(dict(p, status="avviker", beraknat=None, differens=over,
+                       orsak=f"delen ({flera_poster.belopp_med_enhet(d[1], enhet, et)}) är större än hela posten "
+                             f"{r['text']} ({flera_poster.belopp_med_enhet(helhet, et, enhet)})"
+                             f"{', ' + tillagg if tillagg else ''}, vilket inte går"))
     return ut
 
 
@@ -156,7 +177,7 @@ def _valj(jamforda, grupp, nr):
                       "motsvarar posten")
 
 
-def _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker):
+def _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, enheter):
     """S4 för posten r mot not nr i ett års kolumn. [] när posten saknar belopp det året."""
     ki = kolumn_for_ar(t, artal, lage)
     if ki is None or cell(r, ki)[0] == "tom":
@@ -167,23 +188,36 @@ def _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker):
                      orsak=f"raden hänvisar till not {nr}, men den noten finns inte i årsredovisningen")]
     grupp, kandidater = _summarader(noter.get(nr, []))
     if not kandidater or _bara_delar(noter.get(nr, []), kandidater, r["text"]):
-        return _delar(noter.get(nr, []), nr, artal, lage, a, t, r, ki)  # noten är ingen specifikation av beloppet
+        # noten är ingen specifikation av beloppet
+        return _delar(noter.get(nr, []), nr, artal, lage, a, t, r, ki, enheter)
     jamforda = []
+    vad = "resultaträkningen" if tecken_fritt else "balansräkningen"
     for na, nt, nrad in kandidater:
         nk = kolumn_for_ar(nt, artal, lage)
         if nk is None:
             continue
-        p = jamfor_celler("S4", na, nt, nrad, nk, a, t, r, ki, text=f"Not {nr}: {nrad['text']} mot {r['text']}",
-                          tecken_fritt=tecken_fritt, vad="resultaträkningen" if tecken_fritt else "balansräkningen")
+        text = f"Not {nr}: {nrad['text']} mot {r['text']}"
+        best = enheter[nt["id"]]
+        if best.enhet is None:
+            if cell(nrad, nk)[0] != "tom":
+                jamforda.append(dict(post("S4", na, nt, nrad, nk, text=text, mot=ref(a, t, r, ki), jamfort_med=vad),
+                                     status="kan_ej_kontrolleras", orsak=best.orsak()))
+            continue
+        p = jamfor_celler("S4", na, best.tabell(nt), nrad, nk, a, t, r, ki, text=text, tecken_fritt=tecken_fritt,
+                          vad=vad)
+        if p and not best.vid_tabellen:
+            c = cell(r, ki)
+            p = best.anmarkning(p, c[1] if c[0] == "varde" else None, t.get("enhet") or "kr")
         if p:
             jamforda.append(p)
     return [_valj(jamforda, grupp, nr)] if jamforda else []
 
 
-def _kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker, flera=()):
+def _kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker, enheter, flera=()):
     if nr in flera:
         return []  # Skulder som avser flera poster: prövas av flera_poster
-    return [p for artal, lage in ((ar, 0), (fg, 1)) for p in _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker)]
+    return [p for artal, lage in ((ar, 0), (fg, 1))
+            for p in _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, enheter)]
 
 
 def _var(t, r):
@@ -197,7 +231,7 @@ def _uppraknat(namn):
     return namn[0] if len(namn) == 1 else ", ".join(namn[:-1]) + " och " + namn[-1]
 
 
-def _flera_rader(ar, fg, nr, rader, noter, rubriker):
+def _flera_rader(ar, fg, nr, rader, noter, rubriker, notens):
     """S4 när notnumret står på flera rader i balansräkningen (issue #24) eller i resultaträkningen (issue #27),
     år för år.
 
@@ -219,7 +253,7 @@ def _flera_rader(ar, fg, nr, rader, noter, rubriker):
     samma = tecken_fritt or len({namnnyckel(r["text"]) for _, _, r in rader}) == 1
     ut = []
     for artal, lage in ((ar, 0), (fg, 1)):
-        var_for_sig = [_kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker) for a, t, r in rader]
+        var_for_sig = [_kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, notens) for a, t, r in rader]
         med = [(a, t, r, kolumn_for_ar(t, artal, lage)) for a, t, r in rader]
         med = [(a, t, r, ki) for a, t, r, ki in med if ki is not None and cell(r, ki)[0] != "tom"]
         if len(med) < 2:
@@ -250,12 +284,16 @@ def _flera_rader(ar, fg, nr, rader, noter, rubriker):
                 jamforda.append(dict(p, status="kan_ej_kontrolleras",
                                      orsak=f"raderna i {vad} har olika tecken (intäkt och kostnad); det går inte att "
                                            "säga hur de ska räknas ihop mot noten"))
+            elif notens[nt["id"]].enhet is None:
+                jamforda.append(dict(p, status="kan_ej_kontrolleras", orsak=notens[nt["id"]].orsak()))
             else:
+                best = notens[nt["id"]]
                 summa = sum(x[1] for x in celler)
-                j = jamfor(c[1], nt.get("enhet"), summa, next(iter(enheter)), tecken_fritt=tecken_fritt)
+                j = jamfor(c[1], best.enhet, summa, next(iter(enheter)), tecken_fritt=tecken_fritt)
                 if j.get("anmarkning"):
                     j["anmarkning"] = f"{p['anmarkning']}; {j['anmarkning']}"
-                jamforda.append(dict(p, **j))
+                p = dict(p, **j)
+                jamforda.append(p if best.vid_tabellen else best.anmarkning(p, summa, next(iter(enheter))))
         summan = _valj(jamforda, grupp, nr) if jamforda else None
         var_for_sig_ok = all(x and all(p["status"] == "stammer" for p in x) for x in var_for_sig)
         if summan is not None and summan["status"] == "stammer":
@@ -271,6 +309,57 @@ def _flera_rader(ar, fg, nr, rader, noter, rubriker):
                                  "inte med deras summa; namnen räcker inte för att avgöra vilka rader noten avser"))
         else:
             ut.append(summan)
+    return ut
+
+
+def _summan(summa, enhet):
+    """En rad och tabell som bara har summan av flera rader i räkningarna, för gemensamt.Enhet."""
+    return {"celler": [{"kolumn": 0, "varde": summa, "osaker": False, "text": ""}]}, {"enhet": enhet}
+
+
+def _notens_enheter(dokument, ar, fg, noter, flera, samlade):
+    """{tabellens id: gemensamt.Enhet} för varje nottabell. Underlaget för härledningen är notens summarader mot
+    posterna som hänvisar till noten, båda åren, utan hänsyn till tecken; för ett notnummer på flera rader också mot
+    radernas summa (noten kan specificera summan eller varje rad för sig)."""
+    jamforelser, mot = {}, {}
+    for a in dokument["avsnitt"]:
+        if a["typ"] not in ("resultatrakning", "balansrakning"):
+            continue
+        for t in a["tabeller"]:
+            for r in t["rader"]:
+                if r["typ"] != "belopp" or not r.get("not"):
+                    continue
+                for nr in notnummer(r["not"]):
+                    if nr in flera:
+                        continue
+                    for na, nt, nrad in _summarader(noter.get(nr, []))[1]:
+                        mot.setdefault(nr, set()).add(a["typ"])
+                        for artal, lage in ((ar, 0), (fg, 1)):
+                            nk, ki = kolumn_for_ar(nt, artal, lage), kolumn_for_ar(t, artal, lage)
+                            if nk is not None and ki is not None:
+                                jamforelser.setdefault(nt["id"], []).append((nrad, nk, r, t, ki))
+    for (typ, nr), rader in samlade.items():
+        mot.setdefault(nr, set()).add(typ)
+        for artal, lage in ((ar, 0), (fg, 1)):
+            med = [(t, cell(r, kolumn_for_ar(t, artal, lage))) for _, t, r in rader
+                   if kolumn_for_ar(t, artal, lage) is not None]
+            if len(med) != len(rader) or any(c[0] != "varde" for _, c in med):
+                continue
+            if len({t.get("enhet") or "kr" for t, _ in med}) != 1:
+                continue
+            srad, stab = _summan(sum(c[1] for _, c in med), med[0][0].get("enhet") or "kr")
+            for na, nt, nrad in _summarader(noter[nr])[1]:
+                nk = kolumn_for_ar(nt, artal, lage)
+                if nk is not None:
+                    jamforelser.setdefault(nt["id"], []).append((nrad, nk, srad, stab, 0))
+    namn = {"resultatrakning": "resultaträkningen", "balansrakning": "balansräkningen"}
+    ut = {}
+    for nr, tabeller in noter.items():
+        typer = mot.get(nr, set())
+        vad = namn[next(iter(typer))] if len(typer) == 1 else "räkningarna"
+        for na, nt in tabeller:
+            ut[nt["id"]] = Enhet(dokument, flera_poster.notens_del(na, nr), nt, jamforelser.get(nt["id"], []),
+                                 f"not {nr}", f"not {nr}:s text", vad, tecken_fritt=True)
     return ut
 
 
@@ -297,9 +386,10 @@ def kontrollera(dokument):
                if len(rader) > 1 and nr not in flera and nr in rubriker and _summarader(noter.get(nr, []))[1]
                and not any(_bara_delar(noter[nr], _summarader(noter[nr])[1], r["text"]) for _, _, r in rader)}
     i_grupp = {id(r) for rader in samlade.values() for _, _, r in rader}
+    enheter = _notens_enheter(dokument, ar, fg, noter, flera, samlade)
     ut = []
     for (typ, nr), rader in samlade.items():
-        ut.extend(_flera_rader(ar, fg, nr, rader, noter, rubriker))
+        ut.extend(_flera_rader(ar, fg, nr, rader, noter, rubriker, enheter))
     for a in dokument["avsnitt"]:
         if a["typ"] not in ("resultatrakning", "balansrakning"):
             continue
@@ -315,14 +405,16 @@ def kontrollera(dokument):
                             for artal, lage in ((ar, 0), (fg, 1)):
                                 ki = kolumn_for_ar(t, artal, lage)
                                 if ki is not None:
-                                    ut.extend(_delar(noter.get(nr, []), nr, artal, lage, a, t, helhet, ki))
+                                    ut.extend(_delar(noter.get(nr, []), nr, artal, lage, a, t, helhet, ki,
+                                                     enheter))
                     continue
                 if r["typ"] != "belopp" or id(r) in i_grupp:
                     continue
                 if len(nummer) != 1:
                     resultat = []
                     for nr in nummer:
-                        resultat.extend(_kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker, flera))
+                        resultat.extend(_kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker, enheter,
+                                                          flera))
                     # Raden hänvisar till flera noter: det räcker att en av dem har beloppet.
                     def postens_kolumn(p):
                         return p["mot"]["kolumn"] if "mot" in p else p["kolumn"]
@@ -338,5 +430,5 @@ def kontrollera(dokument):
                                            orsak=f"raden hänvisar till noterna {', '.join(nummer)} och ingen av dem "
                                                  "har en summarad med beloppet"))
                     continue
-                ut.extend(_kontrollera_post(dokument, ar, fg, a, t, r, nummer[0], noter, rubriker, flera))
+                ut.extend(_kontrollera_post(dokument, ar, fg, a, t, r, nummer[0], noter, rubriker, enheter, flera))
     return ut + flera_poster.kontrollera(dokument, ar, fg, noter)
