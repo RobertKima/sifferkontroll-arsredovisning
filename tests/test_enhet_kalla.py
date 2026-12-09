@@ -79,7 +79,8 @@ def test_ek_i_kr_utan_enhet_och_rakningarna_i_tkr_ger_inga_avvikelser(tmp_path):
     assert (utg["beraknat"], utg["enhetsbyte"]) == (5_265_000, "kr mot tkr")
     assert "5 265 tkr = 5 265 000 kr" in utg["anmarkning"] and "anger ingen enhet" in utg["anmarkning"], utg
     ek = [c for c in res["belopp"] if c["avsnittstyp"] == "eget_kapital"]
-    assert ek and all(c["status"] == "stammer" for c in ek), [c for c in ek if c["status"] != "stammer"]
+    # avprickade: prövade, eller termer i tabellens summor (bara i summa, issue #43)
+    assert ek and all(c["status"] in ("stammer", "bara_i_summa") for c in ek), [c for c in ek if c["status"] not in ("stammer", "bara_i_summa")]
 
 
 def test_ek_i_kr_med_rubrik_och_rakningarna_i_tkr(tmp_path):

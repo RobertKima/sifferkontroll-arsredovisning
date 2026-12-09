@@ -10,7 +10,8 @@ from sifferkontroll.konvertering import konvertera
 
 AR = KORPUS / "k2-testpaket" / "arsredovisning_2026.txt"
 FJOL = KORPUS / "k2-testpaket" / "fg_arsredovisning_2025.txt"
-FARG = {"stammer": rapport.GRON, "avviker": rapport.ROD, "ej_kontrollerad": rapport.GRA}
+FARG = {"stammer": rapport.GRON, "avviker": rapport.ROD, "ej_kontrollerad": rapport.GRA,
+        "bara_i_summa": rapport.RANDIG}
 
 
 @pytest.fixture(scope="module")
@@ -35,7 +36,9 @@ def test_oversikten_har_antalen(testpaket):
     varden = {ws.cell(row=r, column=1).value: ws.cell(row=r, column=3).value for r in range(1, 40)}
     s = res["sammanfattning"]
     assert varden["Belopp i årsredovisningen"] == s["belopp_totalt"]
-    assert varden["Belopp som stämmer"] == s["belopp_avprickade"]
+    assert varden["Belopp som är prövade och stämmer"] == s["belopp_provade"]  # issue #43
+    assert varden["Belopp bara i summa"] == s["belopp_bara_i_summa"]
+    assert varden["Avprickade belopp tillsammans"] == s["belopp_avprickade"]
     assert varden["Belopp som avviker"] == s["belopp_avviker"] == 6
     assert varden["Belopp som inte kunde kontrolleras (helt)"] == s["belopp_ej_kontrollerade"]
     texter = [ws.cell(row=r, column=1).value for r in range(1, ws.max_row + 1)]
@@ -56,7 +59,8 @@ def test_varje_belopp_har_fargen_for_sin_status(testpaket):
                 if c.fill.fgColor.rgb[-6:] == rapport.GRA:
                     assert c.comment.text.startswith(("Ej kontrollerat:", "Ej helt kontrollerat:"))  # issue #45
     s = res["sammanfattning"]
-    assert sett.get(rapport.GRON, 0) == s["belopp_avprickade"]
+    assert sett.get(rapport.GRON, 0) == s["belopp_provade"]  # issue #43: termer i summor har egen markering
+    assert sett.get(rapport.RANDIG, 0) == s["belopp_bara_i_summa"]
     assert sett.get(rapport.ROD, 0) == s["belopp_avviker"]
     assert sett.get(rapport.GRA, 0) == s["belopp_ej_kontrollerade"]
 

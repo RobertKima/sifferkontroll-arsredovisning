@@ -172,7 +172,8 @@ def test_flera_poster_summan_mot_texten_stammer(tmp_path):
     assert "mot beloppet i texten" in s4[0]["text"] and s4[0]["angivet"] == 1_250_000
     rader = [c for c in _celler(res, "Övriga skulder till kreditinstitut") if c["avsnittstyp"] == "noter"
              and c["kolumn"] == 0]
-    assert {c["status"] for c in rader} == {"stammer"}  # notens rader är avstämda mot textens belopp
+    # notens rader ingår i summan som stämmer mot textens belopp, men är inte prövade var för sig (issue #43)
+    assert {c["status"] for c in rader} == {"bara_i_summa"}
 
 
 def test_flera_poster_summan_skild_fran_texten_avviker(tmp_path):

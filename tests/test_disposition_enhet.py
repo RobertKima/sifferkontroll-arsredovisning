@@ -74,7 +74,8 @@ def test_disposition_i_kr_och_balansrakning_i_tkr_ger_inga_avvikelser(tmp_path):
     assert "5 265 tkr = 5 265 000 kr" in bal["anmarkning"], bal["anmarkning"]
     assert "dispositionens text anger kr" in bal["anmarkning"], bal["anmarkning"]
     disp = [c for c in res["belopp"] if c["avsnittstyp"] == "resultatdisposition"]
-    assert disp and all(c["status"] == "stammer" for c in disp), [c for c in disp if c["status"] != "stammer"]
+    # avprickade: prövade, eller termer i dispositionens summor (bara i summa, issue #43)
+    assert disp and all(c["status"] in ("stammer", "bara_i_summa") for c in disp), [c for c in disp if c["status"] not in ("stammer", "bara_i_summa")]
 
 
 def test_disposition_utan_angiven_enhet_far_enheten_som_raderna_stammer_i(tmp_path):

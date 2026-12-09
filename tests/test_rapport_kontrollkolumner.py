@@ -23,7 +23,7 @@ from sifferkontroll.konvertering import konvertera
 KOD = re.compile(r"\bS[1-9]\b")
 AR = rapport.FORSTA_BELOPPSKOLUMN + 4  # k2-testpaketets bredaste tabell har fyra beloppskolumner
 JMF = AR + 1  # kontrollkolumnerna står direkt efter den sista beloppskolumnen
-STATUSORD = {rapport.GRON: ("Stämmer",), rapport.ROD: ("Avviker",),
+STATUSORD = {rapport.GRON: ("Stämmer",), rapport.ROD: ("Avviker",), rapport.RANDIG: ("Bara i summa",),
              rapport.GRA: ("Ej kontrollerat", "Ej helt kontrollerat")}
 
 
@@ -61,7 +61,8 @@ def test_rubrikerna_i_en_tabell_med_tva_ar(ws):
 
 def test_kundfordringar_avviker_bara_i_jamforelsearet(ws):
     rad = _rader(ws, "Kundfordringar", sida=4)[0]
-    assert rad[AR - 1].value == "Stämmer: ingår i summan Summa kortfristiga fordringar."
+    assert rad[AR - 1].value == ("Bara i summa: ingår i summan Summa kortfristiga fordringar, som stämmer. Beloppet "
+                                 "är inte prövat mot något annat.")  # issue #43
     assert rad[JMF - 1].value == ("Avviker (mot fjolårets årsredovisning): står 1 100 000, beräknat 1 080 000, "
                                   "differens 20 000. Det här prövades och stämde: ingår i summan Summa kortfristiga "
                                   "fordringar.")

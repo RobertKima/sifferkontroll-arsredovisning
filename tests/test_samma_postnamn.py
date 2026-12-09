@@ -73,10 +73,12 @@ def test_not_som_summerar_bada_raderna_ger_inga_avvikelser(tmp_path):
     for k in s4:
         assert "Långfristiga skulder" in k["anmarkning"] and "Kortfristiga skulder" in k["anmarkning"], k
         assert k["beraknat"] == k["angivet"]
-    # balansraderna och notens summarad blir gröna
-    for namn in ("Skulder till kreditinstitut", "Summa skulder till kreditinstitut"):
-        celler = [c for c in res["belopp"] if c["text"] == namn]
-        assert celler and all(c["status"] == "stammer" for c in celler), celler
+    # notens summarad blir grön; balansraderna ingår i summan som stämmer mot noten men är inte prövade var för sig
+    # (issue #43)
+    celler = [c for c in res["belopp"] if c["text"] == "Summa skulder till kreditinstitut"]
+    assert celler and all(c["status"] == "stammer" for c in celler), celler
+    celler = [c for c in res["belopp"] if c["text"] == "Skulder till kreditinstitut"]
+    assert celler and all(c["status"] == "bara_i_summa" for c in celler), celler
 
 
 def test_rapporten_namnger_raderna_som_raknades_ihop(tmp_path):
