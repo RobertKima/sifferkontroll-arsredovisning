@@ -83,7 +83,9 @@ def test_testpaketets_kanda_fel_hittas_i_skannade_pdfer(tmp_path, capsys):
     """Hela kedjan via kommandot: båda åren skannade, läsningarna lika."""
     for fil, namn in [("arsredovisning_2026.txt", "ar"), ("fg_arsredovisning_2025.txt", "fjol")]:
         skannad_pdf(text("k2-testpaket", fil), tmp_path / f"{namn}.pdf")
-    argv = [str(tmp_path / "ar.pdf"), "--fjolar", str(tmp_path / "fjol.pdf"), "--avlasning", str(tmp_path / "avl"),
+    # --avlas-fjolar: fjolårets skannade sidor läses bara av när användaren väljer det (issue #42)
+    argv = [str(tmp_path / "ar.pdf"), "--fjolar", str(tmp_path / "fjol.pdf"), "--avlas-fjolar",
+            "--avlasning", str(tmp_path / "avl"),
             "--rapport", str(tmp_path / "rapport.xlsx")]
     assert main(argv) == 5
     for fil, namn in [("arsredovisning_2026.txt", "ar"), ("fg_arsredovisning_2025.txt", "fjol")]:

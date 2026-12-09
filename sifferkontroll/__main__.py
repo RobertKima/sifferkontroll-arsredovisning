@@ -8,8 +8,13 @@ Användning:
 Har en pdf skannade sidor läses de av först (avlasning.py): körningen tar ut sidbilderna, skriver vilka läsningar
 som behövs och slutar med slutkod 5. När läsningarna finns ger samma kommando kontrollen.
 
+Är fjolårets fil skannad (eller har bara en signeringsstämpel i textlagret) läses den inte av om inte --avlas-fjolar
+anges: årets kontroller körs och rapporten skrivs, S8 uteblir med ett skäl, och utskriften säger hur många sidor det
+är och hur de läses av. Årets egen fil måste alltid läsas av om den är skannad.
+
 Slutkod 0: inga avvikelser. 1: minst en avvikelse. 3: filen gick inte att läsa (orsaken skrivs ut). 5: skannade
-sidor behöver läsas av (vilka och hur skrivs ut).
+sidor behöver läsas av (vilka och hur skrivs ut). 6: klart och inga avvikelser, men utan jämförelse med fjolåret
+(fjolårets fil är skannad och lästes inte av). Avviker något ges 1 också när jämförelsen uteblev.
 """
 import argparse
 import json
@@ -40,6 +45,8 @@ def sammanfattning(dok, res):
         rader.append(lag)
     if res.get("fjolar"):
         rader.append(f"Jämförelsetalen kontrolleras mot {Path(res['fjolar']).name}.")
+    if res.get("fjolar_ej_last"):
+        rader.append(f"OBS: {res['fjolar_ej_last']}")
     for anm in res.get("anmarkningar", []):
         rader.append(f"Att notera: {anm}.")
     rader.append(f"Belopp: {s['belopp_totalt']}, avprickade {s['belopp_avprickade']}, avviker {s['belopp_avviker']}, "
@@ -59,11 +66,15 @@ def sammanfattning(dok, res):
     return "\n".join(rader)
 
 
-def _dokument(fil, bas, saknas):
-    """dokument/1 för filen. Har den skannade sidor utan färdig avläsning läggs de till i saknas och None returneras."""
+def _dokument(fil, bas, saknas, hoppa_over=None):
+    """dokument/1 för filen. Har den skannade sidor utan färdig avläsning läggs de till i saknas och None returneras.
+    hoppa_over (en lista): skannad fil som inte ska läsas av; den läggs i listan i stället för i saknas."""
     inl = las(fil)
     if not inl.skannade_sidor:
         return konvertera(inl)
+    if hoppa_over is not None:
+        hoppa_over.append((fil, len(inl.skannade_sidor)))
+        return None
     mapp = avlasning.mapp_for(fil, bas)
     upp = avlasning.forbered(inl, mapp)
     kvar = avlasning.saknade(upp, mapp)
@@ -93,12 +104,20 @@ def _skannade(saknas):
     return "\n".join(rader)
 
 
+def _fjolar_ej_last(fil, antal):
+    return (f"Fjolårets fil är skannad och har inte lästs av ({Path(fil).name}, {antal} sidor). Jämförelsen med "
+            "fjolåret (S8) gjordes inte och jämförelsetalen är inte kontrollerade mot fjolåret. Vill du läsa av "
+            "fjolårets sidor (två läsningar per sida), kör samma kommando med --avlas-fjolar")
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(prog="sifferkontroll", description="Sifferkontroll av en årsredovisning.")
     ap.add_argument("fil")
     ap.add_argument("--fjolar", help="fjolårets årsredovisning, för kontrollen av jämförelsetalen (S8)")
+    ap.add_argument("--avlas-fjolar", action="store_true",
+                    help="läs av fjolårets skannade sidor (annars hoppas jämförelsen med fjolåret över)")
     ap.add_argument("--rapport", help="skriv Excel-rapporten (utkast) hit")
     ap.add_argument("--avlasning", help="mapp för avläsningen av skannade sidor (standard: filens egen mapp)")
     ap.add_argument("--dokument", help="skriv det konverterade dokumentet (dokument/1) hit")
@@ -107,14 +126,17 @@ def main(argv=None):
     try:
         saknas = []
         dok = _dokument(a.fil, a.avlasning, saknas)
-        fjol = _dokument(a.fjolar, a.avlasning, saknas) if a.fjolar else None
+        hoppad = []
+        fjol = (_dokument(a.fjolar, a.avlasning, saknas, None if a.avlas_fjolar else hoppad)
+                if a.fjolar else None)
     except LasFel as e:
         print(f"Filen går inte att läsa ({e.kod}): {e.text}")
         return 3
     if saknas:
         print(_skannade(saknas))
         return 5
-    res = kontroller.kor(dok, fjolar=fjol)
+    skal = _fjolar_ej_last(*hoppad[0]) if hoppad else None
+    res = kontroller.kor(dok, fjolar=fjol, fjolar_skal=skal)
     if a.dokument:
         Path(a.dokument).write_text(json.dumps(dok, ensure_ascii=False, indent=1), encoding="utf-8")
     if a.ut:
@@ -124,7 +146,9 @@ def main(argv=None):
     print(sammanfattning(dok, res))
     if a.rapport:
         print(f"Rapport (utkast): {Path(a.rapport).resolve()}")
-    return 1 if res["sammanfattning"]["avvikelser"] else 0
+    if res["sammanfattning"]["avvikelser"]:
+        return 1
+    return 6 if skal else 0
 
 
 if __name__ == "__main__":

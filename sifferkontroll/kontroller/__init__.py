@@ -44,13 +44,15 @@ def _inblandade(k):
     return egen, delar
 
 
-def _standardskal(avsnittstyp, fjolar):
+def _standardskal(avsnittstyp, fjolar, fjolar_skal=None):
     if avsnittstyp == "flerarsoversikt" and not fjolar:
+        if fjolar_skal:
+            return f"äldre år i flerårsöversikten kontrolleras mot fjolårets årsredovisning: {fjolar_skal}"
         return "äldre år i flerårsöversikten kontrolleras mot fjolårets årsredovisning, som inte angavs"
     return "ingen kontroll omfattar beloppet"
 
 
-def _avprickning(dokument, kontroller, fjolar=None):
+def _avprickning(dokument, kontroller, fjolar=None, fjolar_skal=None):
     """Status per belopp: "avviker" när det är beloppet som kontrolleras i en kontroll som avviker; "stammer" när
     beloppet ingår i en kontroll som stämmer (som summa, del av den eller motpart) och ingen annan kontroll av det
     avviker eller inte kunde göras; annars "ej_kontrollerad" med skäl (och vilka kontroller som ändå stämde). Grönt
@@ -103,13 +105,15 @@ def _avprickning(dokument, kontroller, fjolar=None):
                             skal[0] = (f"stämmer i {', '.join(dict.fromkeys(stamde[n]))}, men inte allt kunde "
                                        f"kontrolleras: {skal[0]}")
                         cl["orsak"] = "; ".join(skal) or ("beloppet kunde inte läsas säkert" if c["osaker"]
-                                                          else _standardskal(a["typ"], fjolar))
+                                                          else _standardskal(a["typ"], fjolar, fjolar_skal))
                     celler.append(cl)
     return celler
 
 
-def kor(dokument, valda=None, fjolar=None):
-    """Kör kontrollerna (alla, eller koderna i valda). fjolar = fjolårets årsredovisning som dokument/1, för S8."""
+def kor(dokument, valda=None, fjolar=None, fjolar_skal=None):
+    """Kör kontrollerna (alla, eller koderna i valda). fjolar = fjolårets årsredovisning som dokument/1, för S8.
+    fjolar_skal = varför fjolåret angavs men inte kunde användas (skannad fil som inte lästs av): S8 redovisas då
+    som kan_ej_kontrolleras med det skälet, och beloppen får samma status som utan fjolår."""
     kontroller = []
     for kod, fn in KONTROLLER.items():
         if valda is not None and kod not in valda:
@@ -118,7 +122,9 @@ def kor(dokument, valda=None, fjolar=None):
             kontroller.extend(fn(dokument, fjolar=fjolar))
         else:
             kontroller.extend(fn(dokument))
-    celler = _avprickning(dokument, kontroller, fjolar)
+    if fjolar_skal and (valda is None or "S8" in valda):
+        kontroller.append(jamforelse._overgripande("Jämförelsen med fjolårets årsredovisning", fjolar_skal))
+    celler = _avprickning(dokument, kontroller, fjolar, fjolar_skal)
     antal = Counter(k["status"] for k in kontroller)
     anmarkningar = []
     if fjolar and (dokument.get("enhet") or "kr") != (fjolar.get("enhet") or "kr"):
@@ -136,6 +142,7 @@ def kor(dokument, valda=None, fjolar=None):
         "schema": "kontroller/1",
         "kalla": dokument["kalla"],
         "fjolar": fjolar["kalla"] if fjolar else None,
+        "fjolar_ej_last": fjolar_skal,
         "kontroller": kontroller,
         "belopp": celler,
         "anmarkningar": anmarkningar,
