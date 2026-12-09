@@ -8,7 +8,8 @@ Flikar:
    som inte kunde kontrolleras, med länk till beloppet.
 2. Årsredovisning: delarna och tabellerna i dokumentets ordning med årets och fjolårets belopp som de står. Grönt =
    allt som prövades stämmer, rött = avviker (beräknat värde i kommentaren), grått = inte kontrollerat eller inte
-   helt kontrollerat (skälet i kommentaren).
+   helt kontrollerat (skälet i kommentaren). Efter beloppen två kontrollkolumner (issue #44): vad som prövades för
+   årets belopp och utfallet, och detsamma för jämförelseåret, så att man inte behöver öppna kommentarerna.
 3. Kontroller: varje kontroll som kördes, för den som vill se hur ett belopp prickades av.
 
 Varje färgat belopp har en kommentar som börjar med kontrollens namn i klartext och säger vad beloppet jämfördes med.
@@ -26,6 +27,7 @@ from openpyxl.utils import get_column_letter
 
 from . import __version__
 from .belopp import formatera
+from .kontroller.gemensamt import dokumentets_ar, kolumnens_ar
 
 UTKAST = ("UTKAST. Underlag för den ansvariga medarbetarens granskning. Rapporten intygar inte att årsredovisningen "
           "är korrekt och bildar ingen revisionsuppfattning.")
@@ -166,14 +168,73 @@ def _meningar(skal):
     return ". ".join([ut[0]] + [s[0].upper() + s[1:] for s in ut[1:]]) + "." if ut else ""
 
 
-def _ej_kontrollerat(b, berorda, nyckel):
+def _det_som_stamde(berorda, nyckel):
+    stamde = _vad_som_stamde(berorda, nyckel)
+    return f"Det här prövades och stämde: {_utan_koder(stamde).rstrip('.')}." if stamde else ""
+
+
+def _ej_kontrollerat(b, berorda, nyckel, mellan="\n\n"):
     """Kommentaren till ett grått belopp (issue #45): skälet först, sedan det som prövades och stämde som en egen
     mening. Förr stod det som stämde först, och läsaren tog det för verktygets slutsats."""
     skal = _meningar([_utan_koder(s) for s in (b.get("orsaker") or [b.get("orsak")])])
-    stamde = _vad_som_stamde(berorda, nyckel)
+    stamde = _det_som_stamde(berorda, nyckel)
     if not stamde:
         return f"Ej kontrollerat: {skal}"
-    return f"Ej helt kontrollerat: {skal}\n\nDet här prövades och stämde: {_utan_koder(stamde).rstrip('.')}."
+    return f"Ej helt kontrollerat: {skal}{mellan}{stamde}"
+
+
+def _egna_avvikelser(berorda, nyckel):
+    """De avvikande kontrollerna av beloppet själv; annars (tom Totalt, raden markeras) alla avvikande."""
+    return [k for k in berorda if k["status"] == "avviker"
+            and (k.get("tabell"), k.get("rad"), k.get("kolumn")) == nyckel] or \
+        [k for k in berorda if k["status"] == "avviker"]
+
+
+def _kontrolltext(b, berorda, nyckel):
+    """Texten i kontrollkolumnen för ett belopp (issue #44): utfallet först, sedan vad som prövades, i klartext."""
+    if b["status"] == "stammer":
+        text = f"Stämmer: {_utan_koder(_vad_som_stamde(berorda, nyckel)).rstrip('.')}."
+    elif b["status"] == "avviker":
+        delar = []
+        for k in _egna_avvikelser(berorda, nyckel):
+            decimal = isinstance(k.get("angivet"), float)
+            delar.append(f"Avviker ({_utan_koder(_vad(k, nyckel))}): står {_tal(k.get('angivet'), decimal)}, "
+                         f"beräknat {_tal(k.get('beraknat'), decimal)}, differens {_tal(k.get('differens'), decimal)}.")
+        text = " ".join(delar + [_det_som_stamde(berorda, nyckel)]).strip()
+    else:
+        text = _ej_kontrollerat(b, berorda, nyckel, mellan=" ")
+    if b.get("avlast") and b["status"] != "ej_kontrollerad":
+        text += " Avläst från en skannad sida: två läsningar gav samma belopp."
+    return text
+
+
+def _kontrollkolumner(t, ar):
+    """Vilken kontrollkolumn (0 = årets belopp, 1 = jämförelseåret) varje beloppskolumn i tabellen hör till, vilka
+    kontrollkolumner som får en rad per beloppskolumn med kolumnens namn först, och rubrikerna (issue #44).
+
+    - Har tabellen årsrubriker gäller de: årets år till den första, alla tidigare år till den andra. I
+      flerårsöversikten står alltså jämförelseåret och de äldre åren i samma kolumn, en rad per år med året först;
+      de äldre åren prövas som jämförelseåret, mot fjolårets årsredovisning.
+    - Utan årsrubriker och med högst två kolumner: den första är årets, den andra jämförelseåret (samma regel som
+      kontrollerna).
+    - Utan årsrubriker och med fler kolumner (eget kapital-tabellen, en kolumn per post): året står i raden, inte i
+      kolumnen. Allt i den första kontrollkolumnen, en rad per kolumn med kolumnens namn först. Vilket år en rad gäller
+      gissas inte."""
+    kol = t["kolumner"]
+    arsrubrik = {k["index"]: kolumnens_ar(k["namn"]) for k in kol}
+    if any(arsrubrik.values()):
+        arets = ar if ar in arsrubrik.values() else max(a for a in arsrubrik.values() if a)
+        till = {i: (0 if a == arets else 1) for i, a in arsrubrik.items() if a and a <= arets}
+        till.update({i: 0 for i, a in arsrubrik.items() if not a or a > arets})
+    elif len(kol) <= 2:
+        till = {k["index"]: n for n, k in enumerate(kol)}
+    else:
+        return {k["index"]: 0 for k in kol}, {0}, ["Kontroll per kolumn", None]
+    prefix = {n for n in (0, 1) if sum(1 for v in till.values() if v == n) > 1}
+    rubriker = ["Kontroll av årets belopp",
+                "Kontroll av jämförelseåret och tidigare år" if sum(1 for v in till.values() if v == 1) > 1
+                else "Kontroll av jämförelseåret" if 1 in till.values() else None]
+    return till, prefix, rubriker
 
 
 def _rubrikrad(ws, rad, varden, farg=RUBRIKFARG, fet=True):
@@ -194,16 +255,19 @@ def _arsredovisning(wb, dok, res):
     """Fliken som speglar årsredovisningen. Returnerar {(tabell, rad, kolumn): cellreferens}."""
     ws = wb.create_sheet("Årsredovisning")
     maxkol = max([len(t["kolumner"]) for a in dok["avsnitt"] if a.get("kontrolleras") for t in a["tabeller"]] or [2])
-    sista = FORSTA_BELOPPSKOLUMN + maxkol
+    sista = FORSTA_BELOPPSKOLUMN + maxkol + 1  # två kontrollkolumner efter den sista beloppskolumnen
+    ar = dokumentets_ar(dok)
     _utkastrad(ws, sista)
     ws.column_dimensions["A"].width = 6
     ws.column_dimensions["B"].width = 60
     ws.column_dimensions["C"].width = 6
     for i in range(maxkol):
         ws.column_dimensions[get_column_letter(FORSTA_BELOPPSKOLUMN + i)].width = 16
-    ws.column_dimensions[get_column_letter(sista)].width = 40
-    ws.cell(row=2, column=1, value="Grönt = allt som prövades stämmer, rött = avviker (beräknat värde i kommentaren), "
-                                   "grått = inte kontrollerat eller inte helt kontrollerat (skälet i kommentaren)."
+    for kol in (sista - 1, sista):
+        ws.column_dimensions[get_column_letter(kol)].width = 55
+    ws.cell(row=2, column=1, value="Grönt = allt som prövades stämmer, rött = avviker, grått = inte kontrollerat eller "
+                                   "inte helt kontrollerat. Kontrollkolumnerna till höger säger vad som prövades för "
+                                   "årets belopp och för jämförelseåret; kommentaren i cellen har detaljerna."
             ).font = Font(italic=True)
     status = {(b["tabell"], b["rad"], b["kolumn"]): b for b in res["belopp"]}
     kontroller = res["kontroller"]
@@ -219,7 +283,8 @@ def _arsredovisning(wb, dok, res):
                        for k in t["kolumner"]]
             enhet = t.get("enhet") or "kr"
             huvud = ["Sida", t.get("rubrik") or f"Belopp i {enhet}", "Not"] + kolnamn
-            huvud += [None] * (sista - 1 - len(huvud)) + ["Kontroller"]
+            till, prefix, rubriker = _kontrollkolumner(t, ar)
+            huvud += [None] * (sista - 2 - len(huvud)) + rubriker
             _rubrikrad(ws, rad, huvud, farg=DELFARG)
             rad += 1
             for r in t["rader"]:
@@ -228,7 +293,7 @@ def _arsredovisning(wb, dok, res):
                 if r["typ"] == "rubrik" or r.get("summaord") == "stark":
                     c.font = Font(bold=True)
                 ws.cell(row=rad, column=3, value=r.get("not"))
-                koder = set()
+                texter = ([], [])
                 for cl in r.get("celler", []):
                     x = ws.cell(row=rad, column=FORSTA_BELOPPSKOLUMN + cl["kolumn"])
                     v = cl["varde"]
@@ -243,24 +308,26 @@ def _arsredovisning(wb, dok, res):
                     x.fill = PatternFill("solid", fgColor=FARG[b["status"]])
                     plats[(t["id"], r["nr"], cl["kolumn"])] = f"'Årsredovisning'!{x.coordinate}"
                     berorda = [kontroller[i] for i in b["kontroller"]]
-                    koder.update(k["kontroll"] for k in berorda)
                     nyckel = (t["id"], r["nr"], cl["kolumn"])
+                    text = _kontrolltext(b, berorda, nyckel)
+                    namn = kolnamn[next(n for n, k in enumerate(t["kolumner"]) if k["index"] == cl["kolumn"])]
+                    mal = till.get(cl["kolumn"], 0)
+                    texter[mal].append(f"{namn}: {text}" if mal in prefix else text)
                     if b["status"] == "stammer":
                         _kommentar(x, "\n\n".join(_beskriv_for(k, nyckel) for k in berorda
                                                     if k["status"] == "stammer"))
                     elif b["status"] == "avviker":
-                        egna = [k for k in berorda if k["status"] == "avviker" and k["tabell"] == t["id"]
-                                and k["rad"] == r["nr"] and k["kolumn"] == cl["kolumn"]] or \
-                               [k for k in berorda if k["status"] == "avviker"]
-                        _kommentar(x, "\n\n".join(_beskriv(k) for k in egna))
+                        _kommentar(x, "\n\n".join(_beskriv(k) for k in _egna_avvikelser(berorda, nyckel)))
                     elif b["status"] == "ej_kontrollerad":
                         _kommentar(x, _ej_kontrollerat(b, berorda, nyckel))
                     if b.get("avlast") and b["status"] != "ej_kontrollerad":
                         tillagg = "Avläst från en skannad sida: två oberoende läsningar gav samma belopp."
                         _kommentar(x, (x.comment.text + "\n\n" if x.comment else "") + tillagg)
-                if koder:
-                    c = ws.cell(row=rad, column=sista, value=", ".join(_namn(k) for k in sorted(koder)))
-                    c.alignment = Alignment(wrap_text=True, vertical="top")
+                for n, rader in enumerate(texter):
+                    if rader:
+                        ws.cell(row=rad, column=sista - 1 + n, value="\n".join(rader))
+                for kol in range(1, sista + 1):  # beloppen överst i raden, i höjd med kontrolltexten
+                    ws.cell(row=rad, column=kol).alignment = Alignment(wrap_text=kol >= sista - 1, vertical="top")
                 rad += 1
             rad += 1
     ws.freeze_panes = "A4"
