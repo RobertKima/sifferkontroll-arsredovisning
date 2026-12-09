@@ -24,7 +24,11 @@ PERIOD = re.compile(
     r"|not|noter|kr|tkr|sek|ksek|mkr|msek)$",
     re.I,
 )
-ETIKETT_I_HUVUD = re.compile(r"^(?:belopp(?: i .*)?|(?:t|m)?kr|k?sek|not|\(?(?:t|m)?kr\)?|)$", re.I)
+# En enhet som står i ett eget fält: i kolumnhuvudet ("tkr   2026   2025") eller i raden mellan radnamnet och
+# beloppen ("Nettoomsättning   tkr   22 386"). Den är ingen kolumn och ingen del av radnamnet (issue #20).
+ENHET = r"\(?(?:[tm]?kr|[tkm]?sek|kkr|%|st|kr/(?:kvm|m2|m²))\)?"
+ENHET_I_RAD = re.compile(rf"^{ENHET}$", re.I)
+ETIKETT_I_HUVUD = re.compile(rf"^(?:belopp(?: i .*)?|not|{ENHET}|)$", re.I)
 
 
 @dataclass
@@ -57,6 +61,19 @@ class Rad:
                 break
             delar.append(f.text)
         return " ".join(delar)
+
+    @property
+    def etikett_och_enhet(self):
+        """(etiketten, enheten) när ett enhetsfält står mellan radnamnet och beloppen ("Soliditet   %   61,1"),
+        annars (etiketten, None)."""
+        delar = []
+        for f in self.falt:
+            if f.typ in ("belopp", "not"):
+                break
+            delar.append(f)
+        if len(delar) >= 2 and len(delar) < len(self.falt) and ENHET_I_RAD.match(delar[-1].text):
+            return " ".join(f.text for f in delar[:-1]), delar[-1].text
+        return self.etikett, None
 
     @property
     def beloppsfalt(self):

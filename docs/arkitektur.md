@@ -81,6 +81,19 @@ som ligger högst 3 tecken isär är samma kolumn. Två grupper som aldrig står
 isär slås ihop (kolumner som flyttar sig lite mellan sidor). En första grupp med bara små heltal under rubriken Not
 är notkolumnen. Kolumnens namn tas från kolumnrubriken som står närmast ovanför.
 
+När högerkanterna inte går att lita på (en del program lägger summaraderna eller delraderna i ett annat läge, så
+att klustringen ger fler kolumner än tabellen har) får ordningen på raden avgöra: de rader som har ett belopp i
+varje kolumn ger kolumnernas lägen, och övriga belopp placeras på närmaste läge. Ett belopp som står lika nära två
+kolumner, eller för långt från båda, blir osäkert. Namnger huvudet kolumnerna med text (eget kapital-tabellens
+Aktiekapital, Reservfond ...) räknas rubrikerna i stället för att läggas på läge, eftersom rubrikerna ofta står
+långt till höger om beloppen. Rubriker på två rader slås ihop på läget ("Aktie-" / "kapital"). Är rubrikerna lika
+många som beloppen på de fullständiga raderna får de kolumnerna i ordning; annars får kolumnerna inget namn och
+beloppen kan inte kontrolleras mot balansräkningen.
+
+Ett enhetsfält mellan radnamnet och beloppen ("Nettoomsättning   tkr   22 386", "Soliditet   %   61,1") är ingen
+kolumn och ingen del av radnamnet. Det sparas som radens `enhet`. En rad i en annan kronenhet än tabellen räknas
+inte om och kan inte kontrolleras.
+
 ## Kontrollerna S1–S9
 
 ![Vad kontrollerna jämför](bilder/kontroller.svg)
