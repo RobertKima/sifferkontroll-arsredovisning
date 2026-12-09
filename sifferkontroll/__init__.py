@@ -4,4 +4,4 @@ Kedjan: inläsning (pdf, txt, xlsx) -> konverteringsmotorn (dokument/1) -> siffe
 Alla belopp läses och räknas av kod. Inget steg gissar ett belopp.
 """
 
-__version__ = "0.4.6"
+__version__ = "0.4.7"
