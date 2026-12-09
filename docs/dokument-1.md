@@ -13,7 +13,7 @@ rad. Ett belopp som inte går att tolka säkert får `osaker: true` och en varni
 |---|---|
 | `schema` | `"dokument/1"` |
 | `kalla`, `format` | filen och `pdf`, `excel` eller `text` |
-| `bolag`, `orgnr`, `rakenskapsar` | ur första sidan (`rakenskapsar` = `{start, slut}`), eller `null` |
+| `bolag`, `orgnr`, `rakenskapsar` | ur första sidan (`rakenskapsar` = `{start, slut}`, eller `{start: null, slut: null, ar}` när försättsbladet bara anger årtalet), eller `null` |
 | `enhet` | dokumentets enhet: `kr`, `tkr` eller `mkr` ("Om inte annat särskilt anges ...") |
 | `lagningar` | vad inläsningen lagade i pdf:ens textlager (formulärsidor, felkodade å/ä/ö, stämplar) och vad den tog bort (sidnummer, sidhuvud och sidfot som upprepas på minst hälften av sidorna) |
 | `skannade_sidor` | sidor som bara är bild och inte kunde läsas |
@@ -45,9 +45,9 @@ som upprepas på nästa sida ("Balansräkning" igen) fortsätter samma del.
 |---|---|
 | `id` | `t1`, `t2`, ... unikt i dokumentet |
 | `rubrik`, `not` | notens rubrik och nummer för en nottabell, annars `null` |
-| `enhet` | tabellens enhet: från kolumnrubriken ("Belopp i tkr"), raden före tabellen, delens rubrik eller dokumentet |
+| `enhet` | tabellens enhet: från kolumnrubriken ("Belopp i tkr"), raden före tabellen, delens rubrik, radernas enhetsfält (när alla anger samma) eller dokumentet |
 | `notkolumn` | `true` när tabellen har en kolumn med notnummer |
-| `kolumner` | `{index, namn, hoger}`: beloppskolumnerna från vänster; `namn` från kolumnrubrikerna, `hoger` = högerkantens läge |
+| `kolumner` | `{index, namn, hoger}`: beloppskolumnerna från vänster; `namn` från kolumnrubrikerna (`null` när rubriken inte säkert hör till kolumnen), `hoger` = högerkantens läge |
 | `rader` | se nedan |
 
 Kolumnerna hittas där beloppen står: högerkanterna grupperas, och två grupper som aldrig står på samma rad och
@@ -61,8 +61,9 @@ under rubriken Not är notkolumnen.
 | `nr` | radens nummer i tabellen, från 1 |
 | `sida`, `radnr` | var raden står i filen |
 | `typ` | `rubrik` (text utan belopp) eller `belopp` |
-| `text` | etiketten som den står; en etikett som brutits på två rader är ihopslagen (`skarvad_fran_rad`) |
+| `text` | etiketten som den står, utan radens enhetsfält; en etikett som brutits på två rader är ihopslagen (`skarvad_fran_rad`) |
 | `not` | notnummer som text (`"2"`, `"4, 5"`) eller `null` |
+| `enhet` | bara när raden har ett eget enhetsfält mellan namnet och beloppen: `kr`, `tkr`, `mkr`, `%`, `st`, `kr/kvm` |
 | `summaord` | `stark` (Summa, Totalt), `svag` (Årets resultat, Utgående ..., Redovisat värde) eller `null` |
 | `celler` | `{kolumn, text, varde, osaker}` per belopp; en tom cell finns inte med, ett tankstreck är 0 |
 

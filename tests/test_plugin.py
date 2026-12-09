@@ -1,5 +1,6 @@
 """Claude Code-pluginet: manifesten, skillen, kommandot och skriptet som startar kedjan."""
 import json
+import os
 import re
 import subprocess
 import sys
@@ -36,7 +37,7 @@ def test_skriptet_kor_hela_kedjan(tmp_path):
     skript = ROT / "skills" / "sifferkontroll" / "scripts" / "kor.py"
     r = subprocess.run([sys.executable, str(skript), str(tmp_path / "arsredovisning_2026.txt"), "--fjolar",
                         str(tmp_path / "fg_arsredovisning_2025.txt")], cwd=tmp_path, capture_output=True,
-                       encoding="utf-8")
+                       encoding="utf-8", env={**os.environ, "SIFFERKONTROLL_UTMAPP": str(tmp_path)})
     assert r.returncode == 1, r.stdout + r.stderr
     assert "AVVIKER S8" in r.stdout
     assert (tmp_path / "arsredovisning_2026_sifferkontroll_UTKAST.xlsx").exists()

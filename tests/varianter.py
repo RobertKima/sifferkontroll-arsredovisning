@@ -7,7 +7,8 @@ tankstreck för noll. Dessutom det som skiljer i Accrus systemkartläggning 2026
 signeringsverktyg): smala mellanslag som tusentalsavgränsare, belopp utan tusentalsavgränsare, typografiskt minus,
 sidfot med signerings-id och sidnummer (Verified, Oneflow m.fl.) och en bifogad signeringssida med logg. Och från
 piloten: sidhuvud med bolagsnamn, organisationsnummer och "Årsredovisning 2026" på varje sida. Alla bolag och
-personer är påhittade.
+personer är påhittade. Pilotfilernas kolumnmönster (issue #17, #21): summarader upp till 58 tecken längre till höger
+än delraderna, och radgrupper som flyttas olika mycket.
 """
 import random
 import re
@@ -86,6 +87,54 @@ def summaindrag(text, delta=45):
             continue
         lucka = _forsta_lucka_fore(rad, falt[0].start)
         ut.append(rad[:lucka] + " " * delta + rad[lucka:] if lucka else rad)
+    return "\n".join(ut) + "\n"
+
+
+def _flytta_belopp(rad, delta):
+    """Raden med alla belopp (och notnumret) delta tecken längre till höger."""
+    falt = _beloppsfalt(rad)
+    lucka = _forsta_lucka_fore(rad, falt[0].start) if falt else None
+    return rad[:lucka] + " " * delta + rad[lucka:] if lucka and delta else rad
+
+
+def _belopp_utom_not(rad):
+    falt = [f for f in _beloppsfalt(rad) if f.typ == "belopp"]
+    if len(falt) >= 2 and re.fullmatch(r"\d{1,2}", falt[0].text):
+        falt = falt[1:]  # notnumret
+    return falt
+
+
+RESULTATRAD = re.compile(r"^(?:rörelseresultat|resultat (?:efter|före) )", re.IGNORECASE)
+
+
+def summaindrag_grupper(text, delar=(0, 12, 4, 9), summor=(45, 58, 47, 52), resultat=30):
+    """Pilotmönstret i #17 hårdare än summaindrag: radgrupperna flyttas olika mycket. Delraderna i varje grupp
+    (raderna mellan två summarader) får nästa förskjutning i delar, summaraderna nästa i summor (upp till 58
+    tecken, pilotfilernas största) och nettoraderna i resultaträkningen (Rörelseresultat, Resultat efter
+    finansiella poster) resultat. Pilotens högerkanter för en och samma kolumn låg mellan tecken 96 och 154:
+    delrader 96-109, summor 152-154. Bara tabeller med ett eller två år (rader med högst två belopp utöver
+    notnumret) flyttas: pilotmönstret sågs där, och i en tabell med fyra kolumner tätt intill varandra hamnar en
+    delrad som flyttas tolv tecken under grannkolumnen även för en människa."""
+    from sifferkontroll.konvertering.motor import summaord
+
+    ut, grupp, nsumma, idelar = [], 0, 0, 0
+    for rad in text.splitlines():
+        if SIDA.match(rad) or not _beloppsfalt(rad) or len(_belopp_utom_not(rad)) > 2:
+            ut.append(rad)
+            continue
+        etikett = tolka_rad(1, 1, rad).etikett
+        if summaord(etikett) == "stark":
+            ut.append(_flytta_belopp(rad, summor[nsumma % len(summor)]))
+            nsumma += 1
+            grupp = 1
+        elif RESULTATRAD.match(etikett.strip()):
+            ut.append(_flytta_belopp(rad, resultat))
+            grupp = 1
+        else:
+            if grupp:  # första delraden efter en summa: ny grupp
+                idelar += 1
+                grupp = 0
+            ut.append(_flytta_belopp(rad, delar[idelar % len(delar)]))
     return "\n".join(ut) + "\n"
 
 
@@ -303,6 +352,8 @@ def signeringssida(text):
 VARIANTER = {
     "kolumnskift": lambda t: kolumnskift(t, "EGET KAPITAL OCH SKULDER", 7),
     "summaindrag": summaindrag,
+    "summaindrag_58": lambda t: summaindrag(t, 58),
+    "summaindrag_grupper": summaindrag_grupper,
     "jitter": jitter,
     "utan_minus": utan_minus,
     "parentes": parentes_for_minus,

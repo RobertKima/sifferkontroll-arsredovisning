@@ -15,7 +15,10 @@ def skala_textmatris(sokvag, mal, k=10.56):
     """Skriver om pdf:en så att teckenstorleken blir 1/k och textmatrisen skalar med k i stället: samma
     uppställning, satt som de pdf:er en del bokslutsprogram gör ("/TT1 1 Tf" med "10.56 0 0 10.56 x y Tm").
     Geometrin är densamma, bara skriven på ett annat sätt. Används för att pröva att inläsningen räknar om den
-    (issue #16)."""
+    (issue #16).
+
+    Med k=None blir varje teckenstorlek 1 och textmatrisen bär storleken, som i pilotfilen: rubriker i 15,36
+    och 11,52, brödtext i 10,56, alla med "/TT1 1 Tf". Då skalar matriserna olika på samma sida (issue #21)."""
     import pypdf
     from pypdf.generic import ContentStream, FloatObject, NameObject
 
@@ -24,10 +27,20 @@ def skala_textmatris(sokvag, mal, k=10.56):
     for sida in r.pages:
         ops = ContentStream(sida.get_contents(), None).operations
         nya = []
+        storlek = 1.0
         for operander, op in ops:
+            if k is None:
+                if op == b"Tf" and len(operander) == 2:
+                    storlek = float(operander[1])
+                    nya.append(([operander[0], FloatObject(1)], op))
+                    continue
+                if op == b"TL" and len(operander) == 1:
+                    nya.append(([FloatObject(float(operander[0]) / storlek)], op))
+                    continue
+            kk = storlek if k is None else k
             if op == b"Tm" and len(operander) == 6:
                 a, b, c, d, e, f = (float(v) for v in operander)
-                nya.append(([FloatObject(a * k), FloatObject(b), FloatObject(c), FloatObject(d * k),
+                nya.append(([FloatObject(a * kk), FloatObject(b), FloatObject(c), FloatObject(d * kk),
                              FloatObject(e), FloatObject(f)], op))
             elif op == b"Tf" and len(operander) == 2:
                 nya.append(([operander[0], FloatObject(float(operander[1]) / k)], op))
@@ -44,7 +57,39 @@ def skala_textmatris(sokvag, mal, k=10.56):
     return mal
 
 
-def bygg_pdf(text, sokvag, typsnitt="Helvetica", storlek=8.5):
+def som_formular(sokvag, mal, matris=(1.04, 0, 0, 1.04, 0, 0.79)):
+    """Lägger varje sidas innehåll i ett formulärobjekt som sidan ritar med en matris nära identitet, som
+    pilotfilen i issue #16 (/Fm1 Do med [1.04 0 0 1.04 0 0.79])."""
+    import pypdf
+    from pypdf.generic import (ArrayObject, ContentStream, DecodedStreamObject, DictionaryObject, FloatObject,
+                               NameObject)
+
+    r = pypdf.PdfReader(str(sokvag))
+    w = pypdf.PdfWriter()
+    for sida in r.pages:
+        ny = w.add_page(sida)
+        res = ny["/Resources"].get_object()
+        form = DecodedStreamObject()
+        form.set_data(ny.get_contents().get_data())
+        form.update({
+            NameObject("/Type"): NameObject("/XObject"),
+            NameObject("/Subtype"): NameObject("/Form"),
+            NameObject("/BBox"): ArrayObject([FloatObject(float(v)) for v in ny.mediabox]),
+            NameObject("/Matrix"): ArrayObject([FloatObject(v) for v in matris]),
+            NameObject("/Resources"): res,
+        })
+        ref = w._add_object(form)
+        nyres = DictionaryObject({NameObject("/XObject"): DictionaryObject({NameObject("/Fm1"): ref})})
+        ny[NameObject("/Resources")] = nyres
+        innehall = ContentStream(None, None)
+        innehall.operations = [([], b"q"), ([NameObject("/Fm1")], b"Do"), ([], b"Q")]
+        ny[NameObject("/Contents")] = w._add_object(innehall)
+    with open(str(mal), "wb") as fh:
+        w.write(fh)
+    return mal
+
+
+def bygg_pdf(text, sokvag, typsnitt="Helvetica", storlek=8.5, rubrikstorlek=None, hogerkant=None):
     from reportlab.lib.pagesizes import A4
     from reportlab.pdfgen import canvas
 
@@ -52,18 +97,31 @@ def bygg_pdf(text, sokvag, typsnitt="Helvetica", storlek=8.5):
 
     c = canvas.Canvas(str(sokvag), pagesize=A4)
     bredd, hojd = A4
+    # Bredare layouttext än 140 tecken (indragna summarader) sätts mindre så att den ryms på sidan, som när ett
+    # program sätter summorna längre ut i samma sidbredd. Teckenstorleken följer med, annars skulle etiketterna
+    # skriva över beloppen, vilket ingen pdf gör.
+    langst = max((len(r) for _, rader in _sidor(text) for r in rader), default=0)
+    ppt = PUNKTER_PER_TECKEN * min(1.0, 140 / max(langst, 1))
+    if hogerkant:  # längsta raden slutar här (punkter), så att sidan ryms även när den skalas upp
+        ppt = (hogerkant - VANSTER) / max(langst, 1)
+    skala = min(1.0, ppt / PUNKTER_PER_TECKEN)
+    storlek *= skala
+    rubrikstorlek = rubrikstorlek * skala if rubrikstorlek else None
     for _, rader in _sidor(text):
         y = hojd - 50
+        rubrik = rubrikstorlek
         for rad in rader:
             if rad.strip():
                 r = tolka_rad(1, 1, rad)
+                # Sidans första rad (Balansräkning, Not 3 ...) i rubrikstorlek, när en sådan anges.
+                grad = rubrik if rubrik and len(r.falt) == 1 else storlek
+                rubrik = None
                 for f in r.falt:
+                    c.setFont(typsnitt, grad)
                     if f.typ in ("belopp", "not", "period") and f.start > 20:
-                        c.setFont(typsnitt, storlek)
-                        c.drawRightString(VANSTER + f.slut * PUNKTER_PER_TECKEN, y, f.text)
+                        c.drawRightString(VANSTER + f.slut * ppt, y, f.text)
                     else:
-                        c.setFont(typsnitt, storlek)
-                        c.drawString(VANSTER + f.start * PUNKTER_PER_TECKEN, y, f.text)
+                        c.drawString(VANSTER + f.start * ppt, y, f.text)
             y -= RADHOJD
             if y < 40:
                 break

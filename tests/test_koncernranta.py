@@ -98,3 +98,54 @@ def test_post_som_sjalv_galler_koncernforetag_stammer_som_forut(tmp_path):
                                    ("Summa", "92 000", "104 000")], rr_rad=post))
     s4 = _s4_not7(res)
     assert len(s4) == 2 and all(k["status"] == "stammer" for k in s4), s4
+
+
+# --- Issue #7: 0 i jämförelsekolumnen blir inte grönt av S8 när raden bara är en del av posten ---
+
+HAN_FJOL = text("HAN-REN", "fg_arsredovisning_2025.txt")
+KONCERNRAD = "Räntekostnader som avser skulder till koncernföretag"
+
+
+def _kor_med_fjol(tmp_path, t, fjol=HAN_FJOL):
+    p, f = tmp_path / "ar.txt", tmp_path / "fjol.txt"
+    p.write_text(t, encoding="utf-8")
+    f.write_text(fjol, encoding="utf-8")
+    return kontroller.kor(konvertera(las(p)), fjolar=konvertera(las(f)))
+
+
+def test_koncernrad_med_noll_i_fjol_blir_inte_gron_nar_noten_ar_ny(tmp_path):
+    """Noten finns inte i fjolårets årsredovisning. Jämförelsebeloppet 0 är inte avstämt mot något."""
+    res = _kor_med_fjol(tmp_path, _med_not([(KONCERNRAD, "40 000", "0")]))
+    cs = _celler(res, KONCERNRAD)
+    assert len(cs) == 2 and all(c["status"] == "ej_kontrollerad" for c in cs), cs
+    assert not [k for k in res["kontroller"] if k["status"] == "avviker"]
+
+
+def test_koncernrad_med_noll_i_fjol_blir_inte_gron_nar_raden_ar_ny(tmp_path):
+    """Noten finns båda åren, men raden om koncernföretag är ny i år."""
+    ar = _med_not([("Övriga räntekostnader", "52 000", "104 000"), (KONCERNRAD, "40 000", "0")])
+    fjol = _fjol_med_not([("Övriga räntekostnader", "104 000", "98 000")])
+    res = _kor_med_fjol(tmp_path, ar, fjol)
+    cs = _celler(res, KONCERNRAD)
+    assert len(cs) == 2 and all(c["status"] == "ej_kontrollerad" for c in cs), cs
+    s8 = [k for k in res["kontroller"] if k["kontroll"] == "S8" and KONCERNRAD in k["text"]]
+    assert len(s8) == 1 and "del av posten" in s8[0]["orsak"], s8
+
+
+def test_vanlig_notrad_med_noll_som_saknas_i_fjol_stammer_som_forut(tmp_path):
+    """Nollregeln gäller fortfarande en rad som inte är en del av posten."""
+    ar = _med_not([("Övriga räntekostnader", "52 000", "104 000"), ("Räntekostnader, leasing", "40 000", "0"),
+                   ("Summa", "92 000", "104 000")])
+    fjol = _fjol_med_not([("Övriga räntekostnader", "104 000", "98 000"), ("Summa", "104 000", "98 000")])
+    res = _kor_med_fjol(tmp_path, ar, fjol)
+    s8 = [k for k in res["kontroller"] if k["kontroll"] == "S8" and "leasing" in k["text"]]
+    assert len(s8) == 1 and s8[0]["status"] == "stammer", s8
+
+
+def _fjol_med_not(rader):
+    """Fjolårets HAN-REN med en not 7 under samma rubrik som _med_not ger årets."""
+    t = HAN_FJOL.splitlines()
+    rubrik = next(n for n, r in enumerate(t) if r.startswith("Not 4 "))
+    j = next(n for n, r in enumerate(t) if r.startswith("Bolaget har inga eventualförpliktelser"))
+    t[j + 1:j + 1] = ["", f"Not 7 {RR_RAD}", t[rubrik + 1]] + [_rad(*x) for x in rader]
+    return "\n".join(t) + "\n"

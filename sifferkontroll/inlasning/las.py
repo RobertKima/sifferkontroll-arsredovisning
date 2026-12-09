@@ -32,6 +32,7 @@ class Inlast:
     sidor: list  # [(sidnummer, [rad, ...])]
     lagningar: list = field(default_factory=list)  # vad som lagades i textlagret, en rad per sak
     skannade_sidor: list = field(default_factory=list)
+    sidhuvuden: list = field(default_factory=list)  # texten i sidhuvudet som rensningen tog bort (bolagsnamnet)
 
 
 def _rader(text):
@@ -51,8 +52,8 @@ def _rensa(sidor, lag):
     """Dubbelskriven text, sidnummer och upprepade sidhuvuden och sidfötter bort (rensning.py)."""
     sidor, l1 = rensning.utan_dubbeltext(sidor)
     sidor, l2 = rensning.utan_sidnummer(sidor)
-    sidor, l3 = rensning.utan_sidhuvud(sidor)
-    return sidor, lag + l1 + l2 + l3
+    sidor, l3, huvuden = rensning.utan_sidhuvud_och_texter(sidor)
+    return sidor, lag + l1 + l2 + l3, huvuden
 
 
 def las_text(path: Path) -> Inlast:
@@ -68,8 +69,8 @@ def las_text(path: Path) -> Inlast:
     sidor.append((nr, aktuell))
     sidor = [(n, r) for n, r in sidor if any(x.strip() for x in r)]
     sidor, lag = _utan_stamplar(sidor)
-    sidor, lag = _rensa(sidor, lag)
-    return Inlast(str(path), "text", sidor, lag)
+    sidor, lag, huvuden = _rensa(sidor, lag)
+    return Inlast(str(path), "text", sidor, lag, sidhuvuden=huvuden)
 
 
 def las_pdf(path: Path) -> Inlast:
@@ -86,8 +87,8 @@ def las_pdf(path: Path) -> Inlast:
         skannade = list(k.get("bildsidor", []))
     except Exception:  # klassningen är en varning, inte ett krav för att läsa textsidorna
         skannade = []
-    sidor, lag = _rensa(sidor, [besk] if besk else [])
-    return Inlast(str(path), "pdf", sidor, lag, skannade)
+    sidor, lag, huvuden = _rensa(sidor, [besk] if besk else [])
+    return Inlast(str(path), "pdf", sidor, lag, skannade, huvuden)
 
 
 def _cellvarde(c):

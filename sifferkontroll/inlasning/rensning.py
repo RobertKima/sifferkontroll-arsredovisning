@@ -161,9 +161,16 @@ def _nyckel(rad):
 
 def utan_sidhuvud(sidor):
     """(sidor, lagningar) utan rader som upprepas överst eller nederst på flera sidor (sidhuvud och sidfot)."""
+    ut, lag, _ = utan_sidhuvud_och_texter(sidor)
+    return ut, lag
+
+
+def utan_sidhuvud_och_texter(sidor):
+    """(sidor, lagningar, sidhuvuden): som utan_sidhuvud, och dessutom texten i de borttagna raderna överst på
+    sidorna, en gång var och i den ordning de först stod. Bolagsnamnet står ofta där (issue #18)."""
     n = len(sidor)
     if n < 2:
-        return sidor, []
+        return sidor, [], []
     forekomst, sidnummer = {}, {}
     for s, (_, rader) in enumerate(sidor):
         for kant, i in _kantrader(rader):
@@ -177,8 +184,8 @@ def utan_sidhuvud(sidor):
     upprepade = {k for k, s in forekomst.items() if len(s) >= grans
                  and (all(t is None for t in sidnummer[k]) or len(set(sidnummer[k])) == len(sidnummer[k]))}
     if not upprepade:
-        return sidor, []
-    ut, antal, texter = [], 0, []
+        return sidor, [], []
+    ut, antal, texter, huvuden = [], 0, [], []
     for nr, rader in sidor:
         rader = list(rader)
         for kant, i in _kantrader(rader):
@@ -186,8 +193,10 @@ def utan_sidhuvud(sidor):
                 t = " ".join(rader[i].split())
                 if t not in texter:
                     texter.append(t)
+                if kant == "topp" and t not in huvuden:
+                    huvuden.append(t)
                 rader[i] = ""
                 antal += 1
         ut.append((nr, rader))
     return ut, [f"sidhuvud och sidfot togs bort ({antal} rader: " + "; ".join(t[:60] for t in texter[:3])
-                + ("; …" if len(texter) > 3 else "") + ")"]
+                + ("; …" if len(texter) > 3 else "") + ")"], huvuden

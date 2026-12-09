@@ -21,27 +21,28 @@ def faktor(enhet):
 
 def kolumnens_ar(namn):
     """Året som en kolumnrubrik avser (räkenskapsårets slut): "2026", "2026-12-31", "2025-07-01–2026-06-30",
-    "2025/26" ger 2026. None när rubriken inte anger ett år."""
+    "2025/26" ger 2026. None när rubriken inte anger ett år, och när fältet har flera år utan att vara ett
+    brutet år ("2025-12-31 2024-12-31" är två hopklistrade rubriker): något år väljs aldrig tyst."""
     if not namn:
         return None
     m = re.search(r"((?:19|20)\d\d)\s*/\s*(\d\d)(?!\d)", namn)
     if m:
         return int(m.group(1)[:2] + m.group(2))
     ar = re.findall(r"(?<!\d)((?:19|20)\d\d)(?!\d)", namn)
+    if len(set(ar)) > 1 and not re.search(r"(?<!\d)(?:19|20)\d\d(?:-\d\d-\d\d)?\s*[–—/-]+\s*(?:19|20)\d\d", namn):
+        return None
     return int(ar[-1]) if ar else None
 
 
 def dokumentets_ar(dokument):
-    """Räkenskapsårets slutår, ur första sidan eller resultaträkningens kolumnrubriker."""
-    if dokument.get("rakenskapsar"):
-        return int(dokument["rakenskapsar"]["slut"][:4])
-    for a in dokument["avsnitt"]:
-        if a["typ"] in ("resultatrakning", "balansrakning"):
-            for t in a["tabeller"]:
-                ar = [kolumnens_ar(k["namn"]) for k in t["kolumner"]]
-                if any(ar):
-                    return max(x for x in ar if x)
-    return None
+    """Räkenskapsårets slutår, ur första sidan eller det största årtalet i kolumnrubrikerna i resultat- och
+    balansräkningens alla tabeller."""
+    rar = dokument.get("rakenskapsar")
+    if rar:
+        return int(rar["slut"][:4]) if rar.get("slut") else rar.get("ar")
+    ar = [kolumnens_ar(k["namn"]) for a in dokument["avsnitt"] if a["typ"] in ("resultatrakning", "balansrakning")
+          for t in a["tabeller"] for k in t["kolumner"]]
+    return max((x for x in ar if x), default=None)
 
 
 def kolumn_for_ar(tabell, ar, lage):
@@ -183,6 +184,23 @@ def ref(avsnitt, tabell, rad, ki=None):
     return r
 
 
+KRONOR = ("kr", "tkr", "mkr")
+
+
+def annan_enhet_an_tabellen(t, r):
+    """Orsaken när raden anger en annan kronenhet än tabellen ("Nettoomsättning   Mkr" i en tabell i tkr), annars
+    None. Beloppet räknas inte om på en gissning om vilken enhet som gäller."""
+    e = r.get("enhet")
+    if e in KRONOR and e != (t.get("enhet") or "kr"):
+        return f"raden anger enheten {e}, tabellen {t.get('enhet') or 'kr'}"
+    return None
+
+
+def radens_belopp_ar_kronor(r):
+    """False när raden anger en enhet som inte är kronor (%, st, kr/kvm)."""
+    return r.get("enhet") is None or r.get("enhet") in KRONOR
+
+
 def jamfor_celler(kontroll, a1, t1, r1, k1, a2, t2, r2, k2, text=None, tecken_fritt=False, vad=""):
     """Kontrollera cellen (t1, r1, k1) mot cellen (t2, r2, k2). Tom cell på någon sida ger inget resultat."""
     c1, c2 = cell(r1, k1), cell(r2, k2)
@@ -193,7 +211,11 @@ def jamfor_celler(kontroll, a1, t1, r1, k1, a2, t2, r2, k2, text=None, tecken_fr
         p["jamfort_med"] = vad
     if c1[0] == "osaker" or c2[0] == "osaker":
         return dict(p, status="kan_ej_kontrolleras", orsak="ett av beloppen kunde inte läsas säkert")
-    belopp = ar_belopp(r1["text"], c1[1], c2[1])
+    orsak = annan_enhet_an_tabellen(t1, r1) or annan_enhet_an_tabellen(t2, r2)
+    if orsak:
+        return dict(p, status="kan_ej_kontrolleras", orsak=orsak)
+    belopp = (ar_belopp(r1["text"], c1[1], c2[1]) and radens_belopp_ar_kronor(r1)
+              and radens_belopp_ar_kronor(r2))
     tol = None if belopp else tolerans_avrundning(r1, k1, r2, k2)
     return dict(p, **jamfor(c1[1], t1.get("enhet"), c2[1], t2.get("enhet"), tecken_fritt=tecken_fritt,
                              belopp=belopp, tolerans=tol))
