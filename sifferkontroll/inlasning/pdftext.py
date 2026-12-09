@@ -331,6 +331,104 @@ def _platta_formular(sida):
     return True
 
 
+MINSTA_RIMLIGA_GRAD = 3.0  # punkter: mindre teckenstorlek än så är inte brödtext utan en skalad textmatris
+STORSTA_RIMLIGA_GRAD = 48.0
+MINSTA_MATRISSKALA = 1.5  # under så är matrisen ingen storleksskala
+
+
+def _textmatrisens_skala(operander):
+    """Skalan i en textmatris [a b c d e f] när den bara skalar likformigt, annars None. En matris som lutar,
+    speglar eller skalar x och y olika lämnas orörd: då går textrymden inte att räkna om till enhetsrymd."""
+    if len(operander) != 6:
+        return None
+    a, b, c, d = (float(v) for v in operander[:4])
+    if abs(b) > 1e-6 or abs(c) > 1e-6 or a <= 0 or abs(a - d) > 1e-6:
+        return None
+    return a
+
+
+def _normalisera_textmatris(sida):
+    """Flyttar textmatrisens skala in i teckenstorleken, så att textrymden blir enhetsrymd (0.6.52, pilotfynd:
+    pdf:er som skriver "/TT1 1 Tf" och skalar med "10.56 0 0 10.56 x y Tm").
+
+    pypdf:s layoutläge räknar bredden på ett mellanslag (space_tx) i textrymd, ur teckenstorleken, men mäter
+    avståndet mellan två textbitar (excess_tx) i enhetsrymd. Är textmatrisen skalad blir kvoten dem emellan lika
+    många gånger för stor, och layoutläget skjuter in tiotusentals mellanslag. De långa raderna drar i sin tur ned
+    sidans gemensamma teckenbredd (fixed_char_width räknas ur radernas längd), så alla kolumnlägen blåses upp:
+    en balansräkning fick 24 kolumner i stället för 3.
+
+    Sidan skrivs om bara när varje textmatris har samma likformiga skala och teckenstorlekarna är orimligt små
+    utan den. Geometrin är oförändrad: teckensteg, mellanrum och TJ-justeringar räknas alla mot teckenstorleken
+    gånger matrisens skala, och den produkten står still. True om sidan ändrades."""
+    from pypdf.generic import ContentStream, FloatObject, NameObject, NumberObject
+
+    innehall = sida.get_contents()
+    if innehall is None:
+        return False
+    try:
+        ops = ContentStream(innehall, None).operations
+    except Exception:
+        return False
+
+    skalor, grader = [], []
+    for operander, op in ops:
+        if op == b"Tm":
+            s = _textmatrisens_skala(operander)
+            if s is None:
+                return False  # någon matris går inte att räkna om: rör inte sidan
+            skalor.append(s)
+        elif op == b"Tf" and len(operander) == 2:
+            try:
+                grader.append(float(operander[1]))
+            except (TypeError, ValueError):
+                return False
+    if not skalor or not grader:
+        return False
+    if min(skalor) < MINSTA_MATRISSKALA:
+        return False
+    if max(grader) >= MINSTA_RIMLIGA_GRAD:
+        return False  # teckenstorlekarna är redan rimliga, alltså är matrisen inte ett storleksmått
+    # Sidan får blanda skalor (rubriker sätts ofta i en egen), men varje storlek den ger ska bli rimlig.
+    if not all(MINSTA_RIMLIGA_GRAD <= g * s <= STORSTA_RIMLIGA_GRAD
+               for g in grader if g > 0 for s in (min(skalor), max(skalor))):
+        return False
+
+    def tal(v):
+        v = float(v)
+        return NumberObject(int(v)) if v.is_integer() else FloatObject(round(v, 6))
+
+    # Skalan följer den senaste textmatrisen. Allt som mäts i textrymd räknas om med den, och matrisen får
+    # skalan 1. Flyttningen (e, f) står kvar: den ligger redan i enhetsrymd. TJ-talen rörs inte, de räknas mot
+    # teckenstorleken och följer med av sig själva.
+    I_TEXTRYMD = {b"Td": (0, 1), b"TD": (0, 1), b"TL": (0,), b"Tc": (0,), b"Tw": (0,), b"Ts": (0,)}
+    k = skalor[0]
+    typsnitt = None  # (namn, storleken som den står, före omräkning)
+    nya = []
+    for operander, op in ops:
+        if op == b"Tm":
+            k = _textmatrisens_skala(operander)
+            nya.append(([tal(1), tal(0), tal(0), tal(1), tal(operander[4]), tal(operander[5])], op))
+            if typsnitt is not None:  # samma typsnitt, ny skala: storleken sätts om efter matrisen
+                nya.append(([typsnitt[0], tal(typsnitt[1] * k)], b"Tf"))
+        elif op == b"Tf" and len(operander) == 2:
+            typsnitt = (operander[0], float(operander[1]))
+            nya.append(([typsnitt[0], tal(typsnitt[1] * k)], op))
+        elif op in I_TEXTRYMD:
+            ny = list(operander)
+            for i in I_TEXTRYMD[op]:
+                if i < len(ny):
+                    ny[i] = tal(float(ny[i]) * k)
+            nya.append((ny, op))
+        elif op == b'"' and len(operander) == 3:  # aw ac string "
+            nya.append(([tal(float(operander[0]) * k), tal(float(operander[1]) * k), operander[2]], op))
+        else:
+            nya.append((operander, op))
+    ny = ContentStream(None, None)
+    ny.operations = nya
+    sida[NameObject("/Contents")] = ny
+    return True
+
+
 UTANFOR_MARGINAL = 10  # punkter utanför sidans kant innan text räknas som osynlig
 
 
@@ -681,6 +779,12 @@ def oppna(path):
             continue
     for nr, sida in enumerate(reader.pages, start=1):
         try:
+            if _normalisera_textmatris(sida):
+                lag.setdefault("textmatris", []).append(nr)
+        except Exception:
+            continue
+    for nr, sida in enumerate(reader.pages, start=1):
+        try:
             if _ta_bort_text_utanfor_sidan(sida):
                 lag.setdefault("utanfor", []).append(nr)
         except Exception:
@@ -732,6 +836,8 @@ def beskrivning(reader):
     delar = []
     if lag["formular"]:
         delar.append(f"{len(lag['formular'])} sidor som formulärobjekt lades direkt på sidan")
+    if lag.get("textmatris"):
+        delar.append(f"{len(lag['textmatris'])} sidor med skalad textmatris räknades om till teckenstorlek")
     if lag["typsnitt"]:
         delar.append(f"{lag['typsnitt']} felkodade bokstäver (å, ä, ö) lagades")
     if lag.get("vridna"):

@@ -11,7 +11,7 @@ from sifferkontroll.inlasning import las
 from sifferkontroll.konvertering import konvertera
 
 pytest.importorskip("reportlab")
-from pdfbygge import bygg_pdf  # noqa: E402
+from pdfbygge import bygg_pdf, skala_textmatris  # noqa: E402
 
 
 def _kor_pdf(t, tmp_path, namn="ar.pdf"):
@@ -33,6 +33,26 @@ def test_ren_pdf_ger_inga_larm(bolag, fil, tmp_path):
 def test_pdf_mot_facit(fall, tmp_path):
     dok, _ = _kor_pdf(text(fall, FIL["ar"]), tmp_path)
     _kontrollera_mot_facit(dok, FACIT[fall]["ar"])
+
+
+@pytest.mark.parametrize("bolag,fil", RENA)
+def test_skalad_textmatris_ger_samma_kolumner_och_avprickning(bolag, fil, tmp_path):
+    """En pdf som sätter teckenstorlek 1 och skalar med textmatrisen läses som samma årsredovisning satt på
+    vanligt sätt (issue #16). Utan omräkningen blir layoutradernas bredd tiodubbel och varje belopp får en egen
+    kolumn: balansräkningen fick 24 kolumner i stället för 3."""
+    t = text(bolag, fil)
+    bas_dok, bas = _kor_pdf(t, tmp_path, "bas.pdf")
+    skalad = skala_textmatris(bygg_pdf(t, tmp_path / "rak.pdf"), tmp_path / "skalad.pdf")
+    inlast = las(skalad)
+    assert inlast.lagningar, "ingen lagning alls: textmatrisen räknades inte om"
+    assert any("skalad textmatris" in rad for rad in inlast.lagningar)
+    dok = konvertera(inlast)
+    res = kontroller.kor(dok)
+    fel = [k for k in res["kontroller"] if k["status"] != "stammer"]
+    assert fel == [], [(k["text"], k["status"], k.get("orsak")) for k in fel]
+    assert res["sammanfattning"]["belopp_avprickade"] == bas["sammanfattning"]["belopp_avprickade"]
+    for a, b in zip(dok["avsnitt"], bas_dok["avsnitt"]):
+        assert [len(t_["kolumner"]) for t_ in a["tabeller"]] == [len(t_["kolumner"]) for t_ in b["tabeller"]]
 
 
 def test_planterat_fel_i_pdf(tmp_path):

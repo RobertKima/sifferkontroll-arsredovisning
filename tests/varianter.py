@@ -71,6 +71,24 @@ def kolumnskift(text, rubrik, delta):
     return _text(sidor)
 
 
+def summaindrag(text, delta=45):
+    """Summaraderna läggs delta tecken längre till höger än delraderna, som flera bokslutsprogram gör
+    (pilotfynd: samma kolumn hade högerkanter mellan tecken 96 och 154). Jitter flyttar ett tecken hit och dit;
+    det här flyttar en hel radgrupp, vilket är det som faktiskt spräcker kolumnerna."""
+    from sifferkontroll.konvertering.motor import summaord
+
+    ut = []
+    for rad in text.splitlines():
+        falt = _beloppsfalt(rad)
+        r = tolka_rad(1, 1, rad)
+        if not falt or SIDA.match(rad) or summaord(r.etikett) != "stark":
+            ut.append(rad)
+            continue
+        lucka = _forsta_lucka_fore(rad, falt[0].start)
+        ut.append(rad[:lucka] + " " * delta + rad[lucka:] if lucka else rad)
+    return "\n".join(ut) + "\n"
+
+
 def jitter(text, fro=1):
     """Högerkanterna hamnar en tecken fel här och var, som i pypdf:s layoutläge."""
     rnd = random.Random(fro)
@@ -284,6 +302,7 @@ def signeringssida(text):
 
 VARIANTER = {
     "kolumnskift": lambda t: kolumnskift(t, "EGET KAPITAL OCH SKULDER", 7),
+    "summaindrag": summaindrag,
     "jitter": jitter,
     "utan_minus": utan_minus,
     "parentes": parentes_for_minus,

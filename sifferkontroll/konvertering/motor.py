@@ -319,6 +319,97 @@ def _kluster(punkter):
     return grupper
 
 
+ARTAL_I_RUBRIK = re.compile(r"(?:19|20)\d\d")
+MINSTA_KOLUMNAVSTAND = 2  # tecken mellan två kolumners referenslägen innan de räknas som skilda
+
+
+def _arsrubriker(huvud):
+    """Huvudets fält som namnger år ("2025", "2025-12-31", "2025-01-01 -2025-12-31"), från vänster. Tom lista när
+    huvudet inte namnger åren. Den rad som namnger flest år gäller."""
+    def ar_arsrubrik(f):
+        if f.text.lower() in ("not", "noter") or not ARTAL_I_RUBRIK.search(f.text):
+            return False
+        # Ett blankt årtal ("2026") får typen belopp, ett datum eller en period får typen period.
+        return f.typ == "period" or (f.typ == "belopp" and re.fullmatch(r"(?:19|20)\d\d", f.text))
+
+    basta = []
+    for h in huvud:
+        falt = [f for f in h.falt if ar_arsrubrik(f)]
+        if len(falt) > len(basta):
+            basta = falt
+    return basta
+
+
+def _vanligaste_antalet(rader, notade):
+    """Antalet belopp som de flesta beloppsraderna har, när de är så pass eniga att det säger hur många kolumner
+    tabellen har. Används när huvudet inte namnger åren (resultatdisposition, noter utan årsrubrik). 0 när raderna
+    inte är eniga nog."""
+    antal_per_rad = [len([f for f in r.beloppsfalt if id(f) not in notade]) for r in rader]
+    antal_per_rad = [n for n in antal_per_rad if n]
+    if len(antal_per_rad) < 3:
+        return 0
+    vanligast = max(set(antal_per_rad), key=antal_per_rad.count)
+    if antal_per_rad.count(vanligast) * 2 < len(antal_per_rad):
+        return 0  # ingen majoritet: tabellen är inte så regelbunden att ordningen säger något
+    return vanligast
+
+
+def _ordna_mot_arsrubriker(rader, notade, antal, notlage=None):
+    """Placerar beloppen på årskolumnerna efter ordningen på raden i stället för efter högerkanten.
+
+    Används när högerkanterna inte går att lita på: en del bokslutsprogram lägger summaraderna i en egen
+    indragsnivå, så att samma kolumn får vitt skilda högerkanter (pilotfynd: spannet var 96–154 tecken, med
+    summorna omkring 45 tecken längre till höger än delraderna). Klustringen gör då flera kolumner av en, och
+    summan prövas mot fel rader eller mot inga alls.
+
+    Rader som har lika många belopp som det finns årsrubriker placeras i ordning, och deras högerkanter blir
+    kolumnernas referenslägen. Övriga rader placeras på närmaste referens, och beloppet blir osäkert när det
+    ligger för långt från den för att gå att skilja från grannkolumnen. Inget belopp flyttas och inget gissas:
+    det som inte går att placera säkert blir osäkert och alltså inte kontrollerat.
+
+    Returnerar (placering, referenser) eller None när ordningen inte går att lita på.
+    """
+    pa_rad = [[f for f in r.beloppsfalt if id(f) not in notade] for r in rader]
+    hela = [falt for falt in pa_rad if len(falt) == antal]
+    if len(hela) < 2:
+        return None  # för få fullständiga rader för att veta var kolumnerna ligger
+    referenser = []
+    for i in range(antal):
+        kanter = sorted(falt[i].slut for falt in hela)
+        referenser.append(kanter[len(kanter) // 2])
+    gap = [b - a for a, b in zip(referenser, referenser[1:])]
+    if any(g < MINSTA_KOLUMNAVSTAND for g in gap):
+        return None  # referenslägena skiljer sig inte åt: ordningen säger inget
+    # En ensam kolumn har ingen granne att förväxlas med, så inget belopp blir osäkert av sitt läge.
+    granss = max(MINSTA_KOLUMNAVSTAND, min(gap) / 2) if gap else float("inf")
+
+    def ar_notnummer(f, ensam):
+        """Ett notnummer är ett litet heltal som står till vänster om den första årskolumnen, eller — när det är
+        radens enda fält — under huvudets Not-rubrik. Det senare behövs för nothänvisningen på en rubrikrad
+        ("Långfristiga skulder   11"), som en del program sätter längre åt höger än notnumren i tabellen."""
+        if not _ar_notfalt(f):
+            return False
+        if f.slut < referenser[0] - MINSTA_KOLUMNAVSTAND:
+            return True
+        return bool(ensam and notlage and notlage[0] - 3 <= f.slut <= notlage[1] + 4)
+
+    placering, osakra = {}, []
+    for falt in pa_rad:
+        if falt and len(falt) != antal and ar_notnummer(falt[0], len(falt) == 1):
+            placering[id(falt[0])] = "not"  # notnumret är ingen kolumn (annars blir raden en för lång)
+            falt = falt[1:]
+        if len(falt) == antal:
+            for i, f in enumerate(falt):
+                placering[id(f)] = i
+            continue
+        for f in falt:
+            i = min(range(antal), key=lambda k: abs(referenser[k] - f.slut))
+            placering[id(f)] = i
+            if abs(referenser[i] - f.slut) > granss:
+                osakra.append(f)  # går inte att skilja från grannkolumnen
+    return placering, referenser, osakra
+
+
 def _ar_notfalt(f):
     if f.typ == "not":
         return True
@@ -346,14 +437,47 @@ def _kolumner(tabell, avsnittstyp_):
             if all(p[1] in hoger for p in g) and all(p[2].varde <= 99 for p in g if p[2].typ == "belopp"):
                 notgrupp = 0
     beloppsgrupper = [g for i, g in enumerate(grupper) if i != notgrupp]
-    # kolumnrubriker: fälten i huvudet som inte är etiketten eller Not
-    namn = [[] for _ in beloppsgrupper]
     lagen = [sum(p[0] for p in g) / len(g) for g in beloppsgrupper]
+    # Klustringen gav fler kolumner än tabellen har: högerkanterna går inte att lita på, och ordningen på raden
+    # får avgöra i stället (issue #17).
+    notade = {id(p[2]) for p in grupper[notgrupp]} if notgrupp is not None else set()
+    antal = len(_arsrubriker(huvud))
+    if antal < 2 and not any(_kolumnnamn(huvud, lagen)):
+        # Huvudet namnger ingen kolumn alls (resultatdispositionen, noter utan årsrubrik). Då får radernas eget
+        # mönster säga hur många kolumner tabellen har. Namnger huvudet kolumnerna (eget kapital-tabellens
+        # Aktiekapital, Reservfond ...) är det huvudet som gäller, och klustringen står kvar.
+        antal = _vanligaste_antalet(rader, notade)
+    if antal and len(beloppsgrupper) > antal:
+        ordnad = _ordna_mot_arsrubriker(rader, notade, antal, notlage)
+        # Ordningen tas bara när den räcker hela vägen. Lämnar den belopp som inte går att skilja från
+        # grannkolumnen är tabellen inte den enkla årstabell vi trodde (noter med förfallotider har både år och
+        # intervall i huvudet), och då står klustringen kvar.
+        if ordnad and not ordnad[2]:
+            placering, referenser, _ = ordnad
+            kolumner = [{"index": i, "namn": n, "hoger": float(referenser[i])}
+                        for i, n in enumerate(_kolumnnamn(huvud, referenser))]
+            for f_id in list(notade):
+                placering[f_id] = "not"
+            return kolumner, placering, notgrupp is not None
+    kolumner = [{"index": i, "namn": n, "hoger": round(lagen[i], 1)}
+                for i, n in enumerate(_kolumnnamn(huvud, lagen))]
+    placering = {}
+    for gi, g in enumerate(grupper):
+        for _, ri, f in g:
+            placering[id(f)] = ("not" if gi == notgrupp else beloppsgrupper.index(g))
+    return kolumner, placering, notgrupp is not None
+
+
+def _kolumnnamn(huvud, lagen):
+    """Kolumnrubrikerna ur huvudet, en per läge i lagen. Fälten i huvudet som inte är etiketten eller Not läggs på
+    sin kolumn: i ordning när de är lika många, annars på närmaste läge. Rubriker som står på flera rader slås ihop
+    ("Aktie-" + "kapital", "2026-01-01–" + "2026-12-31")."""
+    namn = [[] for _ in lagen]
     for h in huvud:
         falt = [f for f in h.falt if not (f.typ == "period" and f.text.lower() in ("not", "noter"))]
         if falt and falt[0].typ == "text" and (falt[0] is h.falt[0]) and (
                 avsnittstyp(falt[0].text) or re.match(r"(?i)^(belopp|tkr|kr|sek|ksek|mkr)\b", falt[0].text)
-                or len(falt) > len(beloppsgrupper)):
+                or len(falt) > len(lagen)):
             falt = falt[1:]
         if not falt or not lagen:
             continue
@@ -373,12 +497,7 @@ def _kolumner(tabell, avsnittstyp_):
                 ut = (ut + d) if ut[-1:] in "–—-" else (f"{ut} {d}" if ut else d)
         return ut or None
 
-    kolumner = [{"index": i, "namn": _sla_ihop(n), "hoger": round(lagen[i], 1)} for i, n in enumerate(namn)]
-    placering = {}
-    for gi, g in enumerate(grupper):
-        for _, ri, f in g:
-            placering[id(f)] = ("not" if gi == notgrupp else beloppsgrupper.index(g))
-    return kolumner, placering, notgrupp is not None
+    return [_sla_ihop(n) for n in namn]
 
 
 def _tabellens_enhet(tabell, avsnitt, dok_enhet):
