@@ -1,7 +1,8 @@
 """Startar sifferkontrollen från skillen. Räknar inget själv: allt görs av paketet sifferkontroll.
 
 Användning:
-    python kor.py <årets årsredovisning> [--fjolar <fjolårets årsredovisning>] [--rapport <rapport.xlsx>]
+    python kor.py <årets årsredovisning> [--fjolar <fjolårets årsredovisning>] [--avlas-fjolar]
+                  [--rapport <rapport.xlsx>]
 
 Utan --rapport skrivs rapporten som <namn>_sifferkontroll_UTKAST.xlsx i
 1. mappen i miljövariabeln SIFFERKONTROLL_UTMAPP, om den är satt;
@@ -10,8 +11,13 @@ Utan --rapport skrivs rapporten som <namn>_sifferkontroll_UTKAST.xlsx i
 
 Skannade sidor läses av i mappen <namn>_avlasning i samma mapp som rapporten (se SKILL.md).
 
-Slutkod 0: inga avvikelser. 1: minst en avvikelse. 3: filen gick inte att läsa. 4: Python, ett paket eller
-sifferkontrollens programkod saknas. 5: skannade sidor behöver läsas av.
+Är fjolårets fil skannad (eller har bara en signeringsstämpel i textlagret) läses den inte av om inte --avlas-fjolar
+anges. Årets kontroller körs ändå och rapporten skrivs; jämförelsen med fjolåret (S8) uteblir med ett skäl.
+
+Slutkod 0: inga avvikelser. 1: minst en avvikelse (också när jämförelsen med fjolåret uteblev). 3: filen gick inte
+att läsa. 4: Python, ett paket eller sifferkontrollens programkod saknas. 5: skannade sidor behöver läsas av (årets
+fil, eller fjolårets med --avlas-fjolar). 6: klart och inga avvikelser, men utan jämförelse med fjolåret eftersom
+fjolårets fil är skannad och inte lästes av.
 """
 import os
 import sys

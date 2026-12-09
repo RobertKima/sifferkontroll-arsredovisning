@@ -418,7 +418,8 @@ def _notens_enheter(dokument, ar, fg, noter, flera, samlade):
     return ut
 
 
-def kontrollera(dokument):
+def _underlag(dokument):
+    """(år, jämförelseår, noter, rubriker, flerpostnoter, notnummer på flera rader) för kontrollen och enheterna."""
     ar = dokumentets_ar(dokument)
     fg = ar - 1 if ar else None
     noter, rubriker = _noter(dokument)
@@ -440,6 +441,22 @@ def kontrollera(dokument):
     samlade = {(typ, nr): rader for (typ, nr), rader in per_not.items()
                if len(rader) > 1 and nr not in flera and nr in rubriker and _summarader(noter.get(nr, []))[1]
                and not any(_bara_delar(noter[nr], _summarader(noter[nr])[1], r["text"]) for _, _, r in rader)}
+    return ar, fg, noter, rubriker, flera, samlade
+
+
+def enheter(dokument):
+    """{tabellens id: gemensamt.Enhet} för nottabellerna (också för S8 och rapporten). En delnot utan egen enhet och
+    utan rader att härleda den ur får de övriga noternas enhet som i S4 (issue #36); noten Skulder som avser flera
+    poster får sin enhet som i S4 (flera_poster)."""
+    ar, fg, noter, _, flera, samlade = _underlag(dokument)
+    ut = {tid: _delens_enhet(best, "")[0] for tid, best in _notens_enheter(dokument, ar, fg, noter, flera,
+                                                                             samlade).items()}
+    ut.update(flera_poster.enheter(dokument, ar, fg, noter))
+    return ut
+
+
+def kontrollera(dokument):
+    ar, fg, noter, rubriker, flera, samlade = _underlag(dokument)
     i_grupp = {id(r) for rader in samlade.values() for _, _, r in rader}
     enheter = _notens_enheter(dokument, ar, fg, noter, flera, samlade)
     ut = []

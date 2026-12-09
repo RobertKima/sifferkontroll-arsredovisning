@@ -27,8 +27,11 @@ AVSNITT = [
 TABELLDELAR = {"flerarsoversikt", "eget_kapital", "resultatdisposition", "resultatrakning", "balansrakning",
                "kassaflodesanalys", "noter"}
 
+# En enhet efter rubriken ("Resultatdisposition (kronor)", "Flerårsöversikt tkr") hör inte till delens namn (issue #51).
+_ENHET_I_RUBRIK = r"(?:t|m)?kr|(?:hela |tusen |tusentals |miljoner )?kronor|[tkm]?sek"
 _TILLAGG = re.compile(r"^(.*?)(?:\s*\((?:forts|fortsättning)\.?\)|\s+forts\.?|\s+per\s+\d{4}-\d\d-\d\d"
-                      r"|\s+\d{4}-\d\d-\d\d\s*[–-]\s*\d{4}-\d\d-\d\d|\s+\((?:t|m)?kr\)|\s+(?:t|m)?kr)?\s*$", re.I)
+                      r"|\s+\d{4}-\d\d-\d\d\s*[–-]\s*\d{4}-\d\d-\d\d"
+                      rf"|\s+\((?:belopp i )?(?:{_ENHET_I_RUBRIK})\)|\s+(?:t|m)?kr)?\s*$", re.I)
 NOT_RUBRIK = re.compile(r"^not\s+(\d{1,3})(?![\d-])\s*[.:–-]?\s*(.*)$", re.I)
 NOTER_SLUT = re.compile(r"^[A-ZÅÄÖ][\w-]*(?:\s+[A-ZÅÄÖ][\w-]*){0,2},?\s+den\s+"
                         r"(?:\d{1,2}\s+[a-zåäö]+\s+20\d\d|20\d\d-\d\d-\d\d)$")

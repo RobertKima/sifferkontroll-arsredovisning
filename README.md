@@ -33,7 +33,8 @@ dokumentet och kontrollerna som JSON.
 
 Utskriften visar hur många belopp som prickades av, varje avvikelse med beräknat värde, och det som inte kunde
 kontrolleras med skäl. Slutkod 1 betyder minst en avvikelse, 3 att filen inte gick att läsa, 5 att skannade sidor
-behöver läsas av.
+behöver läsas av, 6 att kontrollen är klar utan avvikelser men utan jämförelse med fjolåret, eftersom fjolårets fil
+är skannad och inte lästes av (`--avlas-fjolar` läser av den).
 
 **Skannade pdf:er** (till exempel från Bolagsverket) läses av i två steg. Första körningen tar ut sidbilderna till
 `<namn>_avlasning/` (bredvid filen, eller i mappen `--avlasning`) och skriver i `uppdrag.json` vilka läsningar som

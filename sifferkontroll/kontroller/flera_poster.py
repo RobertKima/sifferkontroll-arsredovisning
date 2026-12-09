@@ -12,7 +12,9 @@ prövas:
    kontrolleras, och det sägs.
 2. Står ett totalbelopp i notens inledande text ("Bolagets banklån om 1 250 000 kr redovisas under följande poster
    i balansräkningen") ska summan av notens rader vara det beloppet. Bara säkra fall: meningen ska säga "följande"
-   och ha ett enda belopp med enhet, eventuellt fjolårets inom parentes direkt efter. Texten får avrunda ("1,3
+   och ha ett enda belopp med enhet, eventuellt jämförelseårets inom parentes direkt efter ("om 1 250 000 kronor
+   (1 500 000 kronor)", "om 1 250 tkr (1 500)"); beloppet före parentesen prövas mot årets kolumn och beloppet i
+   parentesen mot jämförelseårets (issue #49). Parentesen är aldrig ett minustecken här. Texten får avrunda ("1,3
    Mkr"), som i S9. Stämmer summan är notens rader avstämda mot texten.
 
 **Enheten** (issue #33). Noten kan stå i kronor utan egen enhetsrubrik fast årsredovisningen säger tusental. Notens
@@ -21,13 +23,16 @@ underlaget för härledningen (aldrig texten, som noten sedan prövas mot). Går
 
 - är raden större än balansraden också läst i kr avviker den (den är för stor i varje enhet); är den större bara i
   dokumentets enhet kan den inte kontrolleras; annars ger prövningen inget resultat, som förut;
-- kan summan inte prövas mot texten, och det sägs.
+- kan summan inte prövas mot texten, och det sägs, utom när summan är fel i varje enhet noten kan stå i (kr, tkr,
+  Mkr): då avviker den. Enheten som står i meningen ("kronor", "tkr") är en uppgift om meningens belopp, inte om
+  tabellens; meningen står ofta i kronor och tabellen i tkr. Den görs därför aldrig till tabellens enhet, och
+  enheten väljs aldrig så att summan stämmer med texten (issue #49).
 """
 import re
 
 from ..belopp import formatera, normalisera_namn
 from ..namn import jamforelsenamn, samma_namn
-from .gemensamt import Enhet, cell, faktor, kolumn_for_ar, kolumnnamn, post, ref, storre_an
+from .gemensamt import FAKTOR, Enhet, cell, faktor, kolumn_for_ar, kolumnnamn, post, ref, storre_an
 from .lopande_text import BELOPP, ENHETER, FJOL, VISAS, _tal
 
 RUBRIK = re.compile(r"\bskulder som avser flera poster\b")
@@ -206,6 +211,17 @@ def _totalbelopp(avsnitt, nr):
     return None
 
 
+def _summa_mot_text(varde, dec, enhet_text, summa, enhet_not):
+    """(stämmer, differens i kr, beräknat i textens enhet) för summan av notens rader läst i enhet_not mot textens
+    belopp. Texten får avrunda, och står noten i tkr eller mkr läggs dess egen avrundning till."""
+    f_text, f_not = faktor(enhet_text), faktor(enhet_not)
+    summa_kr = summa * f_not
+    tol = 0.5 * f_text * 10 ** -dec + (0.5 * f_not if f_not > 1 else 0)
+    diff = varde * f_text - summa_kr
+    i_enhet = summa_kr / f_text
+    return abs(diff) <= tol + 1e-6, diff, round(i_enhet, dec) if dec else int(round(i_enhet))
+
+
 def _mot_texten(a, nr, tabeller, ar, fg, enheter):
     total = _totalbelopp(a, nr)
     if total is None:
@@ -240,23 +256,34 @@ def _mot_texten(a, nr, tabeller, ar, fg, enheter):
                                orsak="ett av notens belopp kunde inte läsas säkert"))
                 continue
             best = enheter[nt["id"]]
+            summa = abs(sum(c[1] for c in celler))
             if best.enhet is None:
-                ut.append(dict(res, angivet=angivet, status="kan_ej_kontrolleras",
-                               orsak=best.orsak("ingen av notens rader är lika med sin rad i balansräkningen")))
+                # Notens enhet går inte att fastställa. Meningens enhet gäller meningens belopp, inte tabellen, och
+                # enheten väljs aldrig så att summan stämmer med texten som den sedan prövas mot (issue #49). Är
+                # summan fel i varje enhet noten kan stå i avviker den ändå; annars kan den inte kontrolleras.
+                stammer_i = [e for e in FAKTOR if _summa_mot_text(varde, dec, enhet, summa, e)[0]]
+                if stammer_i:
+                    ut.append(dict(res, angivet=angivet, status="kan_ej_kontrolleras", orsak=best.orsak(
+                        "ingen av notens rader är lika med sin rad i balansräkningen; läst i "
+                        f"{' eller '.join(VISAS[e] for e in stammer_i)} stämmer summan med texten, men enheten i "
+                        "meningen gäller meningens belopp, inte notens tabell")))
+                    break
+                e = nt.get("enhet") or "kr"
+                _, _, beraknat = _summa_mot_text(varde, dec, enhet, summa, e)
+                res.update(angivet=angivet, beraknat=beraknat, status="avviker",
+                           differens=round(angivet - beraknat, dec) if dec else angivet - beraknat,
+                           orsak=f"texten anger {formatera(angivet, dec or None)} {VISAS[enhet]}, men notens rader "
+                                 f"är tillsammans {formatera(summa)}, och det stämmer i ingen enhet som noten kan "
+                                 "stå i (kr, tkr eller Mkr); notens enhet går inte att fastställa")
+                ut.append(res)
                 break
             nt = best.tabell(nt)
-            f_text, f_not = faktor(enhet), faktor(nt.get("enhet"))
-            summa_kr = abs(sum(c[1] for c in celler)) * f_not
-            tol = 0.5 * f_text * 10 ** -dec + (0.5 * f_not if f_not > 1 else 0)
-            diff = varde * f_text - summa_kr
-            ok = abs(diff) <= tol + 1e-6
-            i_enhet = summa_kr / f_text
-            beraknat = round(i_enhet, dec) if dec else int(round(i_enhet))
+            ok, diff, beraknat = _summa_mot_text(varde, dec, enhet, summa, nt.get("enhet"))
             res.update(angivet=angivet, beraknat=beraknat, status="stammer" if ok else "avviker",
                        differens=round(angivet - beraknat, dec) if dec else angivet - beraknat)
             if ok and diff:
                 res["anmarkning"] = (f"texten avrundar till {formatera(angivet, dec or None)} {VISAS[enhet]}; "
-                                     f"notens rader är tillsammans {formatera(summa_kr / f_not)} "
+                                     f"notens rader är tillsammans {formatera(summa)} "
                                      f"{nt.get('enhet') or 'kr'}")
             if not ok:
                 res["orsak"] = (f"texten anger {formatera(angivet, dec or None)} {VISAS[enhet]}, men notens rader är "
@@ -266,24 +293,36 @@ def _mot_texten(a, nr, tabeller, ar, fg, enheter):
     return ut
 
 
+def _flerpostnoter(dokument, noter):
+    """[(avsnitt, notnummer, [(avsnitt, tabell)])] för noterna med rubriken Skulder som avser flera poster."""
+    return [(a, str(n["nr"]), noter.get(str(n["nr"]), [])) for a in dokument["avsnitt"] if a["typ"] == "noter"
+            for n in a.get("noter", []) if ar_flerpostnot(n["rubrik"])]
+
+
+def _rader(nt):
+    return [r for r in nt["rader"] if r["typ"] == "belopp" and not _ar_summarad(r)]
+
+
+def _enhet(dokument, ar, fg, na, nr, nt):
+    return Enhet(dokument, notens_del(na, nr), nt, _jamforelser(dokument, ar, fg, nt, _rader(nt)), f"not {nr}",
+                 f"not {nr}:s text", "balansräkningen")
+
+
+def enheter(dokument, ar, fg, noter):
+    """{tabellens id: gemensamt.Enhet} för noterna Skulder som avser flera poster (också för S8 och rapporten)."""
+    return {nt["id"]: _enhet(dokument, ar, fg, na, nr, nt) for _, nr, tabeller in _flerpostnoter(dokument, noter)
+            for na, nt in tabeller}
+
+
 def kontrollera(dokument, ar, fg, noter):
     """noter = {notnummer: [(avsnitt, tabell)]}. Prövar alla noter med rubriken Skulder som avser flera poster."""
     ut = []
-    for a in dokument["avsnitt"]:
-        if a["typ"] != "noter":
-            continue
-        for n in a.get("noter", []):
-            nr = str(n["nr"])
-            if not ar_flerpostnot(n["rubrik"]):
-                continue
-            tabeller = noter.get(nr, [])
-            enheter = {}
-            for na, nt in tabeller:
-                rader = [r for r in nt["rader"] if r["typ"] == "belopp" and not _ar_summarad(r)]
-                best = Enhet(dokument, notens_del(na, nr), nt, _jamforelser(dokument, ar, fg, nt, rader),
-                             f"not {nr}", f"not {nr}:s text", "balansräkningen")
-                enheter[nt["id"]] = best
-                for r in rader:
-                    ut.extend(_mot_balansraden(dokument, ar, fg, nr, na, nt, r, best))
-            ut.extend(_mot_texten(a, nr, tabeller, ar, fg, enheter))
+    for a, nr, tabeller in _flerpostnoter(dokument, noter):
+        enheter = {}
+        for na, nt in tabeller:
+            best = _enhet(dokument, ar, fg, na, nr, nt)
+            enheter[nt["id"]] = best
+            for r in _rader(nt):
+                ut.extend(_mot_balansraden(dokument, ar, fg, nr, na, nt, r, best))
+        ut.extend(_mot_texten(a, nr, tabeller, ar, fg, enheter))
     return ut

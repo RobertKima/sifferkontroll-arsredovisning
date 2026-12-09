@@ -17,7 +17,7 @@ Status per kontroll: "stammer", "avviker" (med beräknat värde och differens) e
 import re
 from collections import Counter
 
-from . import balans, disposition, eget_kapital, flerar, jamforelse, lopande_text, noter, notsummor, summor
+from . import balans, disposition, eget_kapital, enheter, flerar, jamforelse, lopande_text, noter, notsummor, summor
 
 KONTROLLER = {
     "S1": summor.kontrollera,
@@ -44,19 +44,22 @@ def _inblandade(k):
     return egen, delar
 
 
-def _standardskal(avsnittstyp, fjolar):
+def _standardskal(avsnittstyp, fjolar, fjolar_skal=None):
     if avsnittstyp == "flerarsoversikt" and not fjolar:
+        if fjolar_skal:
+            return f"äldre år i flerårsöversikten kontrolleras mot fjolårets årsredovisning: {fjolar_skal}"
         return "äldre år i flerårsöversikten kontrolleras mot fjolårets årsredovisning, som inte angavs"
     return "ingen kontroll omfattar beloppet"
 
 
-def _avprickning(dokument, kontroller, fjolar=None):
+def _avprickning(dokument, kontroller, fjolar=None, fjolar_skal=None):
     """Status per belopp: "avviker" när det är beloppet som kontrolleras i en kontroll som avviker; "stammer" när
     beloppet ingår i en kontroll som stämmer (som summa, del av den eller motpart) och ingen annan kontroll av det
-    avviker eller inte kunde göras; annars "ej_kontrollerad" med skäl (och vilka kontroller som ändå stämde). Grönt
-    betyder alltså att allt som prövades stämde. Varje belopp får också listan över kontrollerna som rör det
-    (index i kontroller)."""
-    status, index, orsak, stamde = {}, {}, {}, {}
+    avviker eller inte kunde göras; annars "ej_kontrollerad" med skälen (orsaker, och orsak som text). Skälen säger
+    bara varför beloppet inte är avprickat; vilka kontroller som ändå stämde står i kontrollerna som beloppet pekar
+    på (issue #45). Grönt betyder alltså att allt som prövades stämde. Varje belopp får också listan över
+    kontrollerna som rör det (index i kontroller)."""
+    status, index, orsak = {}, {}, {}
     for i, k in enumerate(kontroller):
         if k.get("tabell") is None:
             continue
@@ -70,12 +73,11 @@ def _avprickning(dokument, kontroller, fjolar=None):
                 if k.get("tom"):  # kontrollerad cell saknas (tom Totalt): markera raden den gäller
                     status[d] = "avviker"
                 else:
-                    orsak.setdefault(d, []).append(f"ingår i {k['text']!r} (sida {k['sida']}), som avviker; det går "
-                                                   "inte att säga vilket belopp som är fel")
+                    orsak.setdefault(d, []).append(f"beloppet ingår i {k['text']!r} (sida {k['sida']}), som "
+                                                   "avviker, och det går inte att säga vilket av beloppen som är fel")
         elif k["status"] == "stammer":
             for n in [egen] + delar:
                 status.setdefault(n, "stammer")
-                stamde.setdefault(n, []).append(k["kontroll"])
         else:
             for n in [egen] + omfattar:
                 orsak.setdefault(n, []).append(k.get("orsak"))
@@ -99,17 +101,17 @@ def _avprickning(dokument, kontroller, fjolar=None):
                         cl["avlast"] = True
                     if s == "ej_kontrollerad":
                         skal = list(dict.fromkeys(x for x in [c.get("orsak")] + orsak.get(n, []) if x))
-                        if n in stamde and skal:
-                            skal[0] = (f"stämmer i {', '.join(dict.fromkeys(stamde[n]))}, men inte allt kunde "
-                                       f"kontrolleras: {skal[0]}")
-                        cl["orsak"] = "; ".join(skal) or ("beloppet kunde inte läsas säkert" if c["osaker"]
-                                                          else _standardskal(a["typ"], fjolar))
+                        cl["orsaker"] = skal or ["beloppet kunde inte läsas säkert" if c["osaker"]
+                                                 else _standardskal(a["typ"], fjolar, fjolar_skal)]
+                        cl["orsak"] = "; ".join(cl["orsaker"])
                     celler.append(cl)
     return celler
 
 
-def kor(dokument, valda=None, fjolar=None):
-    """Kör kontrollerna (alla, eller koderna i valda). fjolar = fjolårets årsredovisning som dokument/1, för S8."""
+def kor(dokument, valda=None, fjolar=None, fjolar_skal=None):
+    """Kör kontrollerna (alla, eller koderna i valda). fjolar = fjolårets årsredovisning som dokument/1, för S8.
+    fjolar_skal = varför fjolåret angavs men inte kunde användas (skannad fil som inte lästs av): S8 redovisas då
+    som kan_ej_kontrolleras med det skälet, och beloppen får samma status som utan fjolår."""
     kontroller = []
     for kod, fn in KONTROLLER.items():
         if valda is not None and kod not in valda:
@@ -118,7 +120,9 @@ def kor(dokument, valda=None, fjolar=None):
             kontroller.extend(fn(dokument, fjolar=fjolar))
         else:
             kontroller.extend(fn(dokument))
-    celler = _avprickning(dokument, kontroller, fjolar)
+    if fjolar_skal and (valda is None or "S8" in valda):
+        kontroller.append(jamforelse._overgripande("Jämförelsen med fjolårets årsredovisning", fjolar_skal))
+    celler = _avprickning(dokument, kontroller, fjolar, fjolar_skal)
     antal = Counter(k["status"] for k in kontroller)
     anmarkningar = []
     if fjolar and (dokument.get("enhet") or "kr") != (fjolar.get("enhet") or "kr"):
@@ -136,9 +140,11 @@ def kor(dokument, valda=None, fjolar=None):
         "schema": "kontroller/1",
         "kalla": dokument["kalla"],
         "fjolar": fjolar["kalla"] if fjolar else None,
+        "fjolar_ej_last": fjolar_skal,
         "kontroller": kontroller,
         "belopp": celler,
         "anmarkningar": anmarkningar,
+        "enheter": enheter.for_rapporten(dokument),
         "sammanfattning": {
             "kontroller": dict(antal),
             "avvikelser": antal.get("avviker", 0),
