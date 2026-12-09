@@ -165,7 +165,9 @@ def _mot_rakningen(a, t, r, ki, mal, mk, best):
     return [p] if p else []
 
 
-def kontrollera(dokument):
+def _tabeller(dokument):
+    """[(avsnitt, tabell, kolumner, {rad: [(kolumn, räkningens (avsnitt, tabell, rad), dess kolumn)]},
+    gemensamt.Enhet)] för flerårsöversikterna."""
     ar = dokumentets_ar(dokument)
     ut = []
     for a in dokument["avsnitt"]:
@@ -173,7 +175,7 @@ def kontrollera(dokument):
             continue
         for t in a["tabeller"]:
             kolumner = _flerars_kolumner(t, ar)
-            par = {}  # rad -> [(kolumn, räkningens (avsnitt, tabell, rad), dess kolumn)]
+            par = {}
             for r in t["rader"]:
                 if r["typ"] != "belopp" or SOLIDITET.match(normalisera_namn(r["text"])):
                     continue
@@ -186,16 +188,27 @@ def kontrollera(dokument):
                         par.setdefault(r["nr"], []).append((ki, mal, mk))
             jamforelser = [(r, ki, m[2], m[1], mk) for r in t["rader"] for ki, m, mk in par.get(r["nr"], [])]
             best = Enhet(dokument, a, t, jamforelser, "flerårsöversikten", "flerårsöversiktens text", "räkningarna")
-            for r in t["rader"]:
-                if r["typ"] != "belopp":
-                    continue
-                if SOLIDITET.match(normalisera_namn(r["text"])):
-                    for ki, artal, lage in kolumner:
-                        p = _soliditet(dokument, a, t, r, ki, artal, lage)
-                        if p:
-                            ut.append(p)
-                    continue
-                for ki, mal, mk in par.get(r["nr"], []):
-                    ut.extend(_mot_rakningen(a, t, r, ki, mal, mk, best))
+            ut.append((a, t, kolumner, par, best))
     return ut
 
+
+def enheter(dokument):
+    """{tabellens id: gemensamt.Enhet} för flerårsöversikterna (också för S8 och rapporten)."""
+    return {t["id"]: best for _, t, _, _, best in _tabeller(dokument)}
+
+
+def kontrollera(dokument):
+    ut = []
+    for a, t, kolumner, par, best in _tabeller(dokument):
+        for r in t["rader"]:
+            if r["typ"] != "belopp":
+                continue
+            if SOLIDITET.match(normalisera_namn(r["text"])):
+                for ki, artal, lage in kolumner:
+                    p = _soliditet(dokument, a, t, r, ki, artal, lage)
+                    if p:
+                        ut.append(p)
+                continue
+            for ki, mal, mk in par.get(r["nr"], []):
+                ut.extend(_mot_rakningen(a, t, r, ki, mal, mk, best))
+    return ut

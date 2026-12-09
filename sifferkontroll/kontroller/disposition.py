@@ -56,11 +56,10 @@ def _summa(a, t, summa, delar, ki, text):
                 avrundning=bool(diff) and ok)
 
 
-def _jamfor_med_br(dokument, ar, summa_ek, a, t, ki, rader, forsta):
-    """S7 punkt 1: raderna före den första summan mot balansräkningen. Returnerar (resultat, dispositionens enhet
-    eller None)."""
-    par = []  # (rad, balansräkningens (avsnitt, tabell, rad), kolumn)
-    ut = []
+def _par(dokument, ar, summa_ek, a, t, ki, rader, forsta):
+    """(par, resultat): raderna före den första summan med sin rad i balansräkningen [(rad, (avsnitt, tabell, rad),
+    kolumn)], och kontroller för rader som inte finns där."""
+    par, ut = [], []
     for r in rader:
         br = hitta_namn(dokument, "balansrakning", r["text"], fore=summa_ek[2] if summa_ek else None)
         if br is None:
@@ -72,8 +71,17 @@ def _jamfor_med_br(dokument, ar, summa_ek, a, t, ki, rader, forsta):
         k_br = kolumn_for_ar(br[1], ar, 0)
         if k_br is not None:
             par.append((r, br, k_br))
-    best = Enhet(dokument, a, t, [(r, ki, br[2], br[1], k_br) for r, br, k_br in par], "dispositionen",
+    return par, ut
+
+
+def _enhet(dokument, a, t, ki, par):
+    return Enhet(dokument, a, t, [(r, ki, br[2], br[1], k_br) for r, br, k_br in par], "dispositionen",
                  "dispositionens text", "balansräkningen")
+
+
+def _jamfor_med_br(dokument, a, t, ki, par, best):
+    """S7 punkt 1: raderna före den första summan mot balansräkningen, med dispositionens enhet bestämd av best."""
+    ut = []
     for r, br, k_br in par:
         text = f"{r['text']} mot balansräkningen"
         if best.enhet is None:
@@ -87,10 +95,11 @@ def _jamfor_med_br(dokument, ar, summa_ek, a, t, ki, rader, forsta):
             continue
         cb = cell(br[2], k_br)
         ut.append(best.anmarkning(p, cb[1] if cb[0] == "varde" else None, br[1].get("enhet") or "kr"))
-    return ut, best.enhet
+    return ut
 
 
-def kontrollera(dokument):
+def _tabeller(dokument):
+    """[(avsnitt, tabell, kolumn, beloppsrader, första summan, par, resultat, gemensamt.Enhet)] för dispositionerna."""
     ar = dokumentets_ar(dokument)
     summa_ek = hitta(dokument, "balansrakning", SUMMA_EK)
     ut = []
@@ -103,28 +112,40 @@ def kontrollera(dokument):
             ki = t["kolumner"][0]["index"]
             rader = [r for r in t["rader"] if r["typ"] == "belopp"]
             forsta = next((i for i, r in enumerate(rader) if _ar_summa(r)), None)
-            mot_br, enhet = _jamfor_med_br(dokument, ar, summa_ek, a, t, ki, rader[:forsta], forsta)
-            ut.extend(mot_br)
-            if forsta is None:
-                continue
-            if enhet is not None:
-                t = dict(t, enhet=enhet)  # avrundningen i summorna följer dispositionens enhet
-            summa = rader[forsta]
-            p = _summa(a, t, summa, rader[:forsta], ki, "Summa till förfogande")
+            par, ej = _par(dokument, ar, summa_ek, a, t, ki, rader[:forsta], forsta)
+            ut.append((a, t, ki, rader, forsta, par, ej, _enhet(dokument, a, t, ki, par)))
+    return ut
+
+
+def enheter(dokument):
+    """{tabellens id: gemensamt.Enhet} för dispositionerna (också för rapporten)."""
+    return {x[1]["id"]: x[-1] for x in _tabeller(dokument)}
+
+
+def kontrollera(dokument):
+    ut = []
+    for a, t, ki, rader, forsta, par, ej, best in _tabeller(dokument):
+        ut.extend(ej + _jamfor_med_br(dokument, a, t, ki, par, best))
+        if forsta is None:
+            continue
+        if best.enhet is not None:
+            t = dict(t, enhet=best.enhet)  # avrundningen i summorna följer dispositionens enhet
+        summa = rader[forsta]
+        p = _summa(a, t, summa, rader[:forsta], ki, "Summa till förfogande")
+        if p:
+            ut.append(p)
+        resten = rader[forsta + 1:]
+        andra = next((i for i, r in enumerate(resten) if _ar_summa(r)), None)
+        if andra is None:
+            p = _summa(a, t, summa, resten, ki, "Disponerat belopp = summa till förfogande")
             if p:
-                ut.append(p)
-            resten = rader[forsta + 1:]
-            andra = next((i for i, r in enumerate(resten) if _ar_summa(r)), None)
-            if andra is None:
-                p = _summa(a, t, summa, resten, ki, "Disponerat belopp = summa till förfogande")
-                if p:
-                    ut.append(dict(p, mot=ref(a, t, resten[-1], ki)) if resten else p)
-                continue
-            p = _summa(a, t, resten[andra], resten[:andra], ki, "Summa disponerat")
-            if p:
-                ut.append(p)
-            p = jamfor_celler("S7", a, t, resten[andra], ki, a, t, summa, ki,
-                              text="Disponerat belopp = summa till förfogande", vad="summan till förfogande")
-            if p:
-                ut.append(p)
+                ut.append(dict(p, mot=ref(a, t, resten[-1], ki)) if resten else p)
+            continue
+        p = _summa(a, t, resten[andra], resten[:andra], ki, "Summa disponerat")
+        if p:
+            ut.append(p)
+        p = jamfor_celler("S7", a, t, resten[andra], ki, a, t, summa, ki,
+                          text="Disponerat belopp = summa till förfogande", vad="summan till förfogande")
+        if p:
+            ut.append(p)
     return ut

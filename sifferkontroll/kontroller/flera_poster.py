@@ -293,24 +293,36 @@ def _mot_texten(a, nr, tabeller, ar, fg, enheter):
     return ut
 
 
+def _flerpostnoter(dokument, noter):
+    """[(avsnitt, notnummer, [(avsnitt, tabell)])] för noterna med rubriken Skulder som avser flera poster."""
+    return [(a, str(n["nr"]), noter.get(str(n["nr"]), [])) for a in dokument["avsnitt"] if a["typ"] == "noter"
+            for n in a.get("noter", []) if ar_flerpostnot(n["rubrik"])]
+
+
+def _rader(nt):
+    return [r for r in nt["rader"] if r["typ"] == "belopp" and not _ar_summarad(r)]
+
+
+def _enhet(dokument, ar, fg, na, nr, nt):
+    return Enhet(dokument, notens_del(na, nr), nt, _jamforelser(dokument, ar, fg, nt, _rader(nt)), f"not {nr}",
+                 f"not {nr}:s text", "balansräkningen")
+
+
+def enheter(dokument, ar, fg, noter):
+    """{tabellens id: gemensamt.Enhet} för noterna Skulder som avser flera poster (också för S8 och rapporten)."""
+    return {nt["id"]: _enhet(dokument, ar, fg, na, nr, nt) for _, nr, tabeller in _flerpostnoter(dokument, noter)
+            for na, nt in tabeller}
+
+
 def kontrollera(dokument, ar, fg, noter):
     """noter = {notnummer: [(avsnitt, tabell)]}. Prövar alla noter med rubriken Skulder som avser flera poster."""
     ut = []
-    for a in dokument["avsnitt"]:
-        if a["typ"] != "noter":
-            continue
-        for n in a.get("noter", []):
-            nr = str(n["nr"])
-            if not ar_flerpostnot(n["rubrik"]):
-                continue
-            tabeller = noter.get(nr, [])
-            enheter = {}
-            for na, nt in tabeller:
-                rader = [r for r in nt["rader"] if r["typ"] == "belopp" and not _ar_summarad(r)]
-                best = Enhet(dokument, notens_del(na, nr), nt, _jamforelser(dokument, ar, fg, nt, rader),
-                             f"not {nr}", f"not {nr}:s text", "balansräkningen")
-                enheter[nt["id"]] = best
-                for r in rader:
-                    ut.extend(_mot_balansraden(dokument, ar, fg, nr, na, nt, r, best))
-            ut.extend(_mot_texten(a, nr, tabeller, ar, fg, enheter))
+    for a, nr, tabeller in _flerpostnoter(dokument, noter):
+        enheter = {}
+        for na, nt in tabeller:
+            best = _enhet(dokument, ar, fg, na, nr, nt)
+            enheter[nt["id"]] = best
+            for r in _rader(nt):
+                ut.extend(_mot_balansraden(dokument, ar, fg, nr, na, nt, r, best))
+        ut.extend(_mot_texten(a, nr, tabeller, ar, fg, enheter))
     return ut

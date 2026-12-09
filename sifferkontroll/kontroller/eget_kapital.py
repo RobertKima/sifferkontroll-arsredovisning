@@ -117,74 +117,99 @@ def _vagratt(a, t, totalt_ki):
     return ut
 
 
-def _ek_tabell(dokument, ar, fg):
-    ut = []
+def _jamforelser(dokument, ar, fg, a, t, ek_rader, summa, rr):
+    """(resultat, Totalt-kolumnen) för tabellen t: i tabellens ordning en kontroll som inte kunde göras, eller
+    (rad, kolumn, (avsnitt, tabell, rad, kolumn) att jämföra med, vad)."""
+    br_tabell = ek_rader[0][1] if ek_rader else None
+    kolumner = t["kolumner"]
+    totalt = [k["index"] for k in kolumner if _ar_totalt(k["namn"])]
+    totalt_ki = totalt[0] if len(totalt) == 1 else None
+    belopp = [r for r in t["rader"] if r["typ"] == "belopp"]
+    utg = [r for r in belopp if UTGANG.match(normalisera_namn(r["text"]))]
+    ing = [r for r in belopp if INGANG.match(normalisera_namn(r["text"]))]
+    res = [r for r in belopp if re.match(ARETS_RESULTAT, normalisera_namn(r["text"]))]
+    # Rader som avser året och jämförelseåret. Visar tabellen två år avser den sista utgången året och den
+    # näst sista jämförelseåret; ingången jämförs bara när tabellen har en ingång och en utgång.
+    utgangar = list(zip(reversed(utg), ((ar, 0), (fg, 1))))
+    ingangar = [(ing[0], (fg, 1))] if len(ing) == 1 and len(utg) == 1 else []
+    resultat = list(zip(reversed(res), ((ar, 0), (fg, 1))))
+    resultat_ut = []
+    for k in kolumner:
+        ki = k["index"]
+        br = _br_rad_for_kolumn(k["namn"], ek_rader, summa)
+        for r, (artal, lage) in utgangar + ingangar:
+            if cell(r, ki)[0] == "tom":
+                continue
+            if not k["namn"]:
+                resultat_ut.append(dict(post("S3", a, t, r, ki), status="kan_ej_kontrolleras",
+                                        orsak=f"kolumn {ki + 1} har ingen rubrik som säkert hör till den"))
+                continue
+            if br is None or br_tabell is None:
+                resultat_ut.append(dict(post("S3", a, t, r, ki), status="kan_ej_kontrolleras",
+                                        orsak=f"kolumnen {k['namn']!r} motsvarar ingen rad i balansräkningen"))
+                continue
+            k_br = kolumn_for_ar(br[1], artal, lage)
+            if k_br is not None:
+                resultat_ut.append((r, ki, (*br, k_br), "balansräkningen"))
+        if rr is None:
+            continue
+        if not (ki == totalt_ki or re.match(ARETS_RESULTAT, normalisera_namn(k["namn"] or ""))):
+            continue
+        for r, (artal, lage) in resultat:
+            k_rr = kolumn_for_ar(rr[1], artal, lage)
+            if k_rr is not None:
+                resultat_ut.append((r, ki, (*rr, k_rr), "resultaträkningen"))
+    return resultat_ut, totalt_ki
+
+
+def _enhet(dokument, a, t, resultat_ut):
+    jamforelser = [x for x in resultat_ut if isinstance(x, tuple)]
+    return Enhet(dokument, a, t, [(r, ki, m[2], m[1], m[3]) for r, ki, m, _ in jamforelser],
+                 "eget kapital-tabellen", "delens text", "balans- och resultaträkningen")
+
+
+def _tabeller(dokument):
+    """[(avsnitt, tabell, resultat, Totalt-kolumnen, gemensamt.Enhet)] för eget kapital-tabellerna."""
+    ar = dokumentets_ar(dokument)
+    fg = ar - 1 if ar else None
     ek_rader, summa = _ek_rader_i_br(dokument)
     rr = hitta(dokument, "resultatrakning", ARETS_RESULTAT, sista=True)
-    br_tabell = ek_rader[0][1] if ek_rader else None
+    ut = []
     for a in [x for x in dokument["avsnitt"] if x["typ"] == "eget_kapital"]:
         for t in a["tabeller"]:
-            kolumner = t["kolumner"]
-            totalt = [k["index"] for k in kolumner if _ar_totalt(k["namn"])]
-            totalt_ki = totalt[0] if len(totalt) == 1 else None
-            belopp = [r for r in t["rader"] if r["typ"] == "belopp"]
-            utg = [r for r in belopp if UTGANG.match(normalisera_namn(r["text"]))]
-            ing = [r for r in belopp if INGANG.match(normalisera_namn(r["text"]))]
-            res = [r for r in belopp if re.match(ARETS_RESULTAT, normalisera_namn(r["text"]))]
-            # Rader som avser året och jämförelseåret. Visar tabellen två år avser den sista utgången året och den
-            # näst sista jämförelseåret; ingången jämförs bara när tabellen har en ingång och en utgång.
-            utgangar = list(zip(reversed(utg), ((ar, 0), (fg, 1))))
-            ingangar = [(ing[0], (fg, 1))] if len(ing) == 1 and len(utg) == 1 else []
-            resultat = list(zip(reversed(res), ((ar, 0), (fg, 1))))
-            resultat_ut = []  # i tabellens ordning: kontroll som inte kunde göras, eller (rad, kolumn, mot, vad)
-            for k in kolumner:
-                ki = k["index"]
-                br = _br_rad_for_kolumn(k["namn"], ek_rader, summa)
-                for r, (artal, lage) in utgangar + ingangar:
-                    if cell(r, ki)[0] == "tom":
-                        continue
-                    if not k["namn"]:
-                        resultat_ut.append(dict(post("S3", a, t, r, ki), status="kan_ej_kontrolleras",
-                                                orsak=f"kolumn {ki + 1} har ingen rubrik som säkert hör till den"))
-                        continue
-                    if br is None or br_tabell is None:
-                        resultat_ut.append(dict(post("S3", a, t, r, ki), status="kan_ej_kontrolleras",
-                                                orsak=f"kolumnen {k['namn']!r} motsvarar ingen rad i balansräkningen"))
-                        continue
-                    k_br = kolumn_for_ar(br[1], artal, lage)
-                    if k_br is not None:
-                        resultat_ut.append((r, ki, (*br, k_br), "balansräkningen"))
-                if rr is None:
-                    continue
-                if not (ki == totalt_ki or re.match(ARETS_RESULTAT, normalisera_namn(k["namn"] or ""))):
-                    continue
-                for r, (artal, lage) in resultat:
-                    k_rr = kolumn_for_ar(rr[1], artal, lage)
-                    if k_rr is not None:
-                        resultat_ut.append((r, ki, (*rr, k_rr), "resultaträkningen"))
-            jamforelser = [x for x in resultat_ut if isinstance(x, tuple)]
-            best = Enhet(dokument, a, t, [(r, ki, m[2], m[1], m[3]) for r, ki, m, _ in jamforelser],
-                         "eget kapital-tabellen", "delens text", "balans- och resultaträkningen")
-            if totalt_ki is not None and len(kolumner) > 1:
-                ut.extend(_vagratt(a, best.tabell(t), totalt_ki))
-            for x in resultat_ut:
-                if not isinstance(x, tuple):
-                    ut.append(x)
-                    continue
-                r, ki, m, vad = x
-                if best.enhet is None:
-                    if cell(r, ki)[0] != "tom" and cell(m[2], m[3])[0] != "tom":
-                        ut.append(dict(post("S3", a, t, r, ki, mot=ref(*m), jamfort_med=vad),
-                                       status="kan_ej_kontrolleras", orsak=best.orsak()))
-                    continue
-                p = jamfor_celler("S3", a, best.tabell(t), r, ki, *m, vad=vad)
-                if p:
-                    cm = cell(m[2], m[3])
-                    ut.append(best.anmarkning(p, cm[1] if cm[0] == "varde" else None, m[1].get("enhet") or "kr"))
+            resultat_ut, totalt_ki = _jamforelser(dokument, ar, fg, a, t, ek_rader, summa, rr)
+            ut.append((a, t, resultat_ut, totalt_ki, _enhet(dokument, a, t, resultat_ut)))
+    return ut
+
+
+def enheter(dokument):
+    """{tabellens id: gemensamt.Enhet} för eget kapital-tabellerna (också för S8 och rapporten)."""
+    return {t["id"]: best for _, t, _, _, best in _tabeller(dokument)}
+
+
+def _ek_tabell(dokument):
+    ut = []
+    for a, t, resultat_ut, totalt_ki, best in _tabeller(dokument):
+        if totalt_ki is not None and len(t["kolumner"]) > 1:
+            ut.extend(_vagratt(a, best.tabell(t), totalt_ki))
+        for x in resultat_ut:
+            if not isinstance(x, tuple):
+                ut.append(x)
+                continue
+            r, ki, m, vad = x
+            if best.enhet is None:
+                if cell(r, ki)[0] != "tom" and cell(m[2], m[3])[0] != "tom":
+                    ut.append(dict(post("S3", a, t, r, ki, mot=ref(*m), jamfort_med=vad),
+                                   status="kan_ej_kontrolleras", orsak=best.orsak()))
+                continue
+            p = jamfor_celler("S3", a, best.tabell(t), r, ki, *m, vad=vad)
+            if p:
+                cm = cell(m[2], m[3])
+                ut.append(best.anmarkning(p, cm[1] if cm[0] == "varde" else None, m[1].get("enhet") or "kr"))
     return ut
 
 
 def kontrollera(dokument):
     ar = dokumentets_ar(dokument)
     fg = ar - 1 if ar else None
-    return _arets_resultat(dokument, ar, fg) + _ek_tabell(dokument, ar, fg)
+    return _arets_resultat(dokument, ar, fg) + _ek_tabell(dokument)
