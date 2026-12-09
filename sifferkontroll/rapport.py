@@ -42,7 +42,8 @@ DELNAMN = {"flerarsoversikt": "Flerårsöversikt", "eget_kapital": "Förändring
 KONTROLLNAMN = {"S1": "Summa", "S2": "Balansräkningen går ihop", "S3": "Årets resultat och eget kapital",
                 "S4": "Noten mot resultat- eller balansräkningen", "S5": "Notens summa",
                 "S6": "Flerårsöversikten mot räkningarna", "S7": "Resultatdispositionen",
-                "S8": "Jämförelse med fjolårets årsredovisning", "S9": "Belopp i förvaltningsberättelsens text"}
+                "S8": "Jämförelse med fjolårets årsredovisning", "S9": "Belopp i förvaltningsberättelsens text",
+                "S10": "Årets avskrivningar i noterna mot resultaträkningen"}
 KOD = re.compile(r"\bS[1-9]\b")
 FORSTA_BELOPPSKOLUMN = 4  # A sida, B text, C not, D ... belopp
 

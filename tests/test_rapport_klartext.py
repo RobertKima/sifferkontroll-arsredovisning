@@ -10,7 +10,7 @@ from sifferkontroll import kontroller, rapport
 from sifferkontroll.inlasning import las
 from sifferkontroll.konvertering import konvertera
 
-KOD = re.compile(r"\bS[1-9]\b")
+KOD = re.compile(r"\bS(?:10|[1-9])\b")  # S10 kom med issue #48
 ETIKETT = "Skulder som förfaller senare än fem år efter balansdagen"
 
 
@@ -46,7 +46,7 @@ def _farg(c):
 
 
 def test_alla_kontroller_har_ett_namn_i_klartext():
-    assert set(rapport.KONTROLLNAMN) == set(kontroller.KONTROLLER)  # S9 kom i 0.3.5
+    assert set(rapport.KONTROLLNAMN) == set(kontroller.KONTROLLER)  # S9 kom i 0.3.5, S10 med issue #48
     for namn in rapport.KONTROLLNAMN.values():
         assert namn[0].isupper() and not KOD.search(namn), namn
 
