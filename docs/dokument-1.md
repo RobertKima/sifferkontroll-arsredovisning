@@ -39,6 +39,12 @@ En del av årsredovisningen, som dokumentet självt rubricerar den. `typ` är en
 En rubrik som står direkt före en annan rubrik är en rad i innehållsförteckningen och startar ingen del. En rubrik
 som upprepas på nästa sida ("Balansräkning" igen) fortsätter samma del.
 
+Rubriken känns igen också med enheten efter sig ("Flerårsöversikt (tkr)", "Flerårsöversikt, belopp i tkr") och när
+pdf:ens textlager har delat ett ord i två ("Flerårs översikt"). Flerårsöversikten heter också Flerårsjämförelse,
+Femårsöversikt, Nyckeltal eller Ekonomisk översikt (issue #52). Står rubriken på samma rad som kolumnrubrikerna med
+årtal ("Flerårsöversikt (tkr)   2026   2025   2024   2023") är årtalen kolumnrubriker och rubriken startar delen
+(issue #38).
+
 ## Tabell
 
 | Fält | Innehåll |
