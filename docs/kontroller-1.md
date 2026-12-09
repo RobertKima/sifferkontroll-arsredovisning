@@ -37,6 +37,8 @@ raderna inte jämföras med räkningarna, med det skälet. Undantag: en delnot i
 | `kalla`, `fjolar` | årets fil och fjolårets (eller `null`) |
 | `kontroller` | en post per kontrollerad cell, se nedan |
 | `belopp` | en post per belopp i årsredovisningen, se nedan |
+| `anmarkningar` | att notera för hela körningen (enhetsbyte mot fjolåret, olika många decimaler) |
+| `enheter` | `{tabellens id: {enhet, kalla}}` för tabeller vars enhet inte står vid tabellen och som S3, S4, S6 eller S7 bestämmer: `enhet` (`null` när den inte går att fastställa) och `kalla` (varifrån den kom, eller varför den inte går att fastställa). Rapporten skriver den enheten i tabellens kolumnrubrik i stället för dokumentets (issue #51) |
 | `sammanfattning` | antal kontroller per status, avvikelser, och antal belopp avprickade, avvikande och ej kontrollerade |
 
 ### En kontroll

@@ -17,7 +17,7 @@ Status per kontroll: "stammer", "avviker" (med beräknat värde och differens) e
 import re
 from collections import Counter
 
-from . import balans, disposition, eget_kapital, flerar, jamforelse, lopande_text, noter, notsummor, summor
+from . import balans, disposition, eget_kapital, enheter, flerar, jamforelse, lopande_text, noter, notsummor, summor
 
 KONTROLLER = {
     "S1": summor.kontrollera,
@@ -139,6 +139,7 @@ def kor(dokument, valda=None, fjolar=None):
         "kontroller": kontroller,
         "belopp": celler,
         "anmarkningar": anmarkningar,
+        "enheter": enheter.for_rapporten(dokument),
         "sammanfattning": {
             "kontroller": dict(antal),
             "avvikelser": antal.get("avviker", 0),

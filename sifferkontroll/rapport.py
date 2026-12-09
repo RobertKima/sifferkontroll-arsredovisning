@@ -121,6 +121,15 @@ def _utkastrad(ws, bredd):
     ws.cell(row=1, column=1).alignment = Alignment(wrap_text=True, vertical="top")
 
 
+def _belopp_i(t, res):
+    """"Belopp i kr": tabellens enhet som kontrollerna bestämde den när den inte står vid tabellen (issue #51), annars
+    den som konverteringen gav tabellen."""
+    bestamd = res.get("enheter", {}).get(t["id"])
+    if bestamd is None:
+        return f"Belopp i {t.get('enhet') or 'kr'}"
+    return f"Belopp i {bestamd['enhet']}" if bestamd["enhet"] else "Belopp (enheten går inte att fastställa)"
+
+
 def _arsredovisning(wb, dok, res):
     """Fliken som speglar årsredovisningen. Returnerar {(tabell, rad, kolumn): cellreferens}."""
     ws = wb.create_sheet("Årsredovisning")
@@ -148,8 +157,7 @@ def _arsredovisning(wb, dok, res):
         for t in a["tabeller"]:
             kolnamn = [k["namn"] or ("Belopp" if len(t["kolumner"]) == 1 else f"Kolumn {k['index'] + 1}")
                        for k in t["kolumner"]]
-            enhet = t.get("enhet") or "kr"
-            huvud = ["Sida", t.get("rubrik") or f"Belopp i {enhet}", "Not"] + kolnamn
+            huvud = ["Sida", t.get("rubrik") or _belopp_i(t, res), "Not"] + kolnamn
             huvud += [None] * (sista - 1 - len(huvud)) + ["Kontroller"]
             _rubrikrad(ws, rad, huvud, farg=DELFARG)
             rad += 1
