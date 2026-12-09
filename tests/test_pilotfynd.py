@@ -192,7 +192,11 @@ def test_belopp_blir_inte_gront_nar_en_annan_kontroll_inte_kunde_goras(tmp_path)
     graa = [c for c in res["belopp"] if (c["tabell"], c["rad"], c["kolumn"]) in s8]
     assert graa and all(c["status"] == "ej_kontrollerad" for c in graa), graa
     assert all(c["status"] == "stammer" for c in ren["belopp"] if (c["tabell"], c["rad"], c["kolumn"]) in s8)
-    assert any(c["orsak"].startswith("stämmer i S5, men inte allt kunde kontrolleras") for c in graa), graa
+    # Det som ändå stämde står i kontrollerna som beloppet pekar på, inte först i skälet (issue #45).
+    assert any(res["kontroller"][i]["kontroll"] == "S5" and res["kontroller"][i]["status"] == "stammer"
+               for c in graa for i in c["kontroller"]), graa
+    assert all(c["orsaker"] == ["noten finns inte i fjolårets årsredovisning; jämförelsekolumnen (7 belopp) kan "
+                                "inte kontrolleras mot fjolåret"] for c in graa), graa
 
 
 def test_del_av_summa_som_avviker_blir_inte_gron(kor):

@@ -79,7 +79,7 @@ def test_kommentaren_borjar_med_kontrollens_namn(fixture, request):
                 assert c.comment.text.startswith(namn), c.comment.text
                 sett.add(_farg(c))
             elif _farg(c) == rapport.GRA:
-                assert c.comment.text.startswith("Ej kontrollerat:")
+                assert c.comment.text.startswith(("Ej kontrollerat:", "Ej helt kontrollerat:"))  # issue #45
     assert rapport.GRON in sett
 
 
@@ -116,10 +116,13 @@ def test_gront_belopp_i_en_summa_sager_vilken_summa(han):
 
 
 def test_kod_i_skalet_byts_mot_namnet(tmp_path):
-    """Avprickningens skäl ("stämmer i S5, men ...") visas med kontrollens namn."""
+    """Skälet står först och det som stämde efter, utan kontrollkoder (issue #45). Förr: "Ej kontrollerat: stämmer
+    i notens summa, men inte allt kunde kontrolleras: ..."."""
     fjol = text("HAN-REN", "fg_arsredovisning_2025.txt").replace(
         "Not 3 Inventarier, verktyg och installationer", "Not 3 Maskiner och andra tekniska anläggningar", 1)
     _, wb = _rapport(tmp_path, text("HAN-REN", "arsredovisning_2026.txt"), fjol)
     c = _cell(wb, "Inköp", 1)
     assert _farg(c) == rapport.GRA
-    assert c.comment.text.startswith("Ej kontrollerat: stämmer i notens summa, men inte allt kunde kontrolleras")
+    assert c.comment.text.startswith("Ej helt kontrollerat: noten finns inte i fjolårets årsredovisning")
+    assert c.comment.text.endswith("\n\nDet här prövades och stämde: ingår i summan Utgående anskaffningsvärden.")
+    assert "stämmer i" not in c.comment.text

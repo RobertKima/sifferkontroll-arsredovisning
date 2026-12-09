@@ -54,7 +54,7 @@ def test_varje_belopp_har_fargen_for_sin_status(testpaket):
                 if c.fill.fgColor.rgb[-6:] == rapport.ROD:
                     assert "beräknat" in c.comment.text
                 if c.fill.fgColor.rgb[-6:] == rapport.GRA:
-                    assert c.comment.text.startswith("Ej kontrollerat:")
+                    assert c.comment.text.startswith(("Ej kontrollerat:", "Ej helt kontrollerat:"))  # issue #45
     s = res["sammanfattning"]
     assert sett.get(rapport.GRON, 0) == s["belopp_avprickade"]
     assert sett.get(rapport.ROD, 0) == s["belopp_avviker"]
