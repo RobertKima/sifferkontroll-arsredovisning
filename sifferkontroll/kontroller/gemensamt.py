@@ -221,12 +221,12 @@ def jamfor_celler(kontroll, a1, t1, r1, k1, a2, t2, r2, k2, text=None, tecken_fr
                              belopp=belopp, tolerans=tol))
 
 
-# ---------- tabellens enhet: angiven eller härledd (S3, S7) ----------
+# ---------- tabellens enhet: angiven eller härledd (S3, S4, S6, S7) ----------
 #
 # En årsredovisning som säger att beloppen redovisas i tusentals kronor säger det om räkningarna och noterna.
-# Resultatdispositionen och tabellen över förändringar i eget kapital kan ändå stå i kronor utan egen enhetsrubrik,
-# och då har konverteringen gett tabellen dokumentets enhet (enhet_kalla "dokument"). En sådan tabells enhet tas i
-# den här ordningen (issue #23, #25, #26):
+# Resultatdispositionen, tabellen över förändringar i eget kapital, flerårsöversikten och enstaka noter kan ändå stå i
+# kronor utan egen enhetsrubrik, och då har konverteringen gett tabellen dokumentets enhet (enhet_kalla "dokument").
+# En sådan tabells enhet tas i den här ordningen (issue #23, #25, #26, #33):
 #
 # 1. Enheten som står vid tabellen (enhet_kalla "tabell", "avsnitt" eller "rader").
 # 2. Enheten som delens text anger ("vinstmedel (kr):", "belopp i tkr"). Anger texten flera enheter går den inte att
@@ -292,13 +292,15 @@ def harled_enhet(par):
 
 class Enhet:
     """Tabellens enhet för en kontroll som jämför den med räkningarna: enhet (None när den inte går att fastställa),
-    kalla (varifrån, eller skälet), harledd (punkt 4)."""
+    kalla (varifrån, eller skälet), harledd (punkt 4), vid_tabellen (enheten står vid tabellen, punkt 1)."""
 
-    def __init__(self, dokument, a, t, jamforelser, namn, texten, mot):
+    def __init__(self, dokument, a, t, jamforelser, namn, texten, mot, tecken_fritt=False):
         """jamforelser är [(rad, kolumn, rad att jämföra med, dess tabell, dess kolumn)]; namn är tabellens namn i
         kommentaren ("dispositionen"), texten vad delens text kallas ("dispositionens text"), mot vad raderna
-        jämförs med ("balansräkningen")."""
+        jämförs med ("balansräkningen"). Med tecken_fritt härleds enheten ur beloppens storlek (noter visar
+        kostnader utan minus)."""
         self.namn, self.mot, self.dok = namn, mot, dokument.get("enhet") or "kr"
+        self.vid_tabellen = enhetens_kalla(dokument, t) != "dokument"
         self.enhet, self.kalla = angiven_enhet(dokument, a, t, texten)
         self.harledd = False
         if self.enhet is None and self.kalla is None:
@@ -306,7 +308,8 @@ class Enhet:
             for r, ki, rm, tm, km in jamforelser:
                 c, cm = cell(r, ki), cell(rm, km)
                 if c[0] == cm[0] == "varde" and radens_belopp_ar_kronor(r) and radens_belopp_ar_kronor(rm):
-                    par.append((c[1], cm[1], tm.get("enhet") or "kr"))
+                    v, vm = (abs(c[1]), abs(cm[1])) if tecken_fritt else (c[1], cm[1])
+                    par.append((v, vm, tm.get("enhet") or "kr"))
             self.enhet = harled_enhet(par)
             self.harledd = self.enhet is not None
 
@@ -314,27 +317,41 @@ class Enhet:
         """Tabellen med den fastställda enheten, eller som den är när enheten inte gick att fastställa."""
         return dict(t, enhet=self.enhet) if self.enhet else t
 
-    def orsak(self):
-        """Skälet till kan inte kontrolleras när enheten inte går att fastställa."""
+    def orsak(self, skal=None):
+        """Skälet till kan inte kontrolleras när enheten inte går att fastställa. skal ersätter förklaringen efter
+        "anger ingen enhet" när det inte finns rader att härleda enheten ur."""
+        skal = skal or f"raderna stämmer inte med {self.mot} i en enda enhet (kr, tkr eller mkr)"
         orsak = self.kalla or (f"{self.namn} anger ingen enhet, och årsredovisningen anger {self.dok} för sina "
-                               f"belopp; raderna stämmer inte med {self.mot} i en enda enhet (kr, tkr eller mkr)")
+                               f"belopp; {skal}")
         return f"enheten i {self.namn} går inte att fastställa: {orsak}"
 
     def anmarkning(self, p, vm, em):
         """Lägg till i kontrollen p vad som räknades om och varifrån enheten kom. vm är beloppet som jämfördes med,
-        i enheten em."""
+        i enheten em. En anmärkning som p redan har (omvänt tecken) står kvar först."""
         if self.enhet is None:
             return p
+        ny = None
         if p.get("enhetsbyte") and vm is not None:
             if self.harledd:
                 var = (f"{self.namn} anger ingen enhet; den är i {self.enhet}, den enda enhet där raderna stämmer med "
                        f"{self.mot}")
             else:
                 var = f"{self.kalla} anger {self.enhet}" if self.kalla else f"årsredovisningen anger {self.enhet}"
-            p["anmarkning"] = f"{omraknat(vm, em, self.enhet)}; {var}"
+            ny = f"{omraknat(vm, em, self.enhet)}; {var}"
         elif self.harledd and self.enhet != self.dok:
-            p["anmarkning"] = f"{self.namn} anger ingen enhet; den är i {self.enhet}, där raderna stämmer"
+            ny = f"{self.namn} anger ingen enhet; den är i {self.enhet}, där raderna stämmer"
+        if ny:
+            p["anmarkning"] = f"{p['anmarkning']}; {ny}" if p.get("anmarkning") else ny
         return p
+
+
+def storre_an(del_, enhet_d, helhet, enhet_h):
+    """Hur mycket delen (i enhet_d) är större än helheten (i enhet_h) till beloppet, i delens enhet, eller None när
+    den inte är det. I olika enheter godtas en enhets avrundning i den grövre (S4: en del av posten)."""
+    fd, fh = faktor(enhet_d), faktor(enhet_h)
+    tol = 0 if fd == fh else max(fd, fh)
+    over = abs(del_) * fd - abs(helhet) * fh
+    return round(over / fd) if over > tol else None
 
 
 def omraknat(vm, em, enhet):
