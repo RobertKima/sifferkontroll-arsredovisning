@@ -13,11 +13,12 @@ Status per kontroll: "stammer", "avviker" (med beräknat värde och differens) e
 | S7 | resultatdispositionen mot BR, disponerat = summa |
 | S8 | jämförelsekolumnen mot fjolårets årsredovisning (bara när den anges) |
 | S9 | belopp i förvaltningsberättelsens text mot RR/BR ("Nettoomsättningen uppgick till 22,4 Mkr") |
+| S10 | årets avskrivningar i anläggningsnoterna mot avskrivningsraden i resultaträkningen |
 """
 import re
 from collections import Counter
 
-from . import balans, disposition, eget_kapital, enheter, flerar, jamforelse, lopande_text, noter, notsummor, summor
+from . import avskrivningar, balans, disposition, eget_kapital, enheter, flerar, jamforelse, lopande_text, noter, notsummor, summor
 
 KONTROLLER = {
     "S1": summor.kontrollera,
@@ -29,6 +30,7 @@ KONTROLLER = {
     "S7": disposition.kontrollera,
     "S8": jamforelse.kontrollera,
     "S9": lopande_text.kontrollera,
+    "S10": avskrivningar.kontrollera,
 }
 
 
