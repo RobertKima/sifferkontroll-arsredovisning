@@ -67,7 +67,8 @@ raderna inte jämföras med räkningarna, med det skälet. Undantag: en delnot i
 |---|---|
 | `avsnitt`, `avsnittstyp`, `tabell`, `rad`, `sida`, `text`, `kolumn`, `belopp` | var beloppet står och hur det står |
 | `status` | `stammer` (ingår i en kontroll som stämmer), `avviker` (det kontrollerade beloppet i en kontroll som avviker), `ej_kontrollerad` |
-| `orsak` | för `ej_kontrollerad`: skälet från kontrollen som inte kunde avgöra, annars att ingen kontroll omfattar beloppet |
+| `orsaker` | för `ej_kontrollerad`: skälen till att beloppet inte är avprickat, ett per kontroll som inte kunde avgöra eller summa som avviker, annars att ingen kontroll omfattar beloppet. Bara skälen: vilka kontroller som ändå stämde står i `kontroller` (issue #45) |
+| `orsak` | `orsaker` som en text, åtskilda med semikolon |
 | `kontroller` | index i `kontroller` för alla kontroller som rör beloppet |
 
 Ett belopp som ingår i en summa som avviker prickas inte av: det är summan som avviker, men det går inte att säga

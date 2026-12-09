@@ -55,10 +55,11 @@ def _standardskal(avsnittstyp, fjolar, fjolar_skal=None):
 def _avprickning(dokument, kontroller, fjolar=None, fjolar_skal=None):
     """Status per belopp: "avviker" när det är beloppet som kontrolleras i en kontroll som avviker; "stammer" när
     beloppet ingår i en kontroll som stämmer (som summa, del av den eller motpart) och ingen annan kontroll av det
-    avviker eller inte kunde göras; annars "ej_kontrollerad" med skäl (och vilka kontroller som ändå stämde). Grönt
-    betyder alltså att allt som prövades stämde. Varje belopp får också listan över kontrollerna som rör det
-    (index i kontroller)."""
-    status, index, orsak, stamde = {}, {}, {}, {}
+    avviker eller inte kunde göras; annars "ej_kontrollerad" med skälen (orsaker, och orsak som text). Skälen säger
+    bara varför beloppet inte är avprickat; vilka kontroller som ändå stämde står i kontrollerna som beloppet pekar
+    på (issue #45). Grönt betyder alltså att allt som prövades stämde. Varje belopp får också listan över
+    kontrollerna som rör det (index i kontroller)."""
+    status, index, orsak = {}, {}, {}
     for i, k in enumerate(kontroller):
         if k.get("tabell") is None:
             continue
@@ -72,12 +73,11 @@ def _avprickning(dokument, kontroller, fjolar=None, fjolar_skal=None):
                 if k.get("tom"):  # kontrollerad cell saknas (tom Totalt): markera raden den gäller
                     status[d] = "avviker"
                 else:
-                    orsak.setdefault(d, []).append(f"ingår i {k['text']!r} (sida {k['sida']}), som avviker; det går "
-                                                   "inte att säga vilket belopp som är fel")
+                    orsak.setdefault(d, []).append(f"beloppet ingår i {k['text']!r} (sida {k['sida']}), som "
+                                                   "avviker, och det går inte att säga vilket av beloppen som är fel")
         elif k["status"] == "stammer":
             for n in [egen] + delar:
                 status.setdefault(n, "stammer")
-                stamde.setdefault(n, []).append(k["kontroll"])
         else:
             for n in [egen] + omfattar:
                 orsak.setdefault(n, []).append(k.get("orsak"))
@@ -101,11 +101,9 @@ def _avprickning(dokument, kontroller, fjolar=None, fjolar_skal=None):
                         cl["avlast"] = True
                     if s == "ej_kontrollerad":
                         skal = list(dict.fromkeys(x for x in [c.get("orsak")] + orsak.get(n, []) if x))
-                        if n in stamde and skal:
-                            skal[0] = (f"stämmer i {', '.join(dict.fromkeys(stamde[n]))}, men inte allt kunde "
-                                       f"kontrolleras: {skal[0]}")
-                        cl["orsak"] = "; ".join(skal) or ("beloppet kunde inte läsas säkert" if c["osaker"]
-                                                          else _standardskal(a["typ"], fjolar, fjolar_skal))
+                        cl["orsaker"] = skal or ["beloppet kunde inte läsas säkert" if c["osaker"]
+                                                 else _standardskal(a["typ"], fjolar, fjolar_skal)]
+                        cl["orsak"] = "; ".join(cl["orsaker"])
                     celler.append(cl)
     return celler
 
