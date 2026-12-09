@@ -16,6 +16,7 @@ ingen AI räknar. En kontroll som inte kan avgöra något säkert säger det, me
 | S7 | Resultatdispositionen mot BR (balanserat resultat, årets resultat), summa till förfogande och disponerat = summa | Den första Summa-raden skiljer medlen från dispositionen. Dispositionens enhet: den som står vid tabellen (`enhet_kalla` är inte `dokument`), annars den som dispositionens text anger ("vinstmedel (kr):"), annars kr om hela årsredovisningen står i kr, annars den enda enhet där raderna stämmer med balansräkningen. Går enheten inte att fastställa kan raderna inte jämföras med balansräkningen; summorna prövas ändå. Kommentaren säger vad som räknades om ("5 265 tkr = 5 265 000 kr") och varifrån enheten kom |
 | S8 | Jämförelsekolumnen mot fjolårets årsredovisning: RR, BR, noter, flerårsöversiktens äldre år, eget kapital (årets ingång = fjolårets utgång; en daterad rad avgörs på datumet som i S3) | Rader paras på namn (`sifferkontroll/namn.py`), i ordning när namnet förekommer lika många gånger, annars med rubriken ovanför. Noter paras på rubrik, inte nummer. En rad (eller not) som saknas i fjol stämmer bara om jämförelsetalet är 0 och fjolårets del inte har någon rad (eller not) med belopp som inte kunde paras; annars kan 0 vara samma post under ett nytt namn. Står fjolårets årsredovisning i en annan enhet än årets (kr mot tkr) räknas jämförelsetalen om till den grövre enheten och en enhet godtas; kommentaren säger vad som räknades om ("5 197 tkr = 5 197 000 kr") och översikten att enheten har bytts (issue #50). En tabell som inte anger sin enhet (eget kapital-tabellen, en not, flerårsöversikten) får i båda årens årsredovisningar samma enhet som i S3, S4 och S6, också en delnot som tar enheten från de övriga noterna. Går en sådan tabells enhet inte att fastställa jämförs den ändå när båda åren har ärvt samma enhet från sina årsredovisningar, annars kan raden inte kontrolleras, med skälet. Körs bara med `--fjolar` |
 | S9 | Belopp i förvaltningsberättelsens text mot RR/BR: årets belopp mot årets kolumn, beloppet inom parentes mot jämförelsekolumnen | Bara när texten nämner posten (nettoomsättning, rörelseresultat, resultat efter finansiella poster, resultat före skatt, årets resultat, balansomslutning, eget kapital) och direkt därefter beloppet med enhet. Textens avrundning godtas ("22,4 Mkr"). Förändringar ("ökade med"), andra bolag ("dotterbolagets") och noterna jämförs inte. Beloppet inom parentes är jämförelseårets och läses aldrig som minus, också när raden är marginaljusterad (issue #53). Färgar inga belopp, eftersom beloppet står i texten |
+| S10 | Årets avskrivningar i anläggningsnoterna mot raden för avskrivningar i resultaträkningen, årets kolumn och jämförelseårets (issue #48). Beloppen jämförs till beloppet: noterna visar ofta avskrivningarna med minus, resultaträkningen som kostnad med minus. Varje not räknas om till kr med sin enhet, bestämd som i S4 (`gemensamt.Enhet`); hänvisar ingen rad till noten med nummer härleds enheten ur balansraden som heter som notens rubrik, aldrig ur avskrivningarna som prövas. En hel enhet i den grövre enheten godtas per not. Det prövade beloppet är resultaträkningens rad; notraderna är delar (`delar`), och kommentaren säger vilka noter och belopp som summerades. Går en not inte att läsa (osäkert belopp, ingen kolumn för året, enheten går inte att fastställa, det går inte att säga vilken rad som är årets avskrivning) kan kontrollen inte göras, och skälet säger vilken not det gäller; är summan av noterna som går att läsa ändå större än raden, med noter av okänd enhet lästa i kr, avviker den, eftersom ingen tolkning kan få den att stämma. Ingen avskrivningsrad och inga anläggningsnoter: ingen kontroll. Det ena utan det andra: kan inte kontrolleras, med skälet. Ingen kontroll alls för en funktionsindelad resultaträkning utan avskrivningsrad (avskrivningarna ligger i funktionerna) och för koncernredovisning (utanför version 1; noterna har koncernens och moderbolagets kolumner). En not vars rubrik säger leasing kan inte kontrolleras: det går inte att säga om avskrivningarna redan ingår i en annan not | Resultaträkningens rad på namn: "Avskrivningar", "Avskrivningar enligt plan" eller "Av- och nedskrivningar", eventuellt följt av "av materiella och immateriella anläggningstillgångar" (eller bara den ena). Flera sådana rader med olika namn räknas ihop; samma namn två gånger, eller bara en av dem med nedskrivningar, kan inte kontrolleras. Notraderna på namn och notens struktur: en rad räknas när den står före "Utgående (ackumulerade) avskrivningar" (eller nedskrivningar) och heter "Årets avskrivningar", "Årets avskrivning" eller "Årets avskrivningar enligt plan", eller "Avskrivningar" när blocket börjar med "Ingående (ackumulerade) avskrivningar". "Årets nedskrivningar" (och "Nedskrivningar" i ett fullt block) räknas bara när resultaträkningens rad heter "Av- och nedskrivningar ..."; "Årets av- och nedskrivningar" kan inte delas och kan inte kontrolleras mot en rad som bara gäller avskrivningar. Försäljningar, utrangeringar, avyttringar och återförda avskrivningar räknas aldrig. En annan rad i blocket som talar om av- eller nedskrivningar ("Avskrivningar på uppskrivet belopp"), och "Årets avskrivningar" utanför ett block, kan inte kontrolleras. En not om överavskrivningar eller obeskattade reserver är ingen anläggningsnot. En not som resultaträkningens rad själv hänvisar till och som saknar avskrivningsblock är en specifikation av raden och prövas av S4 |
 
 Kolumner hittas på året i kolumnrubriken ("2026", "2026-12-31", "2025/26"). Har en tabell inga årsrubriker står
 årets belopp först och jämförelseåret därefter.
@@ -25,7 +26,7 @@ belopp står i olika enheter (flerårsöversikt i tkr, resultaträkning i kr) r�
 enhet godtas, i alla kontroller (en halv enhet räcker för ett korrekt avrundat belopp, men program som jämnar ut
 avrundningen så att summorna går ihop flyttar enstaka rader en hel enhet). Ett dokument som säger att beloppen står i
 tkr säger det om räkningarna och noterna; resultatdispositionen, eget kapital-tabellen, flerårsöversikten och enstaka
-noter kan ändå stå i kr utan egen enhetsrubrik (S3, S4, S6, S7). Deras enhet tas i ordningen: enheten vid tabellen, enheten i delens text, kr om hela
+noter kan ändå stå i kr utan egen enhetsrubrik (S3, S4, S6, S7, S10). Deras enhet tas i ordningen: enheten vid tabellen, enheten i delens text, kr om hela
 årsredovisningen står i kr, den enda enhet där raderna stämmer med räkningarna (`gemensamt.Enhet`). Annars kan
 raderna inte jämföras med räkningarna, med det skälet. Undantag: en delnot i S4 utan egen enhet och utan rader att härleda den ur tar enheten från de övriga noterna när de som går att fastställa står i samma enhet (issue #36). Procent jämförs med det antal decimaler som står (soliditet 58,0 godtar 57,95–58,05).
 
@@ -39,20 +40,20 @@ raderna inte jämföras med räkningarna, med det skälet. Undantag: en delnot i
 | `belopp` | en post per belopp i årsredovisningen, se nedan |
 | `anmarkningar` | att notera för hela körningen (enhetsbyte mot fjolåret, olika många decimaler) |
 | `enheter` | `{tabellens id: {enhet, kalla}}` för tabeller vars enhet inte står vid tabellen och som S3, S4, S6 eller S7 bestämmer: `enhet` (`null` när den inte går att fastställa) och `kalla` (varifrån den kom, eller varför den inte går att fastställa). Rapporten skriver den enheten i tabellens kolumnrubrik i stället för dokumentets (issue #51) |
-| `sammanfattning` | antal kontroller per status, avvikelser, och antal belopp avprickade, avvikande och ej kontrollerade |
+| `sammanfattning` | antal kontroller per status, avvikelser, och antal belopp: `belopp_totalt`, `belopp_provade` (prövade och stämmer, status `stammer`), `belopp_bara_i_summa` (status `bara_i_summa`), `belopp_avprickade` (de två tillsammans: det gamla måttet, som golvet i testerna och målet i PLAN.md mäts med), `belopp_avviker` och `belopp_ej_kontrollerade` |
 
 ### En kontroll
 
 | Fält | Innehåll |
 |---|---|
-| `kontroll` | `S1` ... `S9`. Koderna är arbetsnamn: Excel-rapporten visar kontrollens namn i klartext ("Jämförelse med fjolårets årsredovisning"), inte koden |
+| `kontroll` | `S1` ... `S10`. Koderna är arbetsnamn: Excel-rapporten visar kontrollens namn i klartext ("Jämförelse med fjolårets årsredovisning"), inte koden |
 | `status` | `stammer`, `avviker` eller `kan_ej_kontrolleras` |
 | `avsnitt`, `avsnittstyp`, `tabell`, `rad`, `sida`, `kolumn`, `kolumnnamn` | cellen som kontrolleras. `null` för en S8-post som inte gäller en cell i årets årsredovisning (en not som bara finns i fjol) och för S9 (beloppet står i texten; `sida` anges) |
 | `text` | vad som kontrolleras, i klartext |
 | `angivet`, `beraknat`, `differens` | beloppet som står, det som det borde vara enligt kontrollen, och skillnaden |
 | `orsak` | varför det inte gick att kontrollera |
 | `rader` | S1, S5, S7: radnumren som summan omfattar |
-| `delar` | övriga celler `[tabell, rad, kolumn]` som kontrollen omfattar (vågrät summa, soliditet, S4: balansraderna som en not summerar) |
+| `delar` | övriga celler `[tabell, rad, kolumn]` som kontrollen omfattar (vågrät summa, soliditet, S4: balansraderna som en not summerar; S10: notraderna med årets avskrivningar och resultaträkningens övriga avskrivningsrader) |
 | `mot` | cellen i samma dokument som beloppet jämförs med `{avsnitt, tabell, rad, sida, text, kolumn}` |
 | `fjolar` | S8: cellen i fjolårets årsredovisning (`dokument: "fjolar"`) |
 | `omfattar` | fler celler `[tabell, rad, kolumn]` som samma kontroll gäller, när den inte kunde göras (S8: en not som saknas i fjol, alla belopp i jämförelsekolumnen); de blir gråa med samma skäl |
@@ -66,10 +67,45 @@ raderna inte jämföras med räkningarna, med det skälet. Undantag: en delnot i
 | Fält | Innehåll |
 |---|---|
 | `avsnitt`, `avsnittstyp`, `tabell`, `rad`, `sida`, `text`, `kolumn`, `belopp` | var beloppet står och hur det står |
-| `status` | `stammer` (ingår i en kontroll som stämmer), `avviker` (det kontrollerade beloppet i en kontroll som avviker), `ej_kontrollerad` |
+| `status` | `stammer` (beloppet är prövat i en kontroll som stämmer, se nedan), `bara_i_summa` (beloppet ingår bara som term i summor som stämmer och är inte prövat på annat sätt; issue #43), `avviker` (det kontrollerade beloppet i en kontroll som avviker), `ej_kontrollerad`. `stammer` och `bara_i_summa` kräver båda att ingen kontroll av beloppet avviker eller inte kunde göras |
 | `orsaker` | för `ej_kontrollerad`: skälen till att beloppet inte är avprickat, ett per kontroll som inte kunde avgöra eller summa som avviker, annars att ingen kontroll omfattar beloppet. Bara skälen: vilka kontroller som ändå stämde står i `kontroller` (issue #45) |
 | `orsak` | `orsaker` som en text, åtskilda med semikolon |
 | `kontroller` | index i `kontroller` för alla kontroller som rör beloppet |
 
 Ett belopp som ingår i en summa som avviker prickas inte av: det är summan som avviker, men det går inte att säga
 vilken av raderna som är fel.
+
+### Prövat eller bara i summa (issue #43)
+
+Att en summa stämmer visar att termerna och summan hänger ihop, inte att något av beloppen är rätt. Ett belopp är
+därför `stammer` bara när det självt är prövat: som summan i en summakontroll, eller jämfört med en annan plats (en
+not, en annan del av årsredovisningen, fjolårets årsredovisning). Ett belopp som bara är term i summor som stämmer är
+`bara_i_summa`. Rollen läses ur kontrollens fält: cellen som kontrollen gäller (`tabell`, `rad`, `kolumn`) och `mot`
+(när den inte står i `rader` eller `delar`) är prövade; `rader` och `delar` är termer. Undantag: har en kontroll som jämför med en annan plats
+(`jamfort_med`) en enda del, är delen motparten och prövad (S10 med en enda anläggningsnot: notens rad är samma tal
+som resultaträkningens).
+
+| Kontroll | Prövat | Bara term |
+|---|---|---|
+| S1 | summaraden | raderna summan omfattar (`rader`) |
+| S2 | summa tillgångar och summa eget kapital och skulder, mot varandra | |
+| S3 | eget kapital-tabellens belopp mot balans- eller resultaträkningen, och raden där (`mot`); Totalt i en vågrät summa | kolumnernas belopp i en vågrät summa (`delar`); en rad utan Totalt som ska bli 0: båda beloppen |
+| S4 | notens summarad (eller rad) och posten den jämförs med (`mot`); notens summa mot beloppet i notens text | balansraderna som noten jämförs med summan av (`delar`); notens rader i summan som jämförs med texten (`rader`) |
+| S5 | notens summarad | notens rader (`rader`) |
+| S6 | översiktens belopp och raden i räkningarna (`mot`); soliditeten | eget kapital och summa tillgångar i soliditeten (`delar`) |
+| S7 | dispositionens rad och balansräkningens rad (`mot`); summorna; summa disponerat mot summa till förfogande | dispositionens rader i summorna (`rader`) |
+| S8 | jämförelsetalet (cellen i fjolårets årsredovisning räknas inte) | |
+| S9 | färgar inga belopp | |
+
+Särfall:
+
+- En delsumma som stämmer är prövad, också när den samtidigt är term i en större summa: den är summan i sin egen
+  kontroll.
+- En summa med en enda term upprepar termen; de två beloppen är samma tal. Är det ena prövat på annat sätt (och inte
+  grått) är båda det, annars är båda `bara_i_summa`. Det gäller också i flera led (Summa anläggningstillgångar =
+  Summa materiella anläggningstillgångar = Inventarier, som stämmer mot noten). S5 ger redan ingen kontroll för en
+  not med en enda post (issue #1), men en notsumma av en enda kontrollerad delsumma blir prövad på samma sätt.
+- En term vars summa också är prövad på annat sätt (mot en not) blir inte prövad av det, inte heller när alla andra
+  termer är prövade. Det vore en slutsats i flera steg som kontrollerna inte drar.
+- Grått och rött ändras inte: en term i en summa som avviker är grå med skälet, och ett belopp som är prövat i en
+  kontroll men inte kunde prövas i en annan är grått.

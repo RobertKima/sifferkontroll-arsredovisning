@@ -1,6 +1,6 @@
 ---
 name: sifferkontroll
-description: "Sifferkontroll av en svensk årsredovisning (pdf eller Excel-utkast, K2 eller K3): prickar av summor, balans, årets resultat, eget kapital, noter mot RR/BR, flerårsöversikt, resultatdisposition, belopp i förvaltningsberättelsens text och jämförelsetal mot fjolårets årsredovisning, och skriver en Excel-rapport där varje belopp är grönt, rött eller grått. Kod räknar, aldrig AI. Triggers: 'pricka av årsredovisningen', 'sifferkontroll', 'stäm av siffrorna i årsredovisningen', 'stämmer summorna', 'kontrollera jämförelsetalen mot fjolåret', /sifferkontroll. Inte för: textgranskning, regelkontroller mot K2/K3/ÅRL, checklistor, revisionsuppfattning."
+description: "Sifferkontroll av en svensk årsredovisning (pdf eller Excel-utkast, K2 eller K3): prickar av summor, balans, årets resultat, eget kapital, noter mot RR/BR, flerårsöversikt, resultatdisposition, belopp i förvaltningsberättelsens text och jämförelsetal mot fjolårets årsredovisning, och skriver en Excel-rapport där varje belopp är grönt, blårandigt (bara i summa), rött eller grått. Kod räknar, aldrig AI. Triggers: 'pricka av årsredovisningen', 'sifferkontroll', 'stäm av siffrorna i årsredovisningen', 'stämmer summorna', 'kontrollera jämförelsetalen mot fjolåret', /sifferkontroll. Inte för: textgranskning, regelkontroller mot K2/K3/ÅRL, checklistor, revisionsuppfattning."
 ---
 
 # Sifferkontroll av årsredovisning
@@ -78,7 +78,9 @@ Regler för avläsningen:
 Svara kort, på svenska och utan teknisk jargong:
 
 1. Bolag och räkenskapsår, och om jämförelsetalen kontrollerades mot fjolåret (annars varför inte).
-2. Antal belopp, hur många som prickades av, avvek och inte kunde kontrolleras.
+2. Antal belopp: hur många som är prövade och stämmer, hur många som är bara i summa, hur många som avvek och hur
+   många som inte kunde kontrolleras. Bara i summa betyder att beloppet ingår i en summa som stämmer men inte är
+   prövat mot något annat; säg aldrig att de beloppen stämmer eller är kontrollerade.
 3. Varje avvikelse som den står i utskriften: var (sida), vad, beloppet som står, det beräknade och differensen.
    Hitta inte på förklaringar till varför det avviker.
 4. Det som inte kunde kontrolleras, med skälet från utskriften.

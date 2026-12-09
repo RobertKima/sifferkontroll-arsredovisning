@@ -226,7 +226,8 @@ def test_disposition_med_summor_utan_text_kontrolleras(kor):
     assert {k["text"] for k in s7 if k["status"] == "stammer"} >= {"Summa till förfogande",
                                                                      "Disponerat belopp = summa till förfogande"}
     disp = [c for c in res["belopp"] if c["avsnittstyp"] == "resultatdisposition"]
-    assert disp and all(c["status"] == "stammer" for c in disp), [c for c in disp if c["status"] != "stammer"]
+    # avprickade: prövade, eller termer i dispositionens summor (bara i summa, issue #43)
+    assert disp and all(c["status"] in ("stammer", "bara_i_summa") for c in disp), [c for c in disp if c["status"] not in ("stammer", "bara_i_summa")]
 
 
 def test_disposition_med_fel_summa_utan_text_avviker(kor):

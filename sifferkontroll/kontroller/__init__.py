@@ -13,11 +13,12 @@ Status per kontroll: "stammer", "avviker" (med beräknat värde och differens) e
 | S7 | resultatdispositionen mot BR, disponerat = summa |
 | S8 | jämförelsekolumnen mot fjolårets årsredovisning (bara när den anges) |
 | S9 | belopp i förvaltningsberättelsens text mot RR/BR ("Nettoomsättningen uppgick till 22,4 Mkr") |
+| S10 | årets avskrivningar i anläggningsnoterna mot avskrivningsraden i resultaträkningen |
 """
 import re
 from collections import Counter
 
-from . import balans, disposition, eget_kapital, enheter, flerar, jamforelse, lopande_text, noter, notsummor, summor
+from . import avskrivningar, balans, disposition, eget_kapital, enheter, flerar, jamforelse, lopande_text, noter, notsummor, summor
 
 KONTROLLER = {
     "S1": summor.kontrollera,
@@ -29,6 +30,7 @@ KONTROLLER = {
     "S7": disposition.kontrollera,
     "S8": jamforelse.kontrollera,
     "S9": lopande_text.kontrollera,
+    "S10": avskrivningar.kontrollera,
 }
 
 
@@ -44,6 +46,50 @@ def _inblandade(k):
     return egen, delar
 
 
+def _roller(k):
+    """(prövade, termer) för en kontroll, som nycklar (tabell, rad, kolumn) (issue #43). Prövad är cellen som
+    kontrollen gäller (summan i en summakontroll, noten, flerårsöversiktens rad, jämförelsetalet) och motparten i
+    samma dokument som den jämförs med. Termer är raderna som en summa omfattar (rader) och övriga delar (delar):
+    kolumnerna i en vågrät summa, balansraderna som en not jämförs med summan av, eget kapital och summa tillgångar
+    i soliditeten. En term är inte prövad av att summan stämmer."""
+    egen, delar = _inblandade(k)
+    termer = [(k["tabell"], r, k["kolumn"]) for r in k.get("rader", [])] + [tuple(d) for d in k.get("delar", [])]
+    return [egen] + [d for d in delar if d not in termer], termer
+
+
+def _enda_term(k, provade, termer):
+    """En summa med en enda term och inget annat att jämföras med: summan upprepar bara termen."""
+    return len(set(termer)) == 1 and len(provade) == 1 and not k.get("jamfort_med")
+
+
+def _provade(kontroller, orsak):
+    """Cellerna som är prövade och stämmer i någon kontroll (issue #43). En summa med en enda term upprepar termen:
+    de två beloppen är samma tal, så är det ena prövat på annat sätt (och inte grått) är båda det. En enda del som
+    jämförs med en annan plats är motparten och prövad."""
+    provade, par = set(), []
+    for k in kontroller:
+        if k.get("tabell") is None or k["status"] != "stammer":
+            continue
+        p, t = _roller(k)
+        if _enda_term(k, p, t):
+            par.append((p[0], t[0]))
+        else:
+            provade.update(p)
+            if k.get("jamfort_med") and len(set(t)) == 1:
+                # en enda del jämförd med en annan plats (S10 med en enda anläggningsnot): delen är motparten,
+                # samma tal som det prövade beloppet, och alltså själv prövad (issue #43, #48)
+                provade.update(t)
+    andrat = True
+    while andrat:
+        andrat = False
+        for a, b in par:
+            for x, y in ((a, b), (b, a)):
+                if x in provade and not orsak.get(x) and y not in provade:
+                    provade.add(y)
+                    andrat = True
+    return provade
+
+
 def _standardskal(avsnittstyp, fjolar, fjolar_skal=None):
     if avsnittstyp == "flerarsoversikt" and not fjolar:
         if fjolar_skal:
@@ -54,11 +100,13 @@ def _standardskal(avsnittstyp, fjolar, fjolar_skal=None):
 
 def _avprickning(dokument, kontroller, fjolar=None, fjolar_skal=None):
     """Status per belopp: "avviker" när det är beloppet som kontrolleras i en kontroll som avviker; "stammer" när
-    beloppet ingår i en kontroll som stämmer (som summa, del av den eller motpart) och ingen annan kontroll av det
-    avviker eller inte kunde göras; annars "ej_kontrollerad" med skälen (orsaker, och orsak som text). Skälen säger
-    bara varför beloppet inte är avprickat; vilka kontroller som ändå stämde står i kontrollerna som beloppet pekar
-    på (issue #45). Grönt betyder alltså att allt som prövades stämde. Varje belopp får också listan över
-    kontrollerna som rör det (index i kontroller)."""
+    beloppet är prövat i en kontroll som stämmer (som summan eller som det som jämförs med en annan plats, se
+    _roller) och ingen annan kontroll av det avviker eller inte kunde göras; "bara_i_summa" när beloppet på samma
+    villkor bara ingår som term i summor som stämmer och inte är prövat på annat sätt (issue #43); annars
+    "ej_kontrollerad" med skälen (orsaker, och orsak som text). Skälen säger bara varför beloppet inte är avprickat;
+    vilka kontroller som ändå stämde står i kontrollerna som beloppet pekar på (issue #45). Grönt betyder alltså att
+    beloppet självt är prövat och att allt som prövades stämde. Varje belopp får också listan över kontrollerna som
+    rör det (index i kontroller)."""
     status, index, orsak = {}, {}, {}
     for i, k in enumerate(kontroller):
         if k.get("tabell") is None:
@@ -81,6 +129,7 @@ def _avprickning(dokument, kontroller, fjolar=None, fjolar_skal=None):
         else:
             for n in [egen] + omfattar:
                 orsak.setdefault(n, []).append(k.get("orsak"))
+    provade = _provade(kontroller, orsak)
     celler = []
     for a in dokument["avsnitt"]:
         if not a.get("kontrolleras"):
@@ -94,6 +143,8 @@ def _avprickning(dokument, kontroller, fjolar=None, fjolar_skal=None):
                     s = status.get(n, "ej_kontrollerad")
                     if s == "stammer" and orsak.get(n):
                         s = "ej_kontrollerad"  # en kontroll stämde, men en annan kunde inte göras eller avviker
+                    elif s == "stammer" and n not in provade:
+                        s = "bara_i_summa"  # bara term i summor som stämmer (issue #43)
                     cl = {"avsnitt": a["id"], "avsnittstyp": a["typ"], "tabell": t["id"], "rad": r["nr"],
                           "sida": r["sida"], "text": r["text"], "kolumn": c["kolumn"], "belopp": c["text"],
                           "status": s, "kontroller": index.get(n, [])}
@@ -149,7 +200,10 @@ def kor(dokument, valda=None, fjolar=None, fjolar_skal=None):
             "kontroller": dict(antal),
             "avvikelser": antal.get("avviker", 0),
             "belopp_totalt": len(celler),
-            "belopp_avprickade": beloppstatus.get("stammer", 0),
+            # avprickade är det gamla måttet (issue #21, PLAN.md avsnitt 2): prövade och bara i summa tillsammans
+            "belopp_avprickade": beloppstatus.get("stammer", 0) + beloppstatus.get("bara_i_summa", 0),
+            "belopp_provade": beloppstatus.get("stammer", 0),
+            "belopp_bara_i_summa": beloppstatus.get("bara_i_summa", 0),
             "belopp_avviker": beloppstatus.get("avviker", 0),
             "belopp_ej_kontrollerade": beloppstatus.get("ej_kontrollerad", 0),
         },
