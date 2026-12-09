@@ -61,7 +61,7 @@ def _namn(kod):
 
 
 def _utan_koder(text):
-    """Byt kontrollkoder i en text från kontrollerna ("stämmer i S5, men ...") mot namnen."""
+    """Byt kontrollkoder i en text från kontrollerna mot namnen, ifall en kod skulle finnas i ett skäl."""
     return KOD.sub(lambda m: _namn(m.group())[0].lower() + _namn(m.group())[1:], text or "")
 
 
@@ -105,6 +105,75 @@ def _beskriv_for(k, nyckel):
     if (k.get("tabell"), k.get("rad"), k.get("kolumn")) == nyckel:
         return _beskriv(k)
     return _utan_koder(f"{_namn(k['kontroll'])} – ingår i {k['text']!r} (sida {k.get('sida')}), som stämmer.")
+
+
+BESTAMD = {"flerarsoversikt": "flerårsöversikten", "eget_kapital": "eget kapital-tabellen",
+           "resultatdisposition": "resultatdispositionen", "resultatrakning": "resultaträkningen",
+           "balansrakning": "balansräkningen", "kassaflodesanalys": "kassaflödesanalysen", "noter": "noten"}
+
+
+def _vad(k, nyckel):
+    """Vad kontrollen k prövade, sett från beloppet nyckel = (tabell, rad, kolumn), i några ord utan kontrollkoder:
+    "ingår i summan Summa rörelsekostnader", "mot not 3", "mot fjolårets årsredovisning"."""
+    kod, text = k["kontroll"], k.get("text") or ""
+    egen = (k.get("tabell"), k.get("rad"), k.get("kolumn")) == nyckel
+    mot = k.get("mot") if k.get("mot") and k["mot"].get("dokument") != "fjolar" else None
+    ar_mot = bool(mot) and (mot.get("tabell"), mot.get("rad"), mot.get("kolumn", k.get("kolumn"))) == nyckel
+    i_rader = nyckel[0] == k.get("tabell") and nyckel[1] in (k.get("rader") or [])
+    notnr = re.match(r"Not (\S+?):", text)
+    if kod == "S8":
+        return "mot fjolårets årsredovisning"
+    if kod == "S2":
+        return "balansräkningen går ihop"
+    lika = text[0].lower() + text[1:].replace(" = ", " är lika med ") if " = " in text else None
+    if i_rader:
+        if k.get("jamfort_med") == "notens text":
+            return "ingår i notens summa, som jämfördes med beloppet i notens text"
+        return f"ingår i {lika.replace(' är lika med ', ', som är lika med ')}" if lika else f"ingår i summan {text}"
+    if egen:
+        if text.endswith("= summan av kolumnerna"):
+            return "summan av kolumnerna"
+        if lika:
+            return lika
+        if kod in ("S1", "S5") or k.get("rader"):
+            return "summan av raderna"
+        if text.startswith("Soliditet"):
+            return "soliditeten räknad ur balansräkningen"
+        if mot and mot.get("text"):
+            return f"mot {mot['text']} i {k.get('jamfort_med') or BESTAMD.get(mot.get('avsnittstyp'), 'räkningarna')}"
+        return text[0].lower() + text[1:] if text else _namn(kod).lower()
+    if kod == "S4":
+        return f"mot not {notnr.group(1)}" if notnr else "mot noten"
+    if text.endswith("= summan av kolumnerna"):
+        return "ingår i radens summa i eget kapital-tabellen"
+    if text.startswith("Soliditet"):
+        return "ingår i soliditeten i flerårsöversikten"
+    if lika:
+        return lika
+    if ar_mot:
+        return f"mot {BESTAMD.get(k.get('avsnittstyp'), 'en annan del av årsredovisningen')}"
+    return f"ingår i {text}"
+
+
+def _vad_som_stamde(berorda, nyckel):
+    """Det som prövades och stämde för beloppet, som en uppräkning: "ingår i summan X, mot not 3"."""
+    return ", ".join(dict.fromkeys(_vad(k, nyckel) for k in berorda if k["status"] == "stammer"))
+
+
+def _meningar(skal):
+    """Skälen som meningar: det första efter kolon (liten bokstav), resten med stor bokstav, var och en med punkt."""
+    ut = [s.rstrip(".") for s in skal if s]
+    return ". ".join([ut[0]] + [s[0].upper() + s[1:] for s in ut[1:]]) + "." if ut else ""
+
+
+def _ej_kontrollerat(b, berorda, nyckel):
+    """Kommentaren till ett grått belopp (issue #45): skälet först, sedan det som prövades och stämde som en egen
+    mening. Förr stod det som stämde först, och läsaren tog det för verktygets slutsats."""
+    skal = _meningar([_utan_koder(s) for s in (b.get("orsaker") or [b.get("orsak")])])
+    stamde = _vad_som_stamde(berorda, nyckel)
+    if not stamde:
+        return f"Ej kontrollerat: {skal}"
+    return f"Ej helt kontrollerat: {skal}\n\nDet här prövades och stämde: {_utan_koder(stamde).rstrip('.')}."
 
 
 def _rubrikrad(ws, rad, varden, farg=RUBRIKFARG, fet=True):
@@ -185,7 +254,7 @@ def _arsredovisning(wb, dok, res):
                                [k for k in berorda if k["status"] == "avviker"]
                         _kommentar(x, "\n\n".join(_beskriv(k) for k in egna))
                     elif b["status"] == "ej_kontrollerad":
-                        _kommentar(x, f"Ej kontrollerat: {_utan_koder(b.get('orsak'))}.")
+                        _kommentar(x, _ej_kontrollerat(b, berorda, nyckel))
                     if b.get("avlast") and b["status"] != "ej_kontrollerad":
                         tillagg = "Avläst från en skannad sida: två oberoende läsningar gav samma belopp."
                         _kommentar(x, (x.comment.text + "\n\n" if x.comment else "") + tillagg)
