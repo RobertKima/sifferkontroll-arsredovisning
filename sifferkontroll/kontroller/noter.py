@@ -35,6 +35,10 @@ kortfristiga skulder) prövas mot radernas summa, inte mot varje rad för sig (i
 namnger raderna som räknades ihop. Heter raderna lika och stämmer noten med en av dem men inte med summan, räcker
 namnen inte för att avgöra vilka rader noten avser, och jämförelsen kan inte kontrolleras.
 
+**Samma notnummer på flera rader i resultaträkningen** (issue #27) prövas på samma sätt, utan hänsyn till tecken. Raderna
+tillsammans är det noten avser, också när de heter olika. Har raderna olika tecken (intäkt och kostnad) räknas de aldrig
+ihop på en gissning: stämmer varje rad för sig är de gröna, annars kan noten inte kontrolleras, med ett resultat.
+
 **Skulder som avser flera poster** prövas för sig, rad för rad mot balansräkningen och mot beloppet i notens text
 (`flera_poster.py`), och aldrig som en summarad mot posten.
 """
@@ -194,16 +198,25 @@ def _uppraknat(namn):
 
 
 def _flera_rader(ar, fg, nr, rader, noter, rubriker):
-    """S4 när notnumret står på flera rader i balansräkningen (issue #24), år för år.
+    """S4 när notnumret står på flera rader i balansräkningen (issue #24) eller i resultaträkningen (issue #27),
+    år för år.
 
     1. Notens summarad mot radernas summa. Stämmer den är noten en specifikation av alla raderna.
     2. Annars, stämmer varje rad för sig (noten har en Redovisat värde-rad per post) gäller det.
     3. Annars, heter raderna lika ("Skulder till kreditinstitut" under både lång- och kortfristiga skulder) avser
        noten deras summa och jämförelsen med summan avviker. Stämmer noten då med en av raderna räcker namnen inte
        för att avgöra vilka rader noten avser: kan inte kontrolleras.
-    4. Heter raderna olika prövas de var för sig, som när noten bara har en rad."""
+    4. Heter raderna olika prövas de var för sig, som när noten bara har en rad.
+
+    I resultaträkningen jämförs utan hänsyn till tecken, så summan är bara entydig när raderna har samma tecken.
+    Har raderna olika tecken (en intäkt och en kostnad) gissar vi aldrig hur de ska räknas ihop: stämmer varje rad
+    för sig gäller det (steg 2), annars kan noten inte kontrolleras, och ingen rad får ett eget larm."""
     grupp, kandidater = _summarader(noter[nr])
-    samma = len({namnnyckel(r["text"]) for _, _, r in rader}) == 1
+    tecken_fritt = rader[0][0]["typ"] == "resultatrakning"
+    vad = "resultaträkningen" if tecken_fritt else "balansräkningen"
+    # I resultaträkningen avser noten alltid raderna tillsammans: det finns inga "kort"- och "lång"-rader med samma namn
+    # som kan förväxlas, och ett larm per rad vore just det som issue #27 ska undvika.
+    samma = tecken_fritt or len({namnnyckel(r["text"]) for _, _, r in rader}) == 1
     ut = []
     for artal, lage in ((ar, 0), (fg, 1)):
         var_for_sig = [_kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker) for a, t, r in rader]
@@ -213,6 +226,8 @@ def _flera_rader(ar, fg, nr, rader, noter, rubriker):
             ut.extend(p for x in var_for_sig for p in x)
             continue
         namn = [_var(t, r) for _, t, r, _ in med]
+        olika_tecken = tecken_fritt and len({c[1] > 0 for c in (cell(r, ki) for _, _, r, ki in med)
+                                              if c[0] == "varde" and c[1] != 0}) > 1
         delar = [[t["id"], r["nr"], ki] for _, t, r, ki in med]
         celler = [cell(r, ki) for _, _, r, ki in med]
         enheter = {t.get("enhet") or "kr" for _, t, _, _ in med}
@@ -223,23 +238,33 @@ def _flera_rader(ar, fg, nr, rader, noter, rubriker):
             if c[0] == "tom":
                 continue
             p = post("S4", na, nt, nrad, nk, text=f"Not {nr}: {nrad['text']} mot summan av {len(med)} rader i "
-                                                  "balansräkningen", delar=delar, jamfort_med="balansräkningen",
-                     anmarkning=f"notnumret står på {len(med)} rader i balansräkningen, som räknades ihop: "
+                                                  f"{vad}", delar=delar, jamfort_med=vad,
+                     anmarkning=f"notnumret står på {len(med)} rader i {vad}, som räknades ihop: "
                                 f"{_uppraknat(namn)}")
             if c[0] == "osaker" or any(x[0] == "osaker" for x in celler):
                 jamforda.append(dict(p, status="kan_ej_kontrolleras", orsak="ett av beloppen kunde inte läsas säkert"))
             elif len(enheter) > 1:
                 jamforda.append(dict(p, status="kan_ej_kontrolleras",
-                                     orsak="raderna i balansräkningen står i olika enheter"))
+                                     orsak=f"raderna i {vad} står i olika enheter"))
+            elif olika_tecken:
+                jamforda.append(dict(p, status="kan_ej_kontrolleras",
+                                     orsak=f"raderna i {vad} har olika tecken (intäkt och kostnad); det går inte att "
+                                           "säga hur de ska räknas ihop mot noten"))
             else:
                 summa = sum(x[1] for x in celler)
-                jamforda.append(dict(p, **jamfor(c[1], nt.get("enhet"), summa, next(iter(enheter)))))
+                j = jamfor(c[1], nt.get("enhet"), summa, next(iter(enheter)), tecken_fritt=tecken_fritt)
+                if j.get("anmarkning"):
+                    j["anmarkning"] = f"{p['anmarkning']}; {j['anmarkning']}"
+                jamforda.append(dict(p, **j))
         summan = _valj(jamforda, grupp, nr) if jamforda else None
         var_for_sig_ok = all(x and all(p["status"] == "stammer" for p in x) for x in var_for_sig)
         if summan is not None and summan["status"] == "stammer":
             ut.append(summan)
         elif var_for_sig_ok or not samma or summan is None:
-            ut.extend(p for x in var_for_sig for p in x)
+            if olika_tecken and not var_for_sig_ok and summan is not None:
+                ut.append(summan)  # ett resultat, inte ett larm per rad
+            else:
+                ut.extend(p for x in var_for_sig for p in x)
         elif summan["status"] == "avviker" and any(p["status"] == "stammer" for x in var_for_sig for p in x):
             ut.append(dict(summan, status="kan_ej_kontrolleras", beraknat=None, differens=None,
                            orsak=f"not {nr} står på {len(med)} rader med samma namn och stämmer med en av dem men "
@@ -257,22 +282,23 @@ def kontrollera(dokument):
              if flera_poster.ar_flerpostnot(n["rubrik"])}
     flera |= {nr for nr, tabeller in noter.items() if any(flera_poster.ar_flerpostnot(t.get("rubrik"))
                                                           for _, t in tabeller)}
-    # Notnummer som står ensamt på flera beloppsrader i balansräkningen prövas mot radernas summa (issue #24).
+    # Notnummer som står ensamt på flera beloppsrader i balansräkningen (issue #24) eller i resultaträkningen
+    # (issue #27) prövas mot radernas summa. Räknas var för sig per avsnittstyp.
     per_not = {}
     for a in dokument["avsnitt"]:
-        if a["typ"] != "balansrakning":
+        if a["typ"] not in ("balansrakning", "resultatrakning"):
             continue
         for t in a["tabeller"]:
             for r in t["rader"]:
                 nummer = notnummer(r.get("not"))
                 if r["typ"] == "belopp" and len(nummer) == 1 and any(c["varde"] is not None for c in r["celler"]):
-                    per_not.setdefault(nummer[0], []).append((a, t, r))
-    samlade = {nr: rader for nr, rader in per_not.items()
+                    per_not.setdefault((a["typ"], nummer[0]), []).append((a, t, r))
+    samlade = {(typ, nr): rader for (typ, nr), rader in per_not.items()
                if len(rader) > 1 and nr not in flera and nr in rubriker and _summarader(noter.get(nr, []))[1]
                and not any(_bara_delar(noter[nr], _summarader(noter[nr])[1], r["text"]) for _, _, r in rader)}
     i_grupp = {id(r) for rader in samlade.values() for _, _, r in rader}
     ut = []
-    for nr, rader in samlade.items():
+    for (typ, nr), rader in samlade.items():
         ut.extend(_flera_rader(ar, fg, nr, rader, noter, rubriker))
     for a in dokument["avsnitt"]:
         if a["typ"] not in ("resultatrakning", "balansrakning"):
