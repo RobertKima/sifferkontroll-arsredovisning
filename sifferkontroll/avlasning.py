@@ -229,7 +229,8 @@ class _Jamforelse:
                 self.osaker(ra, a, f"{skal} (läsning A: {ta or 'inget'}, läsning B: {tb or 'inget'})", ta, tb)
 
     def tabell(self, ta, tb):
-        if len(ta["kolumner"]) != len(tb["kolumner"]) or ta["enhet"] != tb["enhet"]:
+        if (len(ta["kolumner"]) != len(tb["kolumner"]) or ta["enhet"] != tb["enhet"]
+                or ta.get("enhet_kalla") != tb.get("enhet_kalla")):
             self.tabell_osaker(ta, "de två avläsningarna gav tabellen olika kolumner eller enhet")
             return
         ka = [(r["typ"], normalisera_namn(r["text"])) for r in ta["rader"]]

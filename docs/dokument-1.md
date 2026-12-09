@@ -46,9 +46,14 @@ som upprepas på nästa sida ("Balansräkning" igen) fortsätter samma del.
 | `id` | `t1`, `t2`, ... unikt i dokumentet |
 | `rubrik`, `not` | notens rubrik och nummer för en nottabell, annars `null` |
 | `enhet` | tabellens enhet: från kolumnrubriken ("Belopp i tkr"), raden före tabellen, delens rubrik, radernas enhetsfält (när alla anger samma) eller dokumentet |
+| `enhet_kalla` | varifrån enheten kommer: `tabell` (kolumnrubriken eller raden före tabellen), `avsnitt` (delens rubrik), `rader` (radernas enhetsfält) eller `dokument` (ingen enhet vid tabellen, så den är ärvd från dokumentets `enhet`) |
 | `notkolumn` | `true` när tabellen har en kolumn med notnummer |
 | `kolumner` | `{index, namn, hoger}`: beloppskolumnerna från vänster; `namn` från kolumnrubrikerna (`null` när rubriken inte säkert hör till kolumnen), `hoger` = högerkantens läge |
 | `rader` | se nedan |
+
+En ärvd enhet (`enhet_kalla: "dokument"`) är ingen uppgift om tabellen. Ett dokument som säger att beloppen står i
+tkr säger det om räkningarna och noterna; resultatdispositionen och eget kapital-tabellen kan stå i kr utan egen
+enhetsrubrik. S3 och S7 bestämmer då själva tabellens enhet ([kontroller/1](kontroller-1.md)).
 
 Kolumnerna hittas där beloppen står: högerkanterna grupperas, och två grupper som aldrig står på samma rad och
 ligger nära varandra är samma kolumn (kolumner som flyttar sig lite mellan sidor). En kolumn med bara små heltal

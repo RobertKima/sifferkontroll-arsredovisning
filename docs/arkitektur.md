@@ -107,6 +107,11 @@ beräknat värde och differens) eller `kan_ej_kontrolleras` (med skäl). Gemensa
   vilken som avses.
 - **Avrundning och enheter.** I kr ska beloppen vara exakt lika; i tkr och mkr godtas en enhet. Står beloppen i olika
   enheter räknas de om till den grövre och en enhet godtas. Procent jämförs med det antal decimaler som står.
+- **Tabellens enhet i S3 och S7** (`Enhet`). Konverteringen säger varifrån varje tabells enhet kommer
+  (`enhet_kalla`). Står ingen enhet vid eget kapital-tabellen eller resultatdispositionen är dokumentets enhet bara
+  ärvd, och den gäller ofta inte: dokumentet säger tkr om räkningarna, tabellen står i kr. Enheten tas då ur delens
+  text, annars kr om hela årsredovisningen står i kr, annars som den enda enhet där raderna stämmer med räkningarna.
+  Går den inte att fastställa kan raderna inte kontrolleras mot räkningarna.
 
 ### S1 Summor i räkningarna
 
@@ -132,7 +137,7 @@ skillnad på högst två enheter *kan inte kontrolleras* med avrundning som skä
 3. Vågrätt: Totalt = summan av de andra kolumnerna på varje rad; en rad utan Totalt (Balanseras i ny räkning) ska bli 0.
 
 Kolumnerna paras med balansräkningens rader på namn ("Balanserat" = "Balanserat resultat", "Totalt" = "Summa eget
-kapital").
+kapital"). Tabellens enhet bestäms som i S7.
 
 ### S4 Noterna mot räkningarna
 
@@ -172,6 +177,8 @@ Den första Summa-raden skiljer medlen till förfogande från dispositionen (`di
 1. Varje rad före summan mot balansräkningens eget kapital, årets kolumn ("Balanserad vinst" = "Balanserat resultat").
 2. Summa till förfogande = raderna före den.
 3. Disponerat = summa till förfogande; en egen Summa-rad ska vara summan av raderna ovanför.
+
+Dispositionen står ofta i kr när räkningarna står i tkr; enheten bestäms som i S3 (se Tabellens enhet ovan).
 
 ### S8 Jämförelsetalen mot fjolåret
 

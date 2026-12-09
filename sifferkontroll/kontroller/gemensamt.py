@@ -6,7 +6,7 @@ enheten, och då godtas en enhets avrundning.
 """
 import re
 
-from ..belopp import normalisera_namn
+from ..belopp import formatera, normalisera_namn
 from ..namn import namnnyckel
 
 FAKTOR = {"kr": 1, "tkr": 1000, "mkr": 1_000_000}
@@ -219,3 +219,125 @@ def jamfor_celler(kontroll, a1, t1, r1, k1, a2, t2, r2, k2, text=None, tecken_fr
     tol = None if belopp else tolerans_avrundning(r1, k1, r2, k2)
     return dict(p, **jamfor(c1[1], t1.get("enhet"), c2[1], t2.get("enhet"), tecken_fritt=tecken_fritt,
                              belopp=belopp, tolerans=tol))
+
+
+# ---------- tabellens enhet: angiven eller härledd (S3, S7) ----------
+#
+# En årsredovisning som säger att beloppen redovisas i tusentals kronor säger det om räkningarna och noterna.
+# Resultatdispositionen och tabellen över förändringar i eget kapital kan ändå stå i kronor utan egen enhetsrubrik,
+# och då har konverteringen gett tabellen dokumentets enhet (enhet_kalla "dokument"). En sådan tabells enhet tas i
+# den här ordningen (issue #23, #25, #26):
+#
+# 1. Enheten som står vid tabellen (enhet_kalla "tabell", "avsnitt" eller "rader").
+# 2. Enheten som delens text anger ("vinstmedel (kr):", "belopp i tkr"). Anger texten flera enheter går den inte att
+#    fastställa.
+# 3. Står hela årsredovisningen i kronor är tabellen i kronor.
+# 4. Annars den enda enhet (kr, tkr, mkr) där de rader som skiljer enheterna åt stämmer med räkningarna. En rad som
+#    stämmer i alla enheter (0) skiljer inte; en rad som inte stämmer i någon är fel i alla och skiljer inte heller.
+#    Stämmer ingen rad, eller flera enheter, går enheten inte att fastställa.
+
+_ENHET = r"(hela kronor|kronor|kr|sek|tkr|ksek|tusen(?:tals)? kronor|mkr|msek|miljoner kronor)"
+ENHET_I_TEXT = [re.compile(rf"\({_ENHET}\)", re.I), re.compile(rf"\bbelopp i {_ENHET}(?![a-zåäö])", re.I),
+                re.compile(rf"(?<![a-zåäö]){_ENHET}\s*:\s*$", re.I)]
+ENHETSORD = {"tkr": "tkr", "ksek": "tkr", "tusen kronor": "tkr", "tusentals kronor": "tkr",
+             "mkr": "mkr", "msek": "mkr", "miljoner kronor": "mkr"}
+_KALLA = {"tabell": "tabellens rubrik", "avsnitt": "delens rubrik", "rader": "radernas enhetsfält"}
+
+
+def enhetens_kalla(dokument, t):
+    """Varifrån tabellens enhet kommer: tabell, avsnitt, rader eller dokument. Ett dokument/1 utan enhet_kalla
+    (byggt för hand) räknas som förut: en enhet som skiljer sig från dokumentets står vid tabellen."""
+    if t.get("enhet_kalla"):
+        return t["enhet_kalla"]
+    return "tabell" if (t.get("enhet") or "kr") != (dokument.get("enhet") or "kr") else "dokument"
+
+
+def enheter_i_text(text):
+    return {ENHETSORD.get(m.group(1).lower(), "kr") for r in ENHET_I_TEXT for m in r.finditer(text or "")}
+
+
+def angiven_enhet(dokument, a, t, texten):
+    """Punkt 1–3: (enhet, varifrån) när tabellen anger sin enhet, (None, skäl) när den inte går att fastställa ur det
+    som står, och (None, None) när enheten ska härledas ur beloppen. texten är vad delens text kallas i
+    kommentaren ("dispositionens text")."""
+    kalla = enhetens_kalla(dokument, t)
+    if kalla != "dokument":
+        return t.get("enhet") or "kr", _KALLA.get(kalla, "tabellens rubrik")
+    hittade = set()
+    for text in [a.get("rubrik"), t.get("rubrik")] + [x["text"] for x in a.get("stycken", [])]:
+        hittade |= enheter_i_text(text)
+    if len(hittade) == 1:
+        return hittade.pop(), texten
+    if hittade:
+        return None, f"{texten} anger flera enheter ({', '.join(sorted(hittade))})"
+    if (dokument.get("enhet") or "kr") == "kr":
+        return "kr", None
+    return None, None
+
+
+def harled_enhet(par):
+    """Punkt 4: den enda enhet där raderna som skiljer enheterna åt stämmer, eller None.
+    par är [(belopp i tabellen, belopp att jämföra med, dess enhet)]."""
+    alla = set(FAKTOR)
+    skiljer = []
+    for v, vm, em in par:
+        m = {e for e in alla if jamfor(v, e, vm, em)["status"] == "stammer"}
+        if m and m != alla:
+            skiljer.append(m)
+    if not skiljer:
+        return None
+    kvar = set.intersection(*skiljer)
+    return kvar.pop() if len(kvar) == 1 else None
+
+
+class Enhet:
+    """Tabellens enhet för en kontroll som jämför den med räkningarna: enhet (None när den inte går att fastställa),
+    kalla (varifrån, eller skälet), harledd (punkt 4)."""
+
+    def __init__(self, dokument, a, t, jamforelser, namn, texten, mot):
+        """jamforelser är [(rad, kolumn, rad att jämföra med, dess tabell, dess kolumn)]; namn är tabellens namn i
+        kommentaren ("dispositionen"), texten vad delens text kallas ("dispositionens text"), mot vad raderna
+        jämförs med ("balansräkningen")."""
+        self.namn, self.mot, self.dok = namn, mot, dokument.get("enhet") or "kr"
+        self.enhet, self.kalla = angiven_enhet(dokument, a, t, texten)
+        self.harledd = False
+        if self.enhet is None and self.kalla is None:
+            par = []
+            for r, ki, rm, tm, km in jamforelser:
+                c, cm = cell(r, ki), cell(rm, km)
+                if c[0] == cm[0] == "varde" and radens_belopp_ar_kronor(r) and radens_belopp_ar_kronor(rm):
+                    par.append((c[1], cm[1], tm.get("enhet") or "kr"))
+            self.enhet = harled_enhet(par)
+            self.harledd = self.enhet is not None
+
+    def tabell(self, t):
+        """Tabellen med den fastställda enheten, eller som den är när enheten inte gick att fastställa."""
+        return dict(t, enhet=self.enhet) if self.enhet else t
+
+    def orsak(self):
+        """Skälet till kan inte kontrolleras när enheten inte går att fastställa."""
+        orsak = self.kalla or (f"{self.namn} anger ingen enhet, och årsredovisningen anger {self.dok} för sina "
+                               f"belopp; raderna stämmer inte med {self.mot} i en enda enhet (kr, tkr eller mkr)")
+        return f"enheten i {self.namn} går inte att fastställa: {orsak}"
+
+    def anmarkning(self, p, vm, em):
+        """Lägg till i kontrollen p vad som räknades om och varifrån enheten kom. vm är beloppet som jämfördes med,
+        i enheten em."""
+        if self.enhet is None:
+            return p
+        if p.get("enhetsbyte") and vm is not None:
+            if self.harledd:
+                var = (f"{self.namn} anger ingen enhet; den är i {self.enhet}, den enda enhet där raderna stämmer med "
+                       f"{self.mot}")
+            else:
+                var = f"{self.kalla} anger {self.enhet}" if self.kalla else f"årsredovisningen anger {self.enhet}"
+            p["anmarkning"] = f"{omraknat(vm, em, self.enhet)}; {var}"
+        elif self.harledd and self.enhet != self.dok:
+            p["anmarkning"] = f"{self.namn} anger ingen enhet; den är i {self.enhet}, där raderna stämmer"
+        return p
+
+
+def omraknat(vm, em, enhet):
+    """"5 265 tkr = 5 265 000 kr": beloppet vm i enheten em uttryckt i enhet."""
+    v = vm * faktor(em) / faktor(enhet)
+    return f"{formatera(vm)} {em} = {formatera(int(v) if float(v).is_integer() else round(v, 3))} {enhet}"

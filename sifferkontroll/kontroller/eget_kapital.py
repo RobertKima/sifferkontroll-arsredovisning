@@ -13,12 +13,19 @@ balansräkningen.
 
 Kolumnerna i eget kapital-tabellen paras med balansräkningens rader på namn ("Balanserat" = "Balanserat resultat",
 "Totalt" = "Summa eget kapital"). En kolumn som inte motsvarar en rad i balansräkningen kan inte kontrolleras.
+
+**Enheten** (issue #26). Tabellen kan stå i kronor fast årsredovisningen säger att beloppen redovisas i tusentals
+kronor. Tabellens enhet bestäms som i S7 (`gemensamt.Enhet`): enheten som står vid tabellen (`enhet_kalla` i
+dokument/1), annars den som delens text anger, annars kr om hela årsredovisningen står i kr, annars den enda enhet där
+raderna stämmer med balans- och resultaträkningen. Går enheten inte att fastställa kan raderna inte jämföras med
+räkningarna, och det sägs; den vågräta summeringen prövas ändå.
 """
 import re
 
 from ..belopp import normalisera_namn
 from ..namn import namnnyckel
-from .gemensamt import cell, dokumentets_ar, faktor, hitta, jamfor_celler, kolumn_for_ar, post, rader_i
+from .gemensamt import (Enhet, cell, dokumentets_ar, faktor, hitta, jamfor_celler, kolumn_for_ar, post, rader_i,
+                        ref)
 
 ARETS_RESULTAT = r"^årets (?:resultat|vinst|förlust)$"
 SUMMA_EK = r"^summa eget kapital$"
@@ -120,8 +127,6 @@ def _ek_tabell(dokument, ar, fg):
             kolumner = t["kolumner"]
             totalt = [k["index"] for k in kolumner if _ar_totalt(k["namn"])]
             totalt_ki = totalt[0] if len(totalt) == 1 else None
-            if totalt_ki is not None and len(kolumner) > 1:
-                ut.extend(_vagratt(a, t, totalt_ki))
             belopp = [r for r in t["rader"] if r["typ"] == "belopp"]
             utg = [r for r in belopp if UTGANG.match(normalisera_namn(r["text"]))]
             ing = [r for r in belopp if INGANG.match(normalisera_namn(r["text"]))]
@@ -131,6 +136,7 @@ def _ek_tabell(dokument, ar, fg):
             utgangar = list(zip(reversed(utg), ((ar, 0), (fg, 1))))
             ingangar = [(ing[0], (fg, 1))] if len(ing) == 1 and len(utg) == 1 else []
             resultat = list(zip(reversed(res), ((ar, 0), (fg, 1))))
+            resultat_ut = []  # i tabellens ordning: kontroll som inte kunde göras, eller (rad, kolumn, mot, vad)
             for k in kolumner:
                 ki = k["index"]
                 br = _br_rad_for_kolumn(k["namn"], ek_rader, summa)
@@ -138,30 +144,43 @@ def _ek_tabell(dokument, ar, fg):
                     if cell(r, ki)[0] == "tom":
                         continue
                     if not k["namn"]:
-                        ut.append(dict(post("S3", a, t, r, ki), status="kan_ej_kontrolleras",
-                                       orsak=f"kolumn {ki + 1} har ingen rubrik som säkert hör till den"))
+                        resultat_ut.append(dict(post("S3", a, t, r, ki), status="kan_ej_kontrolleras",
+                                                orsak=f"kolumn {ki + 1} har ingen rubrik som säkert hör till den"))
                         continue
                     if br is None or br_tabell is None:
-                        ut.append(dict(post("S3", a, t, r, ki), status="kan_ej_kontrolleras",
-                                       orsak=f"kolumnen {k['namn']!r} motsvarar ingen rad i balansräkningen"))
+                        resultat_ut.append(dict(post("S3", a, t, r, ki), status="kan_ej_kontrolleras",
+                                                orsak=f"kolumnen {k['namn']!r} motsvarar ingen rad i balansräkningen"))
                         continue
                     k_br = kolumn_for_ar(br[1], artal, lage)
-                    if k_br is None:
-                        continue
-                    p = jamfor_celler("S3", a, t, r, ki, *br, k_br, vad="balansräkningen")
-                    if p:
-                        ut.append(p)
+                    if k_br is not None:
+                        resultat_ut.append((r, ki, (*br, k_br), "balansräkningen"))
                 if rr is None:
                     continue
                 if not (ki == totalt_ki or re.match(ARETS_RESULTAT, normalisera_namn(k["namn"] or ""))):
                     continue
                 for r, (artal, lage) in resultat:
                     k_rr = kolumn_for_ar(rr[1], artal, lage)
-                    if k_rr is None:
-                        continue
-                    p = jamfor_celler("S3", a, t, r, ki, *rr, k_rr, vad="resultaträkningen")
-                    if p:
-                        ut.append(p)
+                    if k_rr is not None:
+                        resultat_ut.append((r, ki, (*rr, k_rr), "resultaträkningen"))
+            jamforelser = [x for x in resultat_ut if isinstance(x, tuple)]
+            best = Enhet(dokument, a, t, [(r, ki, m[2], m[1], m[3]) for r, ki, m, _ in jamforelser],
+                         "eget kapital-tabellen", "delens text", "balans- och resultaträkningen")
+            if totalt_ki is not None and len(kolumner) > 1:
+                ut.extend(_vagratt(a, best.tabell(t), totalt_ki))
+            for x in resultat_ut:
+                if not isinstance(x, tuple):
+                    ut.append(x)
+                    continue
+                r, ki, m, vad = x
+                if best.enhet is None:
+                    if cell(r, ki)[0] != "tom" and cell(m[2], m[3])[0] != "tom":
+                        ut.append(dict(post("S3", a, t, r, ki, mot=ref(*m), jamfort_med=vad),
+                                       status="kan_ej_kontrolleras", orsak=best.orsak()))
+                    continue
+                p = jamfor_celler("S3", a, best.tabell(t), r, ki, *m, vad=vad)
+                if p:
+                    cm = cell(m[2], m[3])
+                    ut.append(best.anmarkning(p, cm[1] if cm[0] == "varde" else None, m[1].get("enhet") or "kr"))
     return ut
 
 

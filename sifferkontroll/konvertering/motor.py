@@ -616,25 +616,28 @@ def radens_enhet(text):
 
 
 def _tabellens_enhet(tabell, avsnitt, dok_enhet):
+    """(enhet, varifrån): `tabell` när enheten står i tabellens huvud eller raden före tabellen, `avsnitt` när den står
+    i delens rubrik, `rader` när alla rader med ett enhetsfält anger samma, annars dokumentets enhet och `dokument`
+    (issue #25: en ärvd enhet är ingen uppgift om tabellen)."""
     for h in tabell["huvud"]:
         e = enhet(h.etikett) or enhet(h.falt[0].text if h.falt else "")
         if e:
-            return e
+            return e, "tabell"
     for r in tabell["fore"]:
         if len(r.etikett) <= 60:
             e = enhet(r.etikett)
             if e:
-                return e
+                return e, "tabell"
     if avsnitt.get("rubrik"):
         e = enhet(avsnitt["rubrik"])
         if e:
-            return e
+            return e, "avsnitt"
     # Står enheten bara i raderna ("Nettoomsättning   tkr   22 386") gäller den, när alla rader anger samma.
     i_rader = {radens_enhet(e) for e in (r.etikett_och_enhet[1] for r in tabell["rader"] if r.beloppsfalt) if e}
     i_rader &= {"kr", "tkr", "mkr"}
     if len(i_rader) == 1:
-        return i_rader.pop()
-    return dok_enhet
+        return i_rader.pop(), "rader"
+    return dok_enhet, "dokument"
 
 
 def _rad_ut(r, placering, nr):
@@ -688,8 +691,9 @@ def konvertera(inlast):
                     if c["osaker"]:
                         varningar.append({"sida": ru["sida"], "text": f"Beloppet {c['text']!r} på raden "
                                           f"{ru['text']!r} kunde inte tolkas säkert."})
+            enhet_, enhet_kalla = _tabellens_enhet(t, a, meta["enhet"])
             tab_ut.append({"id": f"t{tnr}", "rubrik": t["rubrik"], "not": t["not"],
-                           "enhet": _tabellens_enhet(t, a, meta["enhet"]), "notkolumn": har_not,
+                           "enhet": enhet_, "enhet_kalla": enhet_kalla, "notkolumn": har_not,
                            "kolumner": kolumner, "rader": rad_ut})
         sidor = sorted({r.sida for _, r in a["rader"]})
         del_ut = {"id": f"a{ai}", "typ": a["typ"], "rubrik": a["rubrik"], "sidor": sidor,
