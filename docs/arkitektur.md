@@ -203,13 +203,14 @@ balansomslutning, eget kapital) och direkt därefter beloppet med enhet. Förän
 ("dotterbolagets") och noterna jämförs inte. Textens avrundning godtas. S9 färgar inga belopp, eftersom beloppet står
 i texten.
 
-## Avprickningen: grönt, rött och grått
+## Avprickningen: grönt, blå ränder, rött och grått
 
 `_avprickning` i `kontroller/__init__.py` ger varje belopp i årsredovisningen en status:
 
 | Status | När |
 |---|---|
-| Grön (`stammer`) | beloppet ingår i minst en kontroll som stämmer (som summa, del eller motpart), och ingen annan kontroll av det avviker eller kunde inte göras |
+| Grön (`stammer`) | beloppet är prövat i minst en kontroll som stämmer (som summan, eller jämfört med en annan plats: not, annan del, fjolåret), och ingen annan kontroll av det avviker eller kunde inte göras |
+| Blå ränder (`bara_i_summa`, "Bara i summa") | som grön, men beloppet ingår bara som term i summor som stämmer och är inte prövat på annat sätt (issue #43). Vilka roller som räknas som prövade: [kontroller-1.md](kontroller-1.md) |
 | Röd (`avviker`) | beloppet är det som kontrolleras i en kontroll som avviker |
 | Grå (`ej_kontrollerad`) | ingen kontroll omfattar beloppet, en kontroll kunde inte göras, eller beloppet ingår i en summa som avviker |
 

@@ -7,8 +7,9 @@ Flikar:
 1. Översikt: utkastmärkning, bolag, antal belopp (avprickade, avvikelser, ej kontrollerade), alla avvikelser och allt
    som inte kunde kontrolleras, med länk till beloppet.
 2. Årsredovisning: delarna och tabellerna i dokumentets ordning med årets och fjolårets belopp som de står. Grönt =
-   allt som prövades stämmer, rött = avviker (beräknat värde i kommentaren), grått = inte kontrollerat eller inte
-   helt kontrollerat (skälet i kommentaren). Efter beloppen två kontrollkolumner (issue #44): vad som prövades för
+   beloppet är prövat och allt som prövades stämmer, blå ränder = bara i summa (beloppet ingår i en summa som
+   stämmer men är inte prövat mot något annat, issue #43), rött = avviker (beräknat värde i kommentaren), grått =
+   inte kontrollerat eller inte helt kontrollerat (skälet i kommentaren). Efter beloppen två kontrollkolumner (issue #44): vad som prövades för
    årets belopp och utfallet, och detsamma för jämförelseåret, så att man inte behöver öppna kommentarerna.
 3. Kontroller: varje kontroll som kördes, för den som vill se hur ett belopp prickades av.
 
@@ -22,7 +23,7 @@ from pathlib import Path
 
 from openpyxl import Workbook
 from openpyxl.comments import Comment
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from . import __version__
@@ -32,10 +33,32 @@ from .kontroller.gemensamt import dokumentets_ar, kolumnens_ar
 UTKAST = ("UTKAST. Underlag för den ansvariga medarbetarens granskning. Rapporten intygar inte att årsredovisningen "
           "är korrekt och bildar ingen revisionsuppfattning.")
 GRON, ROD, GRA = "C6EFCE", "FFC7CE", "E7E6E6"
+# Bara i summa (issue #43): tunna blå diagonala ränder på vitt och en streckad blå ram. Ränderna och ramen skiljer
+# markeringen från de enfärgade fälten också i svartvit utskrift (LibreOffice ritar ränderna som en blek yta, därför
+# ramen), och blått skiljer sig från grönt och rött för den som inte ser skillnad på rött och grönt. Markeringen är
+# svagare än en hel färg, så den läses inte som avprickad. Kontrollkolumnen och kommentaren säger vad den betyder i ord.
+RANDIG, RANDIG_MONSTER = "5B9BD5", "lightUp"
 RUBRIKFARG, DELFARG = "DDE5EE", "F2F2F2"
-FARG = {"stammer": GRON, "avviker": ROD, "ej_kontrollerad": GRA}
+FARG = {"stammer": GRON, "avviker": ROD, "ej_kontrollerad": GRA, "bara_i_summa": RANDIG}
 STATUSTEXT = {"stammer": "Stämmer", "avviker": "Avviker", "kan_ej_kontrolleras": "Kunde inte kontrolleras",
-              "ej_kontrollerad": "Ej kontrollerad"}
+              "ej_kontrollerad": "Ej kontrollerad", "bara_i_summa": "Bara i summa"}
+BARA_I_SUMMA = "Bara i summa"
+INTE_PROVAT = "Beloppet är inte prövat mot något annat."
+
+
+def _fyll(status):
+    """Cellfärgen för en beloppsstatus: en hel färg, eller blå ränder för bara i summa."""
+    if status == "bara_i_summa":
+        return PatternFill(RANDIG_MONSTER, fgColor=RANDIG, bgColor="FFFFFF")
+    return PatternFill("solid", fgColor=FARG[status])
+
+
+def _markera(cell, status):
+    """Färg, och för bara i summa också den streckade ramen."""
+    cell.fill = _fyll(status)
+    if status == "bara_i_summa":
+        sida = Side(style="dashed", color=RANDIG)
+        cell.border = Border(left=sida, right=sida, top=sida, bottom=sida)
 DELNAMN = {"flerarsoversikt": "Flerårsöversikt", "eget_kapital": "Förändringar i eget kapital",
            "resultatdisposition": "Resultatdisposition", "resultatrakning": "Resultaträkning",
            "balansrakning": "Balansräkning", "kassaflodesanalys": "Kassaflödesanalys", "noter": "Noter"}
@@ -190,9 +213,32 @@ def _egna_avvikelser(berorda, nyckel):
         [k for k in berorda if k["status"] == "avviker"]
 
 
+def _som_term(k, nyckel):
+    """Hur beloppet ingår i en summa som stämmer, utan att vara prövat av den (issue #43): "ingår i summan
+    Summa rörelsekostnader, som stämmer"."""
+    if (k.get("tabell"), k.get("rad"), k.get("kolumn")) == nyckel:
+        return "är summan av en enda rad och upprepar den, och raden är inte heller prövad"
+    if k["kontroll"] == "S4":
+        notnr = re.match(r"Not (\S+?):", k.get("text") or "")
+        return (f"ingår i summan av raderna som jämfördes med not {notnr.group(1)}, som stämmer" if notnr
+                else "ingår i summan av raderna som jämfördes med noten, som stämmer")
+    if k.get("jamfort_med") == "notens text":
+        return "ingår i notens summa, som stämmer med beloppet i notens text"
+    v = _utan_koder(_vad(k, nyckel)).rstrip(".")
+    return v if ", som " in v else f"{v}, som stämmer"
+
+
+def _bara_i_summa(berorda, nyckel, mellan=" "):
+    """Texten för ett belopp som bara ingår i summor som stämmer (issue #43), i kontrollkolumnen och kommentaren."""
+    hur = ", ".join(dict.fromkeys(_som_term(k, nyckel) for k in berorda if k["status"] == "stammer"))
+    return f"{BARA_I_SUMMA}: {hur}.{mellan}{INTE_PROVAT}"
+
+
 def _kontrolltext(b, berorda, nyckel):
     """Texten i kontrollkolumnen för ett belopp (issue #44): utfallet först, sedan vad som prövades, i klartext."""
-    if b["status"] == "stammer":
+    if b["status"] == "bara_i_summa":
+        text = _bara_i_summa(berorda, nyckel)
+    elif b["status"] == "stammer":
         text = f"Stämmer: {_utan_koder(_vad_som_stamde(berorda, nyckel)).rstrip('.')}."
     elif b["status"] == "avviker":
         delar = []
@@ -274,10 +320,12 @@ def _arsredovisning(wb, dok, res):
         ws.column_dimensions[get_column_letter(FORSTA_BELOPPSKOLUMN + i)].width = 16
     for kol in (sista - 1, sista):
         ws.column_dimensions[get_column_letter(kol)].width = 55
-    ws.cell(row=2, column=1, value="Grönt = allt som prövades stämmer, rött = avviker, grått = inte kontrollerat eller "
-                                   "inte helt kontrollerat. Kontrollkolumnerna till höger säger vad som prövades för "
-                                   "årets belopp och för jämförelseåret; kommentaren i cellen har detaljerna."
-            ).font = Font(italic=True)
+    ws.cell(row=2, column=1, value="Grönt: beloppet är prövat och stämmer, som summa eller mot en annan del av "
+                                   "årsredovisningen eller fjolåret. Blå ränder: Bara i summa, beloppet ingår i en "
+                                   "summa som stämmer men är inte prövat mot något annat. Rött: avviker. Grått: inte "
+                                   "kontrollerat eller inte helt kontrollerat. Kontrollkolumnerna till höger säger vad "
+                                   "som prövades för årets belopp och för jämförelseåret; kommentaren i cellen har "
+                                   "detaljerna.").font = Font(italic=True)
     status = {(b["tabell"], b["rad"], b["kolumn"]): b for b in res["belopp"]}
     kontroller = res["kontroller"]
     plats = {}
@@ -313,7 +361,7 @@ def _arsredovisning(wb, dok, res):
                     b = status.get((t["id"], r["nr"], cl["kolumn"]))
                     if b is None:
                         continue
-                    x.fill = PatternFill("solid", fgColor=FARG[b["status"]])
+                    _markera(x, b["status"])
                     plats[(t["id"], r["nr"], cl["kolumn"])] = f"'Årsredovisning'!{x.coordinate}"
                     berorda = [kontroller[i] for i in b["kontroller"]]
                     nyckel = (t["id"], r["nr"], cl["kolumn"])
@@ -321,7 +369,9 @@ def _arsredovisning(wb, dok, res):
                     namn = kolnamn[next(n for n, k in enumerate(t["kolumner"]) if k["index"] == cl["kolumn"])]
                     mal = till.get(cl["kolumn"], 0)
                     texter[mal].append(f"{namn}: {text}" if mal in prefix else text)
-                    if b["status"] == "stammer":
+                    if b["status"] == "bara_i_summa":
+                        _kommentar(x, _bara_i_summa(berorda, nyckel, mellan="\n\n"))
+                    elif b["status"] == "stammer":
                         _kommentar(x, "\n\n".join(_beskriv_for(k, nyckel) for k in berorda
                                                     if k["status"] == "stammer"))
                     elif b["status"] == "avviker":
@@ -395,14 +445,21 @@ def _oversikt(ws, dok, res, plats):
     rad += 1
     ws.cell(row=rad, column=1, value="Belopp").font = Font(bold=True, size=12)
     rad += 1
-    for namn, varde, farg in [("Belopp i årsredovisningen", s["belopp_totalt"], None),
-                              ("Belopp som stämmer", s["belopp_avprickade"], GRON),
-                              ("Belopp som avviker", s["belopp_avviker"], ROD),
-                              ("Belopp som inte kunde kontrolleras (helt)", s["belopp_ej_kontrollerade"], GRA)]:
+    for namn, varde, status, forklaring in [
+            ("Belopp i årsredovisningen", s["belopp_totalt"], None, None),
+            ("Belopp som är prövade och stämmer", s["belopp_provade"], "stammer",
+             "prövade som summa eller mot en annan del av årsredovisningen eller fjolåret"),
+            ("Belopp bara i summa", s["belopp_bara_i_summa"], "bara_i_summa",
+             "ingår i en summa som stämmer, men är inte prövade mot något annat"),
+            ("Avprickade belopp tillsammans", s["belopp_avprickade"], None, "prövade och bara i summa"),
+            ("Belopp som avviker", s["belopp_avviker"], "avviker", None),
+            ("Belopp som inte kunde kontrolleras (helt)", s["belopp_ej_kontrollerade"], "ej_kontrollerad", None)]:
         ws.cell(row=rad, column=1, value=namn)
         c = ws.cell(row=rad, column=3, value=varde)
-        if farg:
-            c.fill = PatternFill("solid", fgColor=farg)
+        if status:
+            _markera(c, status)
+        if forklaring:
+            ws.cell(row=rad, column=4, value=forklaring).font = Font(italic=True)
         rad += 1
     for lag in dok.get("lagningar", []):
         ws.cell(row=rad, column=1, value=f"Inläsningen lagade: {lag}")

@@ -49,8 +49,11 @@ def sammanfattning(dok, res):
         rader.append(f"OBS: {res['fjolar_ej_last']}")
     for anm in res.get("anmarkningar", []):
         rader.append(f"Att notera: {anm}.")
-    rader.append(f"Belopp: {s['belopp_totalt']}, avprickade {s['belopp_avprickade']}, avviker {s['belopp_avviker']}, "
-                 f"ej kontrollerade {s['belopp_ej_kontrollerade']}.")
+    rader.append(f"Belopp: {s['belopp_totalt']}, prövade och stämmer {s['belopp_provade']}, bara i summa "
+                 f"{s['belopp_bara_i_summa']} (avprickade tillsammans {s['belopp_avprickade']}), avviker "
+                 f"{s['belopp_avviker']}, ej kontrollerade {s['belopp_ej_kontrollerade']}.")
+    if s.get("belopp_bara_i_summa"):
+        rader.append("Bara i summa: beloppet ingår i en summa som stämmer men är inte prövat mot något annat.")
     for k in res["kontroller"]:
         if k["status"] == "avviker":
             kol = k.get("kolumnnamn") or ("kolumn " + str(k["kolumn"] + 1) if k.get("kolumn") is not None else "")

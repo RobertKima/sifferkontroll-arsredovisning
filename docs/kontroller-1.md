@@ -39,7 +39,7 @@ raderna inte jämföras med räkningarna, med det skälet. Undantag: en delnot i
 | `belopp` | en post per belopp i årsredovisningen, se nedan |
 | `anmarkningar` | att notera för hela körningen (enhetsbyte mot fjolåret, olika många decimaler) |
 | `enheter` | `{tabellens id: {enhet, kalla}}` för tabeller vars enhet inte står vid tabellen och som S3, S4, S6 eller S7 bestämmer: `enhet` (`null` när den inte går att fastställa) och `kalla` (varifrån den kom, eller varför den inte går att fastställa). Rapporten skriver den enheten i tabellens kolumnrubrik i stället för dokumentets (issue #51) |
-| `sammanfattning` | antal kontroller per status, avvikelser, och antal belopp avprickade, avvikande och ej kontrollerade |
+| `sammanfattning` | antal kontroller per status, avvikelser, och antal belopp: `belopp_totalt`, `belopp_provade` (prövade och stämmer, status `stammer`), `belopp_bara_i_summa` (status `bara_i_summa`), `belopp_avprickade` (de två tillsammans: det gamla måttet, som golvet i testerna och målet i PLAN.md mäts med), `belopp_avviker` och `belopp_ej_kontrollerade` |
 
 ### En kontroll
 
@@ -66,10 +66,43 @@ raderna inte jämföras med räkningarna, med det skälet. Undantag: en delnot i
 | Fält | Innehåll |
 |---|---|
 | `avsnitt`, `avsnittstyp`, `tabell`, `rad`, `sida`, `text`, `kolumn`, `belopp` | var beloppet står och hur det står |
-| `status` | `stammer` (ingår i en kontroll som stämmer), `avviker` (det kontrollerade beloppet i en kontroll som avviker), `ej_kontrollerad` |
+| `status` | `stammer` (beloppet är prövat i en kontroll som stämmer, se nedan), `bara_i_summa` (beloppet ingår bara som term i summor som stämmer och är inte prövat på annat sätt; issue #43), `avviker` (det kontrollerade beloppet i en kontroll som avviker), `ej_kontrollerad`. `stammer` och `bara_i_summa` kräver båda att ingen kontroll av beloppet avviker eller inte kunde göras |
 | `orsaker` | för `ej_kontrollerad`: skälen till att beloppet inte är avprickat, ett per kontroll som inte kunde avgöra eller summa som avviker, annars att ingen kontroll omfattar beloppet. Bara skälen: vilka kontroller som ändå stämde står i `kontroller` (issue #45) |
 | `orsak` | `orsaker` som en text, åtskilda med semikolon |
 | `kontroller` | index i `kontroller` för alla kontroller som rör beloppet |
 
 Ett belopp som ingår i en summa som avviker prickas inte av: det är summan som avviker, men det går inte att säga
 vilken av raderna som är fel.
+
+### Prövat eller bara i summa (issue #43)
+
+Att en summa stämmer visar att termerna och summan hänger ihop, inte att något av beloppen är rätt. Ett belopp är
+därför `stammer` bara när det självt är prövat: som summan i en summakontroll, eller jämfört med en annan plats (en
+not, en annan del av årsredovisningen, fjolårets årsredovisning). Ett belopp som bara är term i summor som stämmer är
+`bara_i_summa`. Rollen läses ur kontrollens fält: cellen som kontrollen gäller (`tabell`, `rad`, `kolumn`) och `mot`
+(när den inte står i `rader` eller `delar`) är prövade; `rader` och `delar` är termer.
+
+| Kontroll | Prövat | Bara term |
+|---|---|---|
+| S1 | summaraden | raderna summan omfattar (`rader`) |
+| S2 | summa tillgångar och summa eget kapital och skulder, mot varandra | |
+| S3 | eget kapital-tabellens belopp mot balans- eller resultaträkningen, och raden där (`mot`); Totalt i en vågrät summa | kolumnernas belopp i en vågrät summa (`delar`); en rad utan Totalt som ska bli 0: båda beloppen |
+| S4 | notens summarad (eller rad) och posten den jämförs med (`mot`); notens summa mot beloppet i notens text | balansraderna som noten jämförs med summan av (`delar`); notens rader i summan som jämförs med texten (`rader`) |
+| S5 | notens summarad | notens rader (`rader`) |
+| S6 | översiktens belopp och raden i räkningarna (`mot`); soliditeten | eget kapital och summa tillgångar i soliditeten (`delar`) |
+| S7 | dispositionens rad och balansräkningens rad (`mot`); summorna; summa disponerat mot summa till förfogande | dispositionens rader i summorna (`rader`) |
+| S8 | jämförelsetalet (cellen i fjolårets årsredovisning räknas inte) | |
+| S9 | färgar inga belopp | |
+
+Särfall:
+
+- En delsumma som stämmer är prövad, också när den samtidigt är term i en större summa: den är summan i sin egen
+  kontroll.
+- En summa med en enda term upprepar termen; de två beloppen är samma tal. Är det ena prövat på annat sätt (och inte
+  grått) är båda det, annars är båda `bara_i_summa`. Det gäller också i flera led (Summa anläggningstillgångar =
+  Summa materiella anläggningstillgångar = Inventarier, som stämmer mot noten). S5 ger redan ingen kontroll för en
+  not med en enda post (issue #1), men en notsumma av en enda kontrollerad delsumma blir prövad på samma sätt.
+- En term vars summa också är prövad på annat sätt (mot en not) blir inte prövad av det, inte heller när alla andra
+  termer är prövade. Det vore en slutsats i flera steg som kontrollerna inte drar.
+- Grått och rött ändras inte: en term i en summa som avviker är grå med skälet, och ett belopp som är prövat i en
+  kontroll men inte kunde prövas i en annan är grått.
