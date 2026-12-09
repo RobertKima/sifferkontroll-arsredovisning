@@ -366,3 +366,137 @@ def test_s9_lasar_inte_noterna(kor):
 def test_s9_mening_over_radbrytning(kor):
     s9 = _s9(kor, _byt(HAN, NETTO, "Nettoomsättningen uppgick\ntill 22,4 Mkr (20,9 Mkr)."))
     assert [k["status"] for k in s9] == ["stammer", "stammer"]
+
+
+# --- Avsnittsrubrik på samma rad som årskolumnerna (issue #38) ---
+
+def _avsnitt(dok, typ):
+    return [a for a in dok["avsnitt"] if a["typ"] == typ]
+
+
+def test_rubrik_pa_kolumnraden_ger_ett_eget_resultatrakningsavsnitt(kor):
+    """"Resultaträkning   Not   2026   2025": åren läses som belopp, men rubriken ska ändå börja ett avsnitt."""
+    from varianter import rubrik_pa_kolumnraden
+
+    dok, res = kor(rubrik_pa_kolumnraden(HAN))
+    assert [a["id"] for a in _avsnitt(dok, "resultatrakning")], [a["typ"] for a in dok["avsnitt"]]
+    assert _tabeller(dok, "resultatrakning"), "resultaträkningens tabell hamnade i ett annat avsnitt"
+    assert [k for k in res["kontroller"] if k["kontroll"] == "S3"], "S3 behöver en resultaträkning"
+    assert _status(res) == []
+
+
+def test_rubrik_pa_kolumnraden_prickar_av_lika_mycket_som_rubrik_pa_egen_rad(kor):
+    from varianter import rubrik_pa_kolumnraden
+
+    _, bas = kor(HAN)
+    _, res = kor(rubrik_pa_kolumnraden(HAN), namn="b.txt")
+    assert res["sammanfattning"]["belopp_avprickade"] == bas["sammanfattning"]["belopp_avprickade"]
+
+
+def test_rubrik_med_sidnummer_i_innehallsforteckningen_blir_inget_avsnitt(kor):
+    """Innehållsförteckningens "Resultaträkning   4" har ett belopp på raden men inga årskolumner."""
+    dok, _ = kor(_byt(HAN, "\nResultaträkning\nBalansräkning\n", "\nResultaträkning" + " " * 40 + "4\nBalansräkning"
+                      + " " * 41 + "5\n"))
+    assert len(_avsnitt(dok, "resultatrakning")) == 1
+    assert _avsnitt(dok, "resultatrakning")[0]["sidor"] != [1]
+
+
+def test_kassaflodesrubrik_med_arskolumner_blir_eget_avsnitt(kor):
+    """Samma rad i en kassaflödesanalys. Rubriken får inte dras in i delen ovanför."""
+    kf = ("Kassaflödesanalys" + " " * 90 + "2026" + " " * 21 + "2025\n"
+          "Den löpande verksamheten\n"
+          "Rörelseresultat" + " " * 84 + "957 000" + " " * 17 + "742 000\n")
+    dok, _ = kor(_byt(HAN, "Not 2 Medelantal anställda", kf + "\nNot 2 Medelantal anställda"))
+    assert len(_avsnitt(dok, "kassaflodesanalys")) == 1
+    assert _tabeller(dok, "kassaflodesanalys")
+
+
+# --- Enhetsmeningen i singular: "tusental kronor" (issue #39) ---
+
+KON = text("KON-REN", "arsredovisning_2026.txt")
+MENING = "redovisas alla belopp i tusentals kronor"
+
+
+def _utan_enhetsrubriker(t):
+    """Tabellernas "Belopp i tkr" ersätts med blanktecken: då är dokumentets mening enda källan till enheten."""
+    assert "Belopp i tkr" in t
+    return t.replace("Belopp i tkr", " " * len("Belopp i tkr"))
+
+
+def test_enhetsmeningen_i_singular_ger_samma_dokumentenhet(kor):
+    dok, _ = kor(_byt(KON, MENING, MENING.replace("tusentals", "tusental")))
+    assert dok["enhet"] == "tkr"
+
+
+def test_enhetsmeningen_i_singular_ger_samma_kontroller_som_plural(kor):
+    """Utan enhetsrubrik i tabellerna är meningen enda källan. Singular och plural ska ge samma resultat."""
+    plural = _utan_enhetsrubriker(KON)
+    _, bas = kor(plural)
+    _, res = kor(_byt(plural, MENING, MENING.replace("tusentals", "tusental")), namn="b.txt")
+    assert _status(res) == _status(bas) == []
+    assert res["sammanfattning"]["belopp_avprickade"] == bas["sammanfattning"]["belopp_avprickade"]
+
+
+def test_enhetsmeningen_i_kronor_ger_fortfarande_kronor(kor):
+    dok, _ = kor(_byt(KON, MENING, "redovisas alla belopp i kronor"))
+    assert dok["enhet"] == "kr"
+
+
+# --- Not som avslutas med en rad som heter som posten (issue #41) ---
+
+I2, I3 = HAN.index("Not 2 Medelantal anställda"), HAN.index("Not 3 Inventarier")
+NOT2_HUVUD = HAN[I2:I3].splitlines()[1]
+
+
+def _notrad(etikett, i_ar, i_fjol):
+    """Rad i not 2 med beloppen högerställda i samma kolumner som notens huvud."""
+    from sifferkontroll.konvertering.rader import tolka_rad
+
+    rad = etikett
+    for f, belopp in zip(tolka_rad(1, 1, NOT2_HUVUD).falt, (i_ar, i_fjol)):
+        rad = rad.ljust(f.slut - len(belopp)) + belopp
+    return rad
+
+
+def _not2(*rader, sista="-6 501 000", sista_fjol="-6 249 000"):
+    """Not 2 som en specifikation av Personalkostnader: två delsummor och sist en rad med postens namn."""
+    ny = "\n".join(["Not 2 Personalkostnader", NOT2_HUVUD] + list(rader)
+                   + [_notrad("Personalkostnader", sista, sista_fjol)]) + "\n\n"
+    return HAN[:I2] + ny + HAN[I3:]
+
+
+DELAR = (_notrad("Löner och ersättningar", "-5 100 000", "-4 900 000"),
+         _notrad("Sociala avgifter", "-1 200 000", "-1 150 000"),
+         _notrad("Summa", "-6 300 000", "-6 050 000"),
+         _notrad("Pensionskostnader", "-201 000", "-199 000"),
+         _notrad("Summa", "-201 000", "-199 000"))
+
+
+def _s4_mot_posten(res):
+    return [(k["text"], k["status"]) for k in res["kontroller"]
+            if k["kontroll"] == "S4" and "mot Personalkostnader" in k["text"]]
+
+
+def test_raden_med_postens_namn_gar_fore_notens_summarader(kor):
+    """Noten har två Summa-rader; ingen av dem är posten. Sista raden heter som posten och är den som gäller."""
+    _, res = kor(_not2(*DELAR))
+    assert _s4_mot_posten(res) == [("Not 2: Personalkostnader mot Personalkostnader", "stammer")] * 2
+    assert _status(res) == []
+
+
+def test_raden_med_postens_namn_som_inte_stammer_avviker(kor):
+    """Rättningen får inte tysta noten: stämmer raden inte med posten är det en avvikelse."""
+    _, res = kor(_not2(*DELAR, sista="-6 500 000"))
+    fel = [k for k in res["kontroller"] if k["status"] == "avviker"]
+    assert [(k["kontroll"], k["text"]) for k in fel] == [("S4", "Not 2: Personalkostnader mot Personalkostnader")]
+    assert fel[0]["differens"] == 1000
+
+
+def test_not_utan_rad_med_postens_namn_provas_mot_summaraden(kor):
+    """Utan en rad som heter som posten gäller summaraden som förut."""
+    _, res = kor(_not2(_notrad("Löner och ersättningar", "-5 300 000", "-5 050 000"),
+                       _notrad("Pensionskostnader", "-1 201 000", "-1 199 000"),
+                       sista="-6 501 000").replace(_notrad("Personalkostnader", "-6 501 000", "-6 249 000"),
+                                                   _notrad("Summa", "-6 501 000", "-6 249 000")))
+    assert _s4_mot_posten(res) == [("Not 2: Summa mot Personalkostnader", "stammer")] * 2
+    assert _status(res) == []
