@@ -31,10 +31,25 @@ Rapporten heter `<namn>_sifferkontroll_UTKAST.xlsx`. I Claude Code hamnar den br
 `/mnt/user-data/outputs`, så att användaren kan ladda ner den. Utskriftens sista rad säger var. Ange
 `--rapport <fil.xlsx>` för en annan plats.
 
-Slutkoder: 0 inga avvikelser, 1 minst en avvikelse, 3 filen gick inte att läsa (skälet skrivs ut), 4 Python, ett
-paket eller sifferkontrollens programkod saknas (skriptet skriver vad som behövs), 5 skannade sidor behöver läsas av
-(nedan). Fråga innan du installerar något på användarens dator; i Chats körmiljö får du installera `pypdf`,
+Slutkoder: 0 inga avvikelser, 1 minst en avvikelse (också när jämförelsen med fjolåret uteblev), 3 filen gick inte
+att läsa (skälet skrivs ut), 4 Python, ett paket eller sifferkontrollens programkod saknas (skriptet skriver vad som
+behövs), 5 skannade sidor behöver läsas av (nedan), 6 klart och inga avvikelser men utan jämförelse med fjolåret
+(skannad fjolårsfil som inte lästes av, se nedan). Rapporten är skriven vid 0, 1 och 6. Fråga innan du installerar något på användarens dator; i Chats körmiljö får du installera `pypdf`,
 `openpyxl` och `Pillow` med pip.
+
+## Skannad fjolårsfil (slutkod 6)
+
+Fjolårets fil från Bolagsverket är ofta inskannat papper, och en fil där textlagret bara är en signeringsstämpel
+räknas också som skannad. Skriptet läser då inte av den av sig självt. Det kör årets kontroller, skriver rapporten
+och säger i utskriften och i rapporten att fjolårets fil är skannad, hur många sidor det är och att jämförelsen
+med fjolåret (S8) inte gjordes. Beloppen i jämförelsekolumnen är inte kontrollerade mot fjolåret: de blir varken
+gröna eller avvikelser av det.
+
+Avläsningen är ett val som användaren gör. Visa resultatet av årets kontroller först. Berätta sedan att S8 uteblev
+och **fråga användaren** om fjolårets sidor ska läsas av (antalet står i utskriften; varje sida läses två gånger,
+vilket tar tid). Starta aldrig avläsningen utan svar. Säger användaren ja, kör samma kommando med `--avlas-fjolar`
+och följ avsnittet nedan (slutkod 5); när läsningarna finns ger samma kommando hela kontrollen med S8. Säger
+användaren nej, är körningen klar. Be gärna om en pdf från bokslutsprogrammet för fjolåret om de har den.
 
 ## Skannade sidor (slutkod 5)
 
@@ -62,7 +77,7 @@ Regler för avläsningen:
 
 Svara kort, på svenska och utan teknisk jargong:
 
-1. Bolag och räkenskapsår, och om jämförelsetalen kontrollerades mot fjolåret.
+1. Bolag och räkenskapsår, och om jämförelsetalen kontrollerades mot fjolåret (annars varför inte).
 2. Antal belopp, hur många som prickades av, avvek och inte kunde kontrolleras.
 3. Varje avvikelse som den står i utskriften: var (sida), vad, beloppet som står, det beräknade och differensen.
    Hitta inte på förklaringar till varför det avviker.

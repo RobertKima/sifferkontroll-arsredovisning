@@ -239,6 +239,7 @@ def _oversikt(ws, dok, res, plats):
         ("Räkenskapsår", rakenskapsar_text(dok.get("rakenskapsar"))),
         ("Fil", Path(dok["kalla"]).name),
         ("Fjolårets årsredovisning", Path(res["fjolar"]).name if res.get("fjolar")
+         else res["fjolar_ej_last"] + "; jämförelsetalen är inte kontrollerade mot fjolåret" if res.get("fjolar_ej_last")
          else "angavs inte; jämförelsetalen är inte kontrollerade mot fjolåret"),
         ("Verktyg", f"sifferkontroll {__version__}; alla belopp är räknade av kod, ingen AI"),
     ]
