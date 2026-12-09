@@ -11,6 +11,10 @@ balansräkningen.
 3. Vågrätt: kolumnen Totalt är summan av de andra kolumnerna på varje rad. En rad utan Totalt (Balanseras i ny
    räkning) ska summera till noll.
 
+En daterad rad ("Eget kapital 2025-12-31", "Eget kapital 2026-01-01") avser utgången av det år som datumet anger:
+räkenskapsårets sista dag eller dagen efter. Den jämförs med balansräkningens kolumn för det året, så att en tabell
+över två år prövas rad för rad (issue #40).
+
 Kolumnerna i eget kapital-tabellen paras med balansräkningens rader på namn ("Balanserat" = "Balanserat resultat",
 "Totalt" = "Summa eget kapital"). En kolumn som inte motsvarar en rad i balansräkningen kan inte kontrolleras.
 
@@ -21,6 +25,7 @@ raderna stämmer med balans- och resultaträkningen. Går enheten inte att fasts
 räkningarna, och det sägs; den vågräta summeringen prövas ändå.
 """
 import re
+from datetime import date, timedelta
 
 from ..belopp import normalisera_namn
 from ..namn import namnnyckel
@@ -40,6 +45,43 @@ INGANG = re.compile(r"^(?:belopp vid (?:årets|räkenskapsårets|periodens) (?:i
                     r"|belopp)|eget kapital vid (?:årets|räkenskapsårets) (?:ingång|början)|ingående)")
 UTGANG = re.compile(r"^(?:belopp vid (?:årets|räkenskapsårets|periodens) (?:utgång|slut)|utgående (?:balans|eget kapital"
                     r"|belopp)|eget kapital vid (?:årets|räkenskapsårets) (?:utgång|slut)|utgående)")
+# En rad som anger balansdagen i stället för ingång eller utgång ("Eget kapital 2025-12-31", "Ingående balans
+# 2026-01-01", "Belopp per 2026-12-31"), efter normalisera_namn (bindestrecken i datumet blir mellanslag). Issue #40.
+DATUMRAD = re.compile(r"^(?:eget kapital|belopp|balans|(?:ingående|utgående) (?:balans|eget kapital|belopp))"
+                      r"(?: (?:per|den|vid))? ((?:19|20)\d\d) (\d\d) (\d\d)$")
+
+
+def _arets_slut(dokument):
+    """(månad, dag) då räkenskapsåret slutar: ur försättsbladet, annars ur balansräkningens datumrubriker när alla
+    anger samma dag, annars 31 december."""
+    rar = dokument.get("rakenskapsar") or {}
+    if rar.get("slut"):
+        return int(rar["slut"][5:7]), int(rar["slut"][8:10])
+    dagar = {(int(m.group(1)), int(m.group(2))) for a in dokument["avsnitt"] if a["typ"] == "balansrakning"
+             for t in a["tabeller"] for k in t["kolumner"]
+             for m in [re.fullmatch(r"(?:19|20)\d\d-(\d\d)-(\d\d)", (k["namn"] or "").strip())] if m}
+    return dagar.pop() if len(dagar) == 1 else (12, 31)
+
+
+def balansar(dokument, text):
+    """Året vars utgående eget kapital en daterad rad avser, som ("ar", 2025); ("okant", "2026-06-30") när datumet
+    varken är räkenskapsårets sista dag eller dagen efter; None när raden inte är daterad. "Eget kapital
+    2025-12-31" och "Eget kapital 2026-01-01" avser samma balans, fjolårets utgång = årets ingång."""
+    m = DATUMRAD.match(normalisera_namn(text or ""))
+    if not m:
+        return None
+    iso = f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+    try:
+        d = date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    except ValueError:
+        return ("okant", iso)
+    slut = _arets_slut(dokument)
+    fore = d - timedelta(days=1)
+    if (d.month, d.day) == slut:
+        return ("ar", d.year)
+    if (fore.month, fore.day) == slut:
+        return ("ar", fore.year)
+    return ("okant", iso)
 
 
 def _arets_resultat(dokument, ar, fg):
@@ -117,6 +159,23 @@ def _vagratt(a, t, totalt_ki):
     return ut
 
 
+def _utan_rubriker(a, t):
+    """Kolumnrubrikerna gick inte att para säkert med beloppen: vilken kolumn som är Totalt är okänt, så den
+    vågräta summeringen kan inte göras. Varje belopp får skälet i stället för att stå utan kontroll (issue #40)."""
+    ut = []
+    for r in t["rader"]:
+        celler = r.get("celler", [])
+        if r["typ"] != "belopp" or not celler:
+            continue
+        ki = celler[-1]["kolumn"]
+        ut.append(dict(post("S3", a, t, r, ki, text=f"{r['text']}: Totalt = summan av kolumnerna"),
+                       status="kan_ej_kontrolleras",
+                       omfattar=[[t["id"], r["nr"], c["kolumn"]] for c in celler if c["kolumn"] != ki],
+                       orsak="kolumnrubrikerna kunde inte paras säkert med beloppen, så det går inte att avgöra "
+                             "vilken kolumn som är Totalt eller vad kolumnerna motsvarar i balansräkningen"))
+    return ut
+
+
 def _jamforelser(dokument, ar, fg, a, t, ek_rader, summa, rr):
     """(resultat, Totalt-kolumnen) för tabellen t: i tabellens ordning en kontroll som inte kunde göras, eller
     (rad, kolumn, (avsnitt, tabell, rad, kolumn) att jämföra med, vad)."""
@@ -125,19 +184,33 @@ def _jamforelser(dokument, ar, fg, a, t, ek_rader, summa, rr):
     totalt = [k["index"] for k in kolumner if _ar_totalt(k["namn"])]
     totalt_ki = totalt[0] if len(totalt) == 1 else None
     belopp = [r for r in t["rader"] if r["typ"] == "belopp"]
-    utg = [r for r in belopp if UTGANG.match(normalisera_namn(r["text"]))]
-    ing = [r for r in belopp if INGANG.match(normalisera_namn(r["text"]))]
+    datum = {r["nr"]: balansar(dokument, r["text"]) for r in belopp}
+    # En daterad rad säger själv vilken balansdag den avser och jämförs med balansräkningens kolumn för det året;
+    # bara de rader som inte är daterade paras som ingång och utgång efter ordningen.
+    utg = [r for r in belopp if not datum[r["nr"]] and UTGANG.match(normalisera_namn(r["text"]))]
+    ing = [r for r in belopp if not datum[r["nr"]] and INGANG.match(normalisera_namn(r["text"]))]
     res = [r for r in belopp if re.match(ARETS_RESULTAT, normalisera_namn(r["text"]))]
     # Rader som avser året och jämförelseåret. Visar tabellen två år avser den sista utgången året och den
     # näst sista jämförelseåret; ingången jämförs bara när tabellen har en ingång och en utgång.
     utgangar = list(zip(reversed(utg), ((ar, 0), (fg, 1))))
     ingangar = [(ing[0], (fg, 1))] if len(ing) == 1 and len(utg) == 1 else []
     resultat = list(zip(reversed(res), ((ar, 0), (fg, 1))))
+    # Daterade rader för året och jämförelseåret. Äldre balanser (fjolårets ingång i en tabell över två år) finns
+    # inte i balansräkningen.
+    balanser = [(r, (datum[r["nr"]][1], ar - datum[r["nr"]][1])) for r in belopp
+                if datum[r["nr"]] and datum[r["nr"]][0] == "ar" and ar is not None and ar - datum[r["nr"]][1] in (0, 1)]
     resultat_ut = []
+    for r in belopp:
+        if datum[r["nr"]] and datum[r["nr"]][0] == "okant":
+            for c in r.get("celler", []):
+                resultat_ut.append(dict(post("S3", a, t, r, c["kolumn"]), status="kan_ej_kontrolleras",
+                                        orsak=f"datumet {datum[r['nr']][1]} i radnamnet är varken räkenskapsårets "
+                                              "sista dag eller dagen efter, så raden kan inte paras med en kolumn i "
+                                              "balansräkningen"))
     for k in kolumner:
         ki = k["index"]
         br = _br_rad_for_kolumn(k["namn"], ek_rader, summa)
-        for r, (artal, lage) in utgangar + ingangar:
+        for r, (artal, lage) in utgangar + ingangar + balanser:
             if cell(r, ki)[0] == "tom":
                 continue
             if not k["namn"]:
@@ -192,6 +265,8 @@ def _ek_tabell(dokument):
     for a, t, resultat_ut, totalt_ki, best in _tabeller(dokument):
         if totalt_ki is not None and len(t["kolumner"]) > 1:
             ut.extend(_vagratt(a, best.tabell(t), totalt_ki))
+        elif len(t["kolumner"]) > 1 and not all(k["namn"] for k in t["kolumner"]):
+            ut.extend(_utan_rubriker(a, t))
         for x in resultat_ut:
             if not isinstance(x, tuple):
                 ut.append(x)
