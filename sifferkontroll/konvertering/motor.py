@@ -61,37 +61,73 @@ def _dokumentets_enhet(text):
     return enhet(m.group(1)) or "kr"
 
 
-def _bolagsnamn(rader):
+_INTE_NAMN = re.compile(r"(?:räkenskapsår|perioden?\b|tiden\b)|[\d\s\-–—/.:]*$", re.I)
+
+
+def _ar_namn(s):
+    """Kan texten vara ett bolagsnamn? Inte en period ("räkenskapsåret 2025", "perioden …"), inte bara ett årtal
+    eller ett datumspann, och inte ett organisationsnummer."""
+    s = s.strip()
+    return bool(re.search(r"[a-zåäö]", s, re.I)) and not _INTE_NAMN.match(s) and not re.search(r"\d{6}-\d{4}", s)
+
+
+def _namn_ur_sidhuvud(sidhuvuden):
+    """Första sidhuvudet som kan vara ett bolagsnamn: bokstäver, inget organisationsnummer, och inte "Årsredovisning
+    …" eller en period. Det är det upprepade sidhuvudet som inläsningen tog bort."""
+    for h in sidhuvuden or ():
+        h = re.sub(r"\s+", " ", re.sub(r"\s{3,}.*$", "", h.strip())).strip()  # det som står till höger är sidnummer m.m.
+        h = re.sub(r"\s+sida\s+\d+(?:\s*(?:av|/)\s*\d+)?$", "", h, flags=re.I)
+        if _ar_namn(h) and not re.match(r"årsredovisning|belopp|not\b|noter\b", h, re.I) and len(h) <= 120:
+            return h
+    return None
+
+
+def _bolagsnamn(rader, sidhuvuden=()):
     """Bolagets namn ur försättsbladet: "Årsredovisning för X" på en rad, eller uppdelat på flera rader
-    ("Årsredovisning" / "för" / "X"), också med spärrad text ("Å R S R E D O V I S N I N G")."""
+    ("Årsredovisning" / "för" / "X"), också med spärrad text ("Å R S R E D O V I S N I N G"). Står inget namn
+    där (bara "Årsredovisning för räkenskapsåret 2025") används sidhuvudet; annars None."""
     def bokstaver(s):
         return re.sub(r"\s+", "", s).lower()
 
     for i, r in enumerate(rader):
         m = re.match(r"årsredovisning\s+för\s+(.+?)\s*$", r, re.I)
-        if m and re.search(r"[a-zåäö]", m.group(1), re.I):
+        if m and _ar_namn(m.group(1)):
             return m.group(1)
         if bokstaver(r) in ("årsredovisning", "årsredovisningför"):
             for nasta in rader[i + 1:i + 4]:
                 if re.fullmatch(r"(?:för\s*)+", nasta, re.I):
                     continue
-                if (re.match(r"[A-ZÅÄÖ]", nasta) and len(nasta) <= 120 and not re.search(r"\d{6}-\d{4}", nasta)
-                        and not re.match(r"(?i)org|räkenskapsår", nasta)):
+                if re.match(r"[A-ZÅÄÖ]", nasta) and len(nasta) <= 120 and _ar_namn(nasta) and not re.match(r"(?i)org", nasta):
                     return nasta
                 break
+    return _namn_ur_sidhuvud(sidhuvuden)
+
+
+def _rakenskapsar(forsta, alla):
+    """{"start", "slut"} ur ett datumspann, eller {"start": None, "slut": None, "ar": 2026} när räkenskapsåret bara
+    anges som årtal ("räkenskapsåret 2026"). Årtalet söks först på försättsbladet, därefter i hela texten, och
+    godtas bara om det är ett enda: ett jämförelseår i löptexten ska inte styra."""
+    rar = re.search(r"räkenskapsåret\s+(\d{4}-\d\d-\d\d)\s*[–—-]+\s*(\d{4}-\d\d-\d\d)", alla, re.I)
+    if rar:
+        return {"start": rar.group(1), "slut": rar.group(2)}
+    for text in (forsta, alla):
+        ar = {m.group(1) for m in re.finditer(r"räkenskapsåret\s+((?:19|20)\d\d)(?![\d-])", text, re.I)}
+        if len(ar) == 1:
+            return {"start": None, "slut": None, "ar": int(ar.pop())}
+        if ar:
+            return None
     return None
 
 
-def _metadata(sidor):
+def _metadata(sidor, sidhuvuden=()):
     alla = " ".join(" ".join(r.split()) for _, rader in sidor for r in rader)
     forsta = " ".join(" ".join(r.split()) for _, rader in sidor[:1] for r in rader)
     orgnr = re.search(r"\b(\d{6}-\d{4})\b", forsta) or re.search(r"\b(\d{6}-\d{4})\b", alla)
-    rar = re.search(r"räkenskapsåret\s+(\d{4}-\d\d-\d\d)\s*[–—-]+\s*(\d{4}-\d\d-\d\d)", alla, re.I)
-    bolag = _bolagsnamn([" ".join(r.split()) for _, rader in sidor[:1] for r in rader if r.strip()])
+    bolag = _bolagsnamn([" ".join(r.split()) for _, rader in sidor[:1] for r in rader if r.strip()], sidhuvuden)
     return {
         "bolag": bolag,
         "orgnr": orgnr.group(1) if orgnr else None,
-        "rakenskapsar": {"start": rar.group(1), "slut": rar.group(2)} if rar else None,
+        "rakenskapsar": _rakenskapsar(forsta, alla),
         "enhet": _dokumentets_enhet(alla),
     }
 
@@ -547,7 +583,7 @@ def _rad_ut(r, placering, nr):
 def konvertera(inlast):
     """Inläst årsredovisning (inlasning.Inlast) till ett dokument/1 som dict."""
     rader = [tolka_rad(sida, i, ra) for sida, lines in inlast.sidor for i, ra in enumerate(lines, start=1)]
-    meta = _metadata(inlast.sidor)
+    meta = _metadata(inlast.sidor, inlast.sidhuvuden)
     rader = _skarva_etiketter(rader)
     varningar = []
     for s in inlast.skannade_sidor:

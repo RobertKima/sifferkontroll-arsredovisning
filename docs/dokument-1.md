@@ -13,7 +13,7 @@ rad. Ett belopp som inte går att tolka säkert får `osaker: true` och en varni
 |---|---|
 | `schema` | `"dokument/1"` |
 | `kalla`, `format` | filen och `pdf`, `excel` eller `text` |
-| `bolag`, `orgnr`, `rakenskapsar` | ur första sidan (`rakenskapsar` = `{start, slut}`), eller `null` |
+| `bolag`, `orgnr`, `rakenskapsar` | ur första sidan (`rakenskapsar` = `{start, slut}`, eller `{start: null, slut: null, ar}` när försättsbladet bara anger årtalet), eller `null` |
 | `enhet` | dokumentets enhet: `kr`, `tkr` eller `mkr` ("Om inte annat särskilt anges ...") |
 | `lagningar` | vad inläsningen lagade i pdf:ens textlager (formulärsidor, felkodade å/ä/ö, stämplar) och vad den tog bort (sidnummer, sidhuvud och sidfot som upprepas på minst hälften av sidorna) |
 | `skannade_sidor` | sidor som bara är bild och inte kunde läsas |

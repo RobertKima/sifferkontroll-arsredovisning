@@ -369,8 +369,10 @@ def _samma_bolag(dok, fjol, ar):
                 f"({dok['orgnr']})")
     fg_ar = dokumentets_ar(fjol)
     if ar is None or fg_ar is None:
-        return "räkenskapsåret framgår inte av årets eller fjolårets årsredovisning"
-    if dok.get("rakenskapsar") and fjol.get("rakenskapsar"):
+        return (f"räkenskapsåret kunde inte fastställas: årets årsredovisning lästes som avseende "
+                f"{ar if ar else 'okänt år'} och fjolårets som {fg_ar if fg_ar else 'okänt år'}. "
+                "Jämförelsen med fjolåret gjordes därför inte")
+    if (dok.get("rakenskapsar") or {}).get("start") and (fjol.get("rakenskapsar") or {}).get("slut"):
         slut = date.fromisoformat(fjol["rakenskapsar"]["slut"])
         start = date.fromisoformat(dok["rakenskapsar"]["start"])
         if slut + timedelta(days=1) != start:
