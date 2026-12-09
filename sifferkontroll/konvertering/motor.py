@@ -13,7 +13,7 @@ from collections import defaultdict
 
 from ..belopp import normalisera_namn
 from .avsnitt import TABELLDELAR, ar_ort_och_datum, avsnittstyp, notrubrik
-from .rader import Falt, Rad, ar_kolumnhuvud, tolka_rad
+from .rader import ETIKETT_I_HUVUD, Falt, Rad, ar_kolumnhuvud, tolka_rad
 
 SCHEMA = "dokument/1"
 KLUSTERGRANS = 3  # tecken: högerkanter närmare än så är samma kolumn
@@ -320,6 +320,7 @@ def _kluster(punkter):
 
 
 ARTAL_I_RUBRIK = re.compile(r"(?:19|20)\d\d")
+ETIKETT_FORE_RUBRIKER = re.compile(r"(?i)^(belopp|tkr|kr|sek|ksek|mkr)\b")  # "Belopp i kr" före kolumnrubrikerna
 MINSTA_KOLUMNAVSTAND = 2  # tecken mellan två kolumners referenslägen innan de räknas som skilda
 
 
@@ -405,7 +406,8 @@ def _ordna_mot_arsrubriker(rader, notade, antal, notlage=None):
         for f in falt:
             i = min(range(antal), key=lambda k: abs(referenser[k] - f.slut))
             placering[id(f)] = i
-            if abs(referenser[i] - f.slut) > granss:
+            avstand = sorted(abs(r - f.slut) for r in referenser)
+            if avstand[0] > granss or (len(avstand) > 1 and avstand[0] == avstand[1]):
                 osakra.append(f)  # går inte att skilja från grannkolumnen
     return placering, referenser, osakra
 
@@ -438,14 +440,16 @@ def _kolumner(tabell, avsnittstyp_):
                 notgrupp = 0
     beloppsgrupper = [g for i, g in enumerate(grupper) if i != notgrupp]
     lagen = [sum(p[0] for p in g) / len(g) for g in beloppsgrupper]
+    notade = {id(p[2]) for p in grupper[notgrupp]} if notgrupp is not None else set()
+    rubriker = _textrubriker(huvud)
+    if rubriker:
+        return _kolumner_med_textrubriker(rader, grupper, notgrupp, beloppsgrupper, lagen, notade, notlage, rubriker)
     # Klustringen gav fler kolumner än tabellen har: högerkanterna går inte att lita på, och ordningen på raden
     # får avgöra i stället (issue #17).
-    notade = {id(p[2]) for p in grupper[notgrupp]} if notgrupp is not None else set()
     antal = len(_arsrubriker(huvud))
     if antal < 2 and not any(_kolumnnamn(huvud, lagen)):
         # Huvudet namnger ingen kolumn alls (resultatdispositionen, noter utan årsrubrik). Då får radernas eget
-        # mönster säga hur många kolumner tabellen har. Namnger huvudet kolumnerna (eget kapital-tabellens
-        # Aktiekapital, Reservfond ...) är det huvudet som gäller, och klustringen står kvar.
+        # mönster säga hur många kolumner tabellen har.
         antal = _vanligaste_antalet(rader, notade)
     if antal and len(beloppsgrupper) > antal:
         ordnad = _ordna_mot_arsrubriker(rader, notade, antal, notlage)
@@ -459,13 +463,81 @@ def _kolumner(tabell, avsnittstyp_):
             for f_id in list(notade):
                 placering[f_id] = "not"
             return kolumner, placering, notgrupp is not None
-    kolumner = [{"index": i, "namn": n, "hoger": round(lagen[i], 1)}
-                for i, n in enumerate(_kolumnnamn(huvud, lagen))]
+    return _klustrade_kolumner(grupper, notgrupp, beloppsgrupper, lagen, _kolumnnamn(huvud, lagen))
+
+
+def _klustrade_kolumner(grupper, notgrupp, beloppsgrupper, lagen, namn):
+    kolumner = [{"index": i, "namn": n, "hoger": round(lagen[i], 1)} for i, n in enumerate(namn)]
     placering = {}
     for gi, g in enumerate(grupper):
         for _, ri, f in g:
             placering[id(f)] = ("not" if gi == notgrupp else beloppsgrupper.index(g))
     return kolumner, placering, notgrupp is not None
+
+
+def _kolumner_med_textrubriker(rader, grupper, notgrupp, beloppsgrupper, lagen, notade, notlage, rubriker):
+    """Kolumnerna när huvudet namnger dem med text (eget kapital-tabellens Aktiekapital, Reservfond ...), issue #22.
+
+    Rubrikernas lägen går inte att lita på: de står ofta långt till höger om beloppen, och klustringen kan ge fler
+    kolumner än rubrikerna när delraderna står i ett annat läge än de fullständiga raderna. Därför räknas
+    rubrikerna, inte deras lägen. Har de fullständiga raderna lika många belopp som det finns rubriker, får
+    rubrikerna kolumnerna i ordning och raderna själva ger lägena. Går det inte att avgöra vilken rubrik som hör
+    till vilket belopp får kolumnerna inga namn, så att inget belopp prövas mot fel kolumn.
+    """
+    hela = max((len([f for f in r.beloppsfalt if id(f) not in notade]) for r in rader), default=0)
+    if len(beloppsgrupper) == hela and len(rubriker) == hela:
+        return _klustrade_kolumner(grupper, notgrupp, beloppsgrupper, lagen, rubriker)
+    if len(rubriker) != hela and len(beloppsgrupper) == len(rubriker):
+        # Raderna har fler eller färre belopp än huvudet har rubriker, men klustringen ger lika många kolumner som
+        # rubrikerna: då står varje rubrik över sin kolumn.
+        return _klustrade_kolumner(grupper, notgrupp, beloppsgrupper, lagen, rubriker)
+    # Lika många rubriker som belopp på de fullständiga raderna: rubrikerna tar kolumnerna i ordning. Annars går det
+    # inte att avgöra vilken rubrik som hör till vilket belopp, och kolumnerna får inga namn.
+    namn = rubriker if len(rubriker) == hela else [None] * hela
+    ordnad = _ordna_mot_arsrubriker(rader, notade, hela, notlage) if hela else None
+    if ordnad is None:
+        return _klustrade_kolumner(grupper, notgrupp, beloppsgrupper, lagen, [None] * len(lagen))
+    placering, referenser, osakra = ordnad
+    for f in osakra:
+        f.osaker = True  # står mellan två kolumner: kan inte kontrolleras
+    for f_id in notade:
+        placering[f_id] = "not"
+    kolumner = [{"index": i, "namn": n, "hoger": float(referenser[i])} for i, n in enumerate(namn)]
+    return kolumner, placering, notgrupp is not None
+
+
+def _textrubriker(huvud):
+    """Kolumnrubrikerna från vänster när huvudet namnger kolumnerna med text, ihopslagna över raderna
+    ("Aktie-" / "kapital" = "Aktiekapital", "To" / "talt"). Varje fält på en senare rad paras med det fält ovanför
+    som det står under. None när huvudet namnger åren, inte har textrubriker, eller när en del på en senare rad
+    inte står under exakt ett fält ovanför (då går rubrikerna inte att räkna säkert)."""
+    if len(_arsrubriker(huvud)) >= 2:
+        return None
+    kolumner = None
+    for h in huvud:
+        falt = [f for f in h.falt if f.typ == "text"]
+        if falt and falt[0] is h.falt[0] and (avsnittstyp(falt[0].text)
+                                              or ETIKETT_FORE_RUBRIKER.match(falt[0].text)):
+            falt = falt[1:]  # etiketten ("Belopp i kr")
+        if not falt:
+            continue
+        if any(f.typ != "text" and not (f.typ == "period" and ETIKETT_I_HUVUD.match(f.text)) for f in h.falt):
+            return None  # år, datum eller belopp i huvudet: inte en tabell med textrubriker
+        if kolumner is None:
+            kolumner = [[f.start, f.slut, [f.text]] for f in falt]
+            continue
+        tagna = set()
+        for f in falt:
+            under = [i for i, (a, b, _) in enumerate(kolumner) if f.start <= b + 1 and a <= f.slut + 1]
+            if len(under) != 1 or under[0] in tagna:
+                return None
+            k = kolumner[under[0]]
+            tagna.add(under[0])
+            k[0], k[1] = min(k[0], f.start), max(k[1], f.slut)
+            k[2].append(f.text)
+    if not kolumner or len(kolumner) < 2:
+        return None
+    return [_sla_ihop(k[2]) for k in kolumner]
 
 
 def _kolumnnamn(huvud, lagen):
@@ -476,7 +548,7 @@ def _kolumnnamn(huvud, lagen):
     for h in huvud:
         falt = [f for f in h.falt if not (f.typ == "period" and f.text.lower() in ("not", "noter"))]
         if falt and falt[0].typ == "text" and (falt[0] is h.falt[0]) and (
-                avsnittstyp(falt[0].text) or re.match(r"(?i)^(belopp|tkr|kr|sek|ksek|mkr)\b", falt[0].text)
+                avsnittstyp(falt[0].text) or ETIKETT_FORE_RUBRIKER.match(falt[0].text)
                 or len(falt) > len(lagen)):
             falt = falt[1:]
         if not falt or not lagen:
@@ -488,16 +560,23 @@ def _kolumnnamn(huvud, lagen):
             for f in falt:
                 i = min(range(len(lagen)), key=lambda k: abs(lagen[k] - f.slut))
                 namn[i].append(f.text)
-    def _sla_ihop(delar):
-        ut = ""
-        for d in delar:
-            if ut[-1:] == "-" and ut[-2:-1].isalpha() and d[:1].islower():
-                ut = ut[:-1] + d  # avstavat ord: "Aktie-" + "kapital" = "Aktiekapital"
-            else:
-                ut = (ut + d) if ut[-1:] in "–—-" else (f"{ut} {d}" if ut else d)
-        return ut or None
-
     return [_sla_ihop(n) for n in namn]
+
+
+def _sla_ihop(delar):
+    """Delarna av en kolumnrubrik som står på flera rader, i ordning."""
+    ut = ""
+    for d in delar:
+        if ut[-1:] == "-" and ut[-2:-1].isalpha() and d[:1].islower():
+            ut = ut[:-1] + d  # avstavat ord: "Aktie-" + "kapital" = "Aktiekapital"
+        else:
+            ut = (ut + d) if ut[-1:] in "–—-" else (f"{ut} {d}" if ut else d)
+    return ut or None
+
+
+def radens_enhet(text):
+    """Enhetsfältet i en rad: tkr, mkr och kr som i tabellens enhet, annars som det står med små bokstäver."""
+    return enhet(text.strip("()")) or enhet(text) or text.strip("()").lower()
 
 
 def _tabellens_enhet(tabell, avsnitt, dok_enhet):
@@ -514,6 +593,11 @@ def _tabellens_enhet(tabell, avsnitt, dok_enhet):
         e = enhet(avsnitt["rubrik"])
         if e:
             return e
+    # Står enheten bara i raderna ("Nettoomsättning   tkr   22 386") gäller den, när alla rader anger samma.
+    i_rader = {radens_enhet(e) for e in (r.etikett_och_enhet[1] for r in tabell["rader"] if r.beloppsfalt) if e}
+    i_rader &= {"kr", "tkr", "mkr"}
+    if len(i_rader) == 1:
+        return i_rader.pop()
     return dok_enhet
 
 
@@ -537,8 +621,11 @@ def _rad_ut(r, placering, nr):
         if len(lista) > 1:
             for c in lista:
                 c["osaker"] = True
-    ut = {"nr": nr, "sida": r.sida, "radnr": r.radnr, "typ": "belopp", "text": r.etikett, "not": not_,
-          "summaord": summaord(r.etikett), "celler": sorted(celler, key=lambda c: c["kolumn"])}
+    etikett, enhet_ = r.etikett_och_enhet
+    ut = {"nr": nr, "sida": r.sida, "radnr": r.radnr, "typ": "belopp", "text": etikett, "not": not_,
+          "summaord": summaord(etikett), "celler": sorted(celler, key=lambda c: c["kolumn"])}
+    if enhet_:
+        ut["enhet"] = radens_enhet(enhet_)
     if getattr(r, "skarvad_fran", None):
         ut["skarvad_fran_rad"] = r.skarvad_fran
     return ut

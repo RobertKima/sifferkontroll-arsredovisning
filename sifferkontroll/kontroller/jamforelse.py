@@ -33,8 +33,8 @@ from datetime import date, timedelta
 from ..belopp import formatera, normalisera_namn
 from ..namn import namnnyckel, samma_namn
 from .eget_kapital import INGANG, UTGANG
-from .gemensamt import (ar_belopp, cell, dokumentets_ar, jamfor, kolumn_for_ar, kolumnens_ar, post, ref,
-                        tolerans_avrundning)
+from .gemensamt import (annan_enhet_an_tabellen, ar_belopp, cell, dokumentets_ar, jamfor, kolumn_for_ar, kolumnens_ar,
+                        post, radens_belopp_ar_kronor, ref, tolerans_avrundning)
 
 DELAR = {"resultatrakning": "resultaträkning", "balansrakning": "balansräkning"}
 
@@ -135,7 +135,10 @@ def _jamfor_rad(x, k_a, y, k_f, tecken_fritt, vad):
     va = c_a[1] if c_a[0] == "varde" else 0
     vf = c_f[1] if c_f[0] == "varde" else 0
     p["angivet"] = va
-    belopp = ar_belopp(r["text"], va, vf)
+    orsak = annan_enhet_an_tabellen(t, r) or annan_enhet_an_tabellen(ft, fr)
+    if orsak:
+        return dict(p, status="kan_ej_kontrolleras", orsak=orsak)
+    belopp = ar_belopp(r["text"], va, vf) and radens_belopp_ar_kronor(r) and radens_belopp_ar_kronor(fr)
     tol = None if belopp else tolerans_avrundning(r, k_a, fr, k_f)
     return dict(p, **jamfor(va, t.get("enhet"), vf, ft.get("enhet"), tecken_fritt=tecken_fritt, belopp=belopp,
                             tolerans=tol))

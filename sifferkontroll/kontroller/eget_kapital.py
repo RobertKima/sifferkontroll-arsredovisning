@@ -22,7 +22,13 @@ from .gemensamt import cell, dokumentets_ar, faktor, hitta, jamfor_celler, kolum
 
 ARETS_RESULTAT = r"^årets (?:resultat|vinst|förlust)$"
 SUMMA_EK = r"^summa eget kapital$"
-TOTALT = re.compile(r"^(?:totalt|summa|total|summa eget kapital|totalt eget kapital|eget kapital totalt)$")
+TOTALT = re.compile(r"^(?:totalt|summa|total|summaegetkapital|totaltegetkapital|egetkapitaltotalt)$")
+
+
+def _ar_totalt(namn):
+    """Kolumnen Totalt. Mellanslagen räknas inte, så att en rubrik som brutits mitt i ordet ("To" / "talt") känns
+    igen, som radnamnen i namnnyckel."""
+    return bool(TOTALT.match(normalisera_namn(namn or "").replace(" ", "")))
 INGANG = re.compile(r"^(?:belopp vid (?:årets|räkenskapsårets|periodens) (?:ingång|början)|ingående (?:balans|eget kapital"
                     r"|belopp)|eget kapital vid (?:årets|räkenskapsårets) (?:ingång|början)|ingående)")
 UTGANG = re.compile(r"^(?:belopp vid (?:årets|räkenskapsårets|periodens) (?:utgång|slut)|utgående (?:balans|eget kapital"
@@ -62,7 +68,7 @@ def _br_rad_for_kolumn(kolnamn, ek_rader, summa):
     n = normalisera_namn(kolnamn or "")
     if not n:
         return None
-    if TOTALT.match(n):
+    if _ar_totalt(n):
         return summa
     nyckel = namnnyckel(kolnamn)
     for kandidat in (nyckel, "summa" + nyckel):
@@ -112,7 +118,7 @@ def _ek_tabell(dokument, ar, fg):
     for a in [x for x in dokument["avsnitt"] if x["typ"] == "eget_kapital"]:
         for t in a["tabeller"]:
             kolumner = t["kolumner"]
-            totalt = [k["index"] for k in kolumner if TOTALT.match(normalisera_namn(k["namn"] or ""))]
+            totalt = [k["index"] for k in kolumner if _ar_totalt(k["namn"])]
             totalt_ki = totalt[0] if len(totalt) == 1 else None
             if totalt_ki is not None and len(kolumner) > 1:
                 ut.extend(_vagratt(a, t, totalt_ki))
@@ -131,9 +137,13 @@ def _ek_tabell(dokument, ar, fg):
                 for r, (artal, lage) in utgangar + ingangar:
                     if cell(r, ki)[0] == "tom":
                         continue
+                    if not k["namn"]:
+                        ut.append(dict(post("S3", a, t, r, ki), status="kan_ej_kontrolleras",
+                                       orsak=f"kolumn {ki + 1} har ingen rubrik som säkert hör till den"))
+                        continue
                     if br is None or br_tabell is None:
                         ut.append(dict(post("S3", a, t, r, ki), status="kan_ej_kontrolleras",
-                                       orsak=f"kolumnen {k['namn'] or ki + 1!r} motsvarar ingen rad i balansräkningen"))
+                                       orsak=f"kolumnen {k['namn']!r} motsvarar ingen rad i balansräkningen"))
                         continue
                     k_br = kolumn_for_ar(br[1], artal, lage)
                     if k_br is None:
