@@ -400,6 +400,47 @@ def _bara_arsfalt(rad):
     return bool(r.falt) and r.falt[0].start > 20 and all(DATUM_ELLER_AR.fullmatch(f.text) for f in r.falt)
 
 
+EK_TVA_RADER = {"aktiekapital": ("Aktie-", "kapital"), "balanserat": ("Balanserat", "resultat"),
+                "balanserat resultat": ("Balanserat", "resultat"), "årets resultat": ("Årets", "resultat"),
+                "totalt": ("Totalt eget", "kapital")}
+
+
+def ek_tva_rader_datum(text):
+    """Eget kapital-tabellen som i pilotfilerna i issue #40: kolumnrubrikerna högerställda på två rader utan etikett
+    till vänster ("Aktie-" / "kapital", "Totalt eget" / "kapital"), enheten på en egen rad före, och ingång och
+    utgång som daterade rader ("Eget kapital 2026-01-01", "Eget kapital 2026-12-31"). Räkenskapsårets datum tas ur
+    försättsbladet, så att ett brutet räkenskapsår får sina egna datum."""
+    rar = re.search(r"Räkenskapsåret (\d{4}-\d\d-\d\d) – (\d{4}-\d\d-\d\d)", text)
+    start, slut = rar.group(1), rar.group(2)
+    rader = text.splitlines()
+    i = next(i for i, r in enumerate(rader) if avsnittstyp(r.strip()) == "eget_kapital")
+    j = next(j for j in range(i + 1, len(rader)) if rader[j].startswith("Belopp vid årets ingång"))
+    huvud = [tolka_rad(1, 1, r) for r in rader[i + 1:j] if r.strip()]
+    etikett = huvud[0].falt[0].text if ETIKETT_FORE_RUBRIKER.match(huvud[0].falt[0].text) else None
+    namn = [f.text for f in huvud[0].falt if f.text != etikett]
+    for h in huvud[1:]:  # "Balanserat" / "resultat"
+        for f in h.falt:
+            k = min(range(len(namn)), key=lambda n: abs(huvud[0].falt[n + (1 if etikett else 0)].slut - f.slut))
+            namn[k] = f"{namn[k]} {f.text}"
+    kanter = [f.slut for f in tolka_rad(1, 1, rader[j]).falt if f.typ == "belopp"]
+    assert len(kanter) == len(namn), (namn, kanter)
+    ut = [etikett] if etikett else []
+    for n in (0, 1):
+        rad = ""
+        for kant, k in zip(kanter, namn):
+            del_ = EK_TVA_RADER[k.lower()][n]
+            rad = rad.ljust(kant - len(del_)) + del_
+        ut.append(rad)
+    tabell = []
+    for r in rader[j:]:
+        if not r.strip() or avsnittstyp(r.strip()):
+            break
+        # Lika långa namn: beloppen står kvar i sina kolumner.
+        tabell.append(r.replace("Belopp vid årets ingång", f"Eget kapital {start}", 1)
+                      .replace("Belopp vid årets utgång", f"Eget kapital {slut}", 1))
+    return "\n".join(rader[:i + 1] + ut + tabell + rader[j + len(tabell):]) + "\n"
+
+
 VARIANTER = {
     "kolumnskift": lambda t: kolumnskift(t, "EGET KAPITAL OCH SKULDER", 7),
     "summaindrag": summaindrag,
@@ -424,6 +465,7 @@ VARIANTER = {
     "sidhuvud": sidhuvud,
     "sidhuvud_tva_rader": sidhuvud_tva_rader,
     "rubrik_pa_kolumnraden": rubrik_pa_kolumnraden,
+    "ek_tva_rader_datum": ek_tva_rader_datum,
 }
 
 

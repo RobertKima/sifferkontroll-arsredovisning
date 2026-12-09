@@ -39,6 +39,12 @@ En del av årsredovisningen, som dokumentet självt rubricerar den. `typ` är en
 En rubrik som står direkt före en annan rubrik är en rad i innehållsförteckningen och startar ingen del. En rubrik
 som upprepas på nästa sida ("Balansräkning" igen) fortsätter samma del.
 
+Rubriken känns igen också med enheten efter sig ("Flerårsöversikt (tkr)", "Flerårsöversikt, belopp i tkr") och när
+pdf:ens textlager har delat ett ord i två ("Flerårs översikt"). Flerårsöversikten heter också Flerårsjämförelse,
+Femårsöversikt, Nyckeltal eller Ekonomisk översikt (issue #52). Står rubriken på samma rad som kolumnrubrikerna med
+årtal ("Flerårsöversikt (tkr)   2026   2025   2024   2023") är årtalen kolumnrubriker och rubriken startar delen
+(issue #38).
+
 ## Tabell
 
 | Fält | Innehåll |
@@ -61,6 +67,12 @@ Kolumnerna hittas där beloppen står: högerkanterna grupperas, och två gruppe
 ligger nära varandra är samma kolumn (kolumner som flyttar sig lite mellan sidor). En kolumn med bara små heltal
 under rubriken Not är notkolumnen.
 
+Kolumnrubriker i text (eget kapital-tabellens Aktiekapital, Fritt eget kapital, Totalt eget kapital) kan stå på två
+rader och vara avstavade ("Aktie-" / "kapital" blir "Aktiekapital"). En rubrikrad som börjar längre in än 20 tecken
+har ingen etikett till vänster, så att också dess första fält är en kolumnrubrik (högerställda rubriker utan "Belopp i
+kr" före, issue #40). Rubrikerna räknas och tar kolumnerna i ordning när de är lika många som beloppen på de
+fullständiga raderna; annars får kolumnerna `namn: null` och inget belopp prövas mot fel kolumn.
+
 ## Rad
 
 | Fält | Innehåll |
@@ -71,7 +83,7 @@ under rubriken Not är notkolumnen.
 | `text` | etiketten som den står, utan radens enhetsfält; en etikett som brutits på två rader är ihopslagen (`skarvad_fran_rad`) |
 | `not` | notnummer som text (`"2"`, `"4, 5"`) eller `null` |
 | `enhet` | bara när raden har ett eget enhetsfält mellan namnet och beloppen: `kr`, `tkr`, `mkr`, `%`, `st`, `kr/kvm` |
-| `summaord` | `stark` (Summa, Totalt), `svag` (Årets resultat, Utgående ..., Redovisat värde) eller `null` |
+| `summaord` | `stark` (Summa, Totalt), `svag` (Årets resultat, Utgående ..., Redovisat värde, en daterad rad i eget kapital-tabellen som "Eget kapital 2026-12-31") eller `null` |
 | `celler` | `{kolumn, text, varde, osaker}` per belopp; en tom cell finns inte med, ett tankstreck är 0 |
 
 `summaord` säger bara vad namnet brukar betyda. Sifferkontrollen avgör om raden är en summa.
