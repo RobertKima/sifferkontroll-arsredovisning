@@ -1,7 +1,7 @@
 """S3–S8: noll falska larm på rena årsredovisningar (med fjolårets årsredovisning för S8) i alla varianter, och varje
 planterat fel hittas."""
 import pytest
-from conftest import BOLAG, text
+from conftest import BOLAG, MIN_AVPRICKNING_MED_FJOLAR, avprickning, text
 from varianter import VARIANTER, plantera
 
 from sifferkontroll import kontroller
@@ -49,8 +49,7 @@ def test_rena_med_fjolar_ger_inga_larm(bolag, kor2):
     koder = {k["kontroll"] for k in res["kontroller"]}
     alla = {"S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8"}
     assert koder - {"S9"} == alla  # S9 bara när förvaltningsberättelsen anger belopp i text (KON-REN, HAN-REN)
-    s = res["sammanfattning"]
-    assert s["belopp_avprickade"] / s["belopp_totalt"] > 0.95
+    assert avprickning(res) >= MIN_AVPRICKNING_MED_FJOLAR, f"avprickning {avprickning(res):.1%}"
 
 
 @pytest.mark.parametrize("variant", sorted(VARIANTER))
@@ -59,6 +58,7 @@ def test_varianter_med_fjolar_ger_inga_larm(bolag, variant, kor2):
     res = kor2(VARIANTER[variant](text(bolag, AR)), text(bolag, FJOL))
     assert _fel(res) == [], _fel(res)
     assert _kan_ej(res) == [], _kan_ej(res)
+    assert avprickning(res) >= MIN_AVPRICKNING_MED_FJOLAR, f"avprickning {avprickning(res):.1%}"
 
 
 @pytest.mark.parametrize("variant", sorted(VARIANTER))

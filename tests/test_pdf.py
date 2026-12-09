@@ -2,7 +2,7 @@
 import json
 
 import pytest
-from conftest import KORPUS, RENA, text
+from conftest import KORPUS, MIN_AVPRICKNING, RENA, avprickning, text
 from test_konvertering import FACIT, FIL, _kontrollera_mot_facit
 from varianter import plantera
 
@@ -11,7 +11,7 @@ from sifferkontroll.inlasning import las
 from sifferkontroll.konvertering import konvertera
 
 pytest.importorskip("reportlab")
-from pdfbygge import bygg_pdf, skala_textmatris  # noqa: E402
+from pdfbygge import bygg_pdf, skala_textmatris, som_formular  # noqa: E402
 
 
 def _kor_pdf(t, tmp_path, namn="ar.pdf"):
@@ -53,6 +53,49 @@ def test_skalad_textmatris_ger_samma_kolumner_och_avprickning(bolag, fil, tmp_pa
     assert res["sammanfattning"]["belopp_avprickade"] == bas["sammanfattning"]["belopp_avprickade"]
     for a, b in zip(dok["avsnitt"], bas_dok["avsnitt"]):
         assert [len(t_["kolumner"]) for t_ in a["tabeller"]] == [len(t_["kolumner"]) for t_ in b["tabeller"]]
+
+
+def _pilotpdf(t, tmp_path, monster):
+    """Pilotmönstren i issue #16, #17 och #21 satta som pdf. "indrag": summaraderna upp till 58 tecken längre
+    till höger än delraderna och radgrupperna olika mycket. "teckenstorlek_1": varje teckenstorlek är 1 och
+    textmatrisen bär storleken (rubriken 11,52, brödtexten 8,5), sidan ligger i ett formulärobjekt med matrisen
+    [1.04 0 0 1.04 0 0.79]. "pilotfil": båda. Sidan sätts så att den ryms även uppskalad 4 %, som pilotfilens."""
+    from varianter import summaindrag_grupper
+
+    if monster in ("indrag", "pilotfil"):
+        t = summaindrag_grupper(t)
+    p = bygg_pdf(t, tmp_path / "rak.pdf", rubrikstorlek=11.52 if monster != "indrag" else None, hogerkant=540)
+    if monster in ("teckenstorlek_1", "pilotfil"):
+        p = som_formular(skala_textmatris(p, tmp_path / "skalad.pdf", k=None), tmp_path / "formular.pdf")
+    return las(p)
+
+
+@pytest.mark.parametrize("monster", ["indrag", "teckenstorlek_1", "pilotfil"])
+@pytest.mark.parametrize("bolag,fil", RENA)
+def test_pilotmonster_i_pdf_ger_samma_avprickning(bolag, fil, monster, tmp_path):
+    """Spärren i issue #21: de tre pilotfilerna gav 23 % avprickning och 56 falsklarm med grön svit. Samma mönster
+    i en påhittad årsredovisning ska ge inga larm och samma avprickning som textfilen, och avprickningen ska ligga
+    över golvet."""
+    inlast = _pilotpdf(text(bolag, fil), tmp_path, monster)
+    if monster != "indrag":
+        assert any("skalad textmatris" in rad for rad in inlast.lagningar), inlast.lagningar
+        assert any("formulärobjekt" in rad for rad in inlast.lagningar), inlast.lagningar
+    res = kontroller.kor(konvertera(inlast))
+    fel = [k for k in res["kontroller"] if k["status"] != "stammer"]
+    assert fel == [], [(k["text"], k["status"], k.get("beraknat"), k.get("orsak")) for k in fel]
+    bas = kontroller.kor(konvertera(las(KORPUS / bolag / fil)))
+    assert res["sammanfattning"]["belopp_avprickade"] == bas["sammanfattning"]["belopp_avprickade"]
+    assert avprickning(res) >= MIN_AVPRICKNING
+
+
+@pytest.mark.parametrize("monster", ["indrag", "pilotfil"])
+def test_planterade_fel_hittas_i_pilotmonstren(monster, tmp_path):
+    """Tystnad är inget mått: samma planterade fel som i den raka pdf:en ska hittas, och bara de."""
+    t, _ = plantera(text("FAS-REN", "arsredovisning_2026.txt"), "Övriga externa kostnader", 1, -7000)
+    t, _ = plantera(t, "Kundfordringar", 0, 5000)
+    res = kontroller.kor(konvertera(_pilotpdf(t, tmp_path, monster)))
+    assert sorted((k["kontroll"], k["text"], k["kolumn"]) for k in res["kontroller"] if k["status"] == "avviker") == \
+        [("S1", "Summa kortfristiga fordringar", 0), ("S1", "Summa rörelsekostnader", 1)]
 
 
 def test_planterat_fel_i_pdf(tmp_path):
