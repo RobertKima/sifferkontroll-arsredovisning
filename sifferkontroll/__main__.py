@@ -35,7 +35,7 @@ def sammanfattning(dok, res):
     s = res["sammanfattning"]
     rader = [f"{Path(dok['kalla']).name}: {dok.get('bolag') or 'okänt bolag'}"
              f"{', ' + dok['orgnr'] if dok.get('orgnr') else ''}"
-             f"{', räkenskapsår ' + dok['rakenskapsar']['start'] + ' – ' + dok['rakenskapsar']['slut'] if dok.get('rakenskapsar') else ''}"]
+             f"{', räkenskapsår ' + rapport.rakenskapsar_text(dok['rakenskapsar']) if dok.get('rakenskapsar') else ''}"]
     for lag in dok.get("lagningar", []):
         rader.append(lag)
     if res.get("fjolar"):

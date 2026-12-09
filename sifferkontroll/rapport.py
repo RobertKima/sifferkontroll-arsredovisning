@@ -223,14 +223,20 @@ def _lista(ws, rad, rubrik, poster, plats):
     return rad + 1
 
 
+def rakenskapsar_text(rar):
+    """Räkenskapsåret som text: datumspannet, eller bara årtalet när försättsbladet anger det så."""
+    if not rar:
+        return None
+    return f"{rar['start']} – {rar['slut']}" if rar.get("start") else str(rar.get("ar"))
+
+
 def _oversikt(ws, dok, res, plats):
     _utkastrad(ws, 8)
     s = res["sammanfattning"]
     info = [
         ("Bolag", dok.get("bolag") or "okänt"),
         ("Organisationsnummer", dok.get("orgnr")),
-        ("Räkenskapsår", f"{dok['rakenskapsar']['start']} – {dok['rakenskapsar']['slut']}"
-         if dok.get("rakenskapsar") else None),
+        ("Räkenskapsår", rakenskapsar_text(dok.get("rakenskapsar"))),
         ("Fil", Path(dok["kalla"]).name),
         ("Fjolårets årsredovisning", Path(res["fjolar"]).name if res.get("fjolar")
          else "angavs inte; jämförelsetalen är inte kontrollerade mot fjolåret"),

@@ -21,27 +21,28 @@ def faktor(enhet):
 
 def kolumnens_ar(namn):
     """Året som en kolumnrubrik avser (räkenskapsårets slut): "2026", "2026-12-31", "2025-07-01–2026-06-30",
-    "2025/26" ger 2026. None när rubriken inte anger ett år."""
+    "2025/26" ger 2026. None när rubriken inte anger ett år, och när fältet har flera år utan att vara ett
+    brutet år ("2025-12-31 2024-12-31" är två hopklistrade rubriker): något år väljs aldrig tyst."""
     if not namn:
         return None
     m = re.search(r"((?:19|20)\d\d)\s*/\s*(\d\d)(?!\d)", namn)
     if m:
         return int(m.group(1)[:2] + m.group(2))
     ar = re.findall(r"(?<!\d)((?:19|20)\d\d)(?!\d)", namn)
+    if len(set(ar)) > 1 and not re.search(r"(?<!\d)(?:19|20)\d\d(?:-\d\d-\d\d)?\s*[–—/-]+\s*(?:19|20)\d\d", namn):
+        return None
     return int(ar[-1]) if ar else None
 
 
 def dokumentets_ar(dokument):
-    """Räkenskapsårets slutår, ur första sidan eller resultaträkningens kolumnrubriker."""
-    if dokument.get("rakenskapsar"):
-        return int(dokument["rakenskapsar"]["slut"][:4])
-    for a in dokument["avsnitt"]:
-        if a["typ"] in ("resultatrakning", "balansrakning"):
-            for t in a["tabeller"]:
-                ar = [kolumnens_ar(k["namn"]) for k in t["kolumner"]]
-                if any(ar):
-                    return max(x for x in ar if x)
-    return None
+    """Räkenskapsårets slutår, ur första sidan eller det största årtalet i kolumnrubrikerna i resultat- och
+    balansräkningens alla tabeller."""
+    rar = dokument.get("rakenskapsar")
+    if rar:
+        return int(rar["slut"][:4]) if rar.get("slut") else rar.get("ar")
+    ar = [kolumnens_ar(k["namn"]) for a in dokument["avsnitt"] if a["typ"] in ("resultatrakning", "balansrakning")
+          for t in a["tabeller"] for k in t["kolumner"]]
+    return max((x for x in ar if x), default=None)
 
 
 def kolumn_for_ar(tabell, ar, lage):
