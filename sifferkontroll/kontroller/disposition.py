@@ -17,33 +17,19 @@ En rad med belopp men utan text (bara ett streck och beloppet, som en del progra
 i en disposition kan en sådan rad inte vara något annat. En disposition utan Summa-rad jämförs bara mot
 balansräkningen, för de rader som finns där.
 
-**Enheten** (issue #23). Dispositionen står ofta i kronor fast årsredovisningen säger att beloppen redovisas i
-tusentals kronor; den meningen gäller räkningarna och noterna. Dispositionens enhet tas därför i den här ordningen:
-
-1. Tabellens egen enhet, när den skiljer sig från dokumentets (en rubrik "Belopp i kr" vid tabellen).
-2. Enheten som dispositionens text anger ("vinstmedel (kr):", "belopp i tkr"). Anger texten flera enheter går den
-   inte att fastställa.
-3. Står hela årsredovisningen i kronor är dispositionen i kronor.
-4. Annars den enda enhet (kr, tkr, mkr) där de rader som skiljer enheterna åt stämmer med balansräkningen. En rad
-   som stämmer i alla enheter (0) skiljer inte; en rad som inte stämmer i någon är fel i alla och skiljer inte heller.
-   Stämmer ingen rad, eller flera enheter, går enheten inte att fastställa.
+**Enheten** (issue #23, #25). Dispositionen står ofta i kronor fast årsredovisningen säger att beloppen redovisas i
+tusentals kronor; den meningen gäller räkningarna och noterna. Dispositionens enhet bestäms som i S3
+(`gemensamt.Enhet`): enheten som står vid tabellen (`enhet_kalla` i dokument/1), annars den som dispositionens text
+anger ("vinstmedel (kr):"), annars kr om hela årsredovisningen står i kr, annars den enda enhet där raderna stämmer
+med balansräkningen.
 
 Går enheten inte att fastställa kan raderna inte jämföras med balansräkningen, och det sägs; dispositionens egna
 summor prövas ändå. Beloppen räknas om till den grövre enheten och en enhets avrundning godtas, som i alla
 kontroller (`gemensamt.jamfor`). Kommentaren säger vad som räknades om ("5 265 tkr = 5 265 000 kr") och varifrån
 enheten kom.
 """
-import re
-
-from ..belopp import formatera
-from .gemensamt import (FAKTOR, cell, dokumentets_ar, faktor, hitta, hitta_namn, jamfor, jamfor_celler, kolumn_for_ar,
-                        post, ref)
-
-_ENHET = r"(hela kronor|kronor|kr|sek|tkr|ksek|tusen(?:tals)? kronor|mkr|msek|miljoner kronor)"
-ENHET_I_TEXT = [re.compile(rf"\({_ENHET}\)", re.I), re.compile(rf"\bbelopp i {_ENHET}(?![a-zåäö])", re.I),
-                re.compile(rf"(?<![a-zåäö]){_ENHET}\s*:\s*$", re.I)]
-ENHETSORD = {"tkr": "tkr", "ksek": "tkr", "tusen kronor": "tkr", "tusentals kronor": "tkr",
-             "mkr": "mkr", "msek": "mkr", "miljoner kronor": "mkr"}
+from .gemensamt import (Enhet, cell, dokumentets_ar, faktor, hitta, hitta_namn, jamfor_celler, kolumn_for_ar, post,
+                        ref)
 
 SUMMA_EK = r"^summa eget kapital$"
 
@@ -70,49 +56,6 @@ def _summa(a, t, summa, delar, ki, text):
                 avrundning=bool(diff) and ok)
 
 
-def _enheter_i(text):
-    return {ENHETSORD.get(m.group(1).lower(), "kr") for r in ENHET_I_TEXT for m in r.finditer(text or "")}
-
-
-def _angiven_enhet(dokument, a, t):
-    """(enhet, varifrån) när dispositionen anger sin enhet (punkt 1–3 i modulens beskrivning), annars (None, skäl
-    eller None)."""
-    dok = dokument.get("enhet") or "kr"
-    if (t.get("enhet") or "kr") != dok:
-        return t.get("enhet") or "kr", "tabellens rubrik"
-    hittade = set()
-    for text in [a.get("rubrik"), t.get("rubrik")] + [x["text"] for x in a.get("stycken", [])]:
-        hittade |= _enheter_i(text)
-    if len(hittade) == 1:
-        return hittade.pop(), "dispositionens text"
-    if hittade:
-        return None, f"dispositionens text anger flera enheter ({', '.join(sorted(hittade))})"
-    if dok == "kr":
-        return "kr", None
-    return None, None
-
-
-def _harled_enhet(par):
-    """Punkt 4: den enda enhet där raderna som skiljer enheterna åt stämmer med balansräkningen, eller None.
-    par är [(belopp i dispositionen, belopp i balansräkningen, balansräkningens enhet)]."""
-    alla = set(FAKTOR)
-    skiljer = []
-    for v, vb, eb in par:
-        m = {e for e in alla if jamfor(v, e, vb, eb)["status"] == "stammer"}
-        if m and m != alla:
-            skiljer.append(m)
-    if not skiljer:
-        return None
-    kvar = set.intersection(*skiljer)
-    return kvar.pop() if len(kvar) == 1 else None
-
-
-def _omraknat(vb, eb, enhet):
-    """"5 265 tkr = 5 265 000 kr": balansräkningens belopp i dispositionens enhet."""
-    v = vb * faktor(eb) / faktor(enhet)
-    return f"{formatera(vb)} {eb} = {formatera(int(v) if float(v).is_integer() else round(v, 3))} {enhet}"
-
-
 def _jamfor_med_br(dokument, ar, summa_ek, a, t, ki, rader, forsta):
     """S7 punkt 1: raderna före den första summan mot balansräkningen. Returnerar (resultat, dispositionens enhet
     eller None)."""
@@ -129,39 +72,22 @@ def _jamfor_med_br(dokument, ar, summa_ek, a, t, ki, rader, forsta):
         k_br = kolumn_for_ar(br[1], ar, 0)
         if k_br is not None:
             par.append((r, br, k_br))
-    enhet, kalla = _angiven_enhet(dokument, a, t)
-    harledd = False
-    if enhet is None and kalla is None:
-        varden = [(cell(r, ki), cell(br[2], k_br), br[1].get("enhet") or "kr") for r, br, k_br in par]
-        enhet = _harled_enhet([(c[1], cb[1], eb) for c, cb, eb in varden if c[0] == cb[0] == "varde"])
-        harledd = enhet is not None
-    dok = dokument.get("enhet") or "kr"
+    best = Enhet(dokument, a, t, [(r, ki, br[2], br[1], k_br) for r, br, k_br in par], "dispositionen",
+                 "dispositionens text", "balansräkningen")
     for r, br, k_br in par:
         text = f"{r['text']} mot balansräkningen"
-        if enhet is None:
+        if best.enhet is None:
             if cell(r, ki)[0] == "tom" or cell(br[2], k_br)[0] == "tom":
                 continue
-            orsak = (kalla or f"dispositionen anger ingen enhet, och årsredovisningen anger {dok} för sina belopp; "
-                     "raderna stämmer inte med balansräkningen i en enda enhet (kr, tkr eller mkr)")
             ut.append(dict(post("S7", a, t, r, ki, text=text, mot=ref(*br, k_br), jamfort_med="balansräkningen"),
-                           status="kan_ej_kontrolleras",
-                           orsak=f"enheten i resultatdispositionen går inte att fastställa: {orsak}"))
+                           status="kan_ej_kontrolleras", orsak=best.orsak()))
             continue
-        p = jamfor_celler("S7", a, dict(t, enhet=enhet), r, ki, *br, k_br, text=text, vad="balansräkningen")
+        p = jamfor_celler("S7", a, best.tabell(t), r, ki, *br, k_br, text=text, vad="balansräkningen")
         if not p:
             continue
-        eb = br[1].get("enhet") or "kr"
-        if p.get("enhetsbyte") and cell(br[2], k_br)[0] == "varde":
-            if harledd:
-                var = (f"dispositionen anger ingen enhet; den är i {enhet}, den enda enhet där raderna stämmer med "
-                       "balansräkningen")
-            else:
-                var = f"{kalla} anger {enhet}" if kalla else f"årsredovisningen anger {enhet}"
-            p["anmarkning"] = f"{_omraknat(cell(br[2], k_br)[1], eb, enhet)}; {var}"
-        elif harledd and enhet != dok:
-            p["anmarkning"] = f"dispositionen anger ingen enhet; den är i {enhet}, där raderna stämmer"
-        ut.append(p)
-    return ut, enhet
+        cb = cell(br[2], k_br)
+        ut.append(best.anmarkning(p, cb[1] if cb[0] == "varde" else None, br[1].get("enhet") or "kr"))
+    return ut, best.enhet
 
 
 def kontrollera(dokument):
