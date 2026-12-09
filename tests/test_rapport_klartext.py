@@ -106,13 +106,15 @@ def test_avvikande_jamforelsetal_visar_fjolarets_belopp(testpaket):
     assert "I fjolårets årsredovisning, Kundfordringar, sida 4: 1 080 000." in t
 
 
-def test_gront_belopp_i_en_summa_sager_vilken_summa(han):
-    """Ett belopp som är grönt för att det ingår i en summa som stämmer säger vilken summa."""
+def test_belopp_bara_i_summa_sager_vilken_summa(han):
+    """Ett belopp som bara ingår i en summa som stämmer säger vilken summa, och att det inte är prövat mot något
+    annat. Förr var det grönt (issue #43)."""
     res, wb = han
     inkop = next(b for b in res["belopp"] if b["text"] == "Inköp" and b["kolumn"] == 0)
-    assert inkop["status"] == "stammer"
+    assert inkop["status"] == "bara_i_summa"
     t = _cell(wb, "Inköp", 0).comment.text
-    assert "ingår i" in t and "som stämmer" in t, t
+    assert t.startswith("Bara i summa: ingår i") and "som stämmer" in t, t
+    assert "Beloppet är inte prövat mot något annat." in t
 
 
 def test_kod_i_skalet_byts_mot_namnet(tmp_path):

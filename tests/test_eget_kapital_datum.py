@@ -72,7 +72,7 @@ def test_rapportrubriken_rapport_over_forandringar(kor):
     dok, res = kor(_ek(ETT_AR, rubrik="Rapport över förändringar i eget kapital"))
     (t,) = _tabeller(dok, "eget_kapital")
     assert [k["namn"] for k in t["kolumner"]][0] == "Aktiekapital"
-    assert all(b["status"] == "stammer" for b in _ek_belopp(res))
+    assert all(b["status"] in ("stammer", "bara_i_summa") for b in _ek_belopp(res))  # avprickade; termer är bara i summa (#43)
 
 
 # --- orsak 2: daterade rader ---
@@ -86,7 +86,7 @@ def test_daterade_rader_provas_mot_balansrakningen(kor):
 
 def test_alla_belopp_i_tabellen_prickas_av(kor):
     _, res = kor(_ek(ETT_AR))
-    ej = [(b["text"], b["kolumn"], b["orsak"]) for b in _ek_belopp(res) if b["status"] != "stammer"]
+    ej = [(b["text"], b["kolumn"], b["orsak"]) for b in _ek_belopp(res) if b["status"] not in ("stammer", "bara_i_summa")]
     assert ej == []
     assert [k for k in res["kontroller"] if k["status"] != "stammer"] == []
 
@@ -163,7 +163,7 @@ def test_tva_ar_i_tabellen(kor):
     s1 = {(k["text"], k["status"]) for k in res["kontroller"] if k["kontroll"] == "S1"
           and k["avsnittstyp"] == "eget_kapital"}
     assert s1 == {("Eget kapital 2025-12-31", "stammer"), ("Eget kapital 2026-12-31", "stammer")}
-    ej = [(b["text"], b["kolumn"]) for b in _ek_belopp(res) if b["status"] != "stammer"]
+    ej = [(b["text"], b["kolumn"]) for b in _ek_belopp(res) if b["status"] not in ("stammer", "bara_i_summa")]
     assert ej == []
 
 
