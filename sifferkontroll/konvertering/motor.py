@@ -19,6 +19,7 @@ SCHEMA = "dokument/1"
 KLUSTERGRANS = 3  # tecken: högerkanter närmare än så är samma kolumn
 SAMMANSLAGNING = 12  # tecken: kolumner som aldrig står på samma rad och ligger så nära är samma kolumn
 
+ARTAL = re.compile(r"(19|20)\d\d")
 STARKA_SUMMOR = re.compile(r"^(?:summa|s a|totalt|totala|total)\b")
 SVAGA_SUMMOR = re.compile(
     r"^(?:rörelseresultat|bruttoresultat|bruttovinst|resultat (?:efter|före)\b|årets resultat$|periodens resultat$"
@@ -44,7 +45,7 @@ def summaord(etikett):
 
 def enhet(text):
     t = (text or "").lower()
-    if re.search(r"(?<![a-zåäö])(?:tkr|ksek|tsek|kkr|tusen(?:tals)? kronor)(?![a-zåäö])", t):
+    if re.search(r"(?<![a-zåäö])(?:tkr|ksek|tsek|kkr|tusen(?:tal|tals)? kronor)(?![a-zåäö])", t):
         return "tkr"
     if re.search(r"(?<![a-zåäö])(?:mkr|msek|miljoner kronor)(?![a-zåäö])", t):
         return "mkr"
@@ -54,7 +55,7 @@ def enhet(text):
 
 
 def _dokumentets_enhet(text):
-    m = re.search(r"belopp[^.]{0,100}?(tusentals kronor|tusen kronor|\(tkr\)|\btkr\b|\bksek\b"
+    m = re.search(r"belopp[^.]{0,100}?(tusen(?:tal|tals)? kronor|\(tkr\)|\btkr\b|\bksek\b"
                   r"|miljoner kronor|\bmkr\b|hela kronor|\(kr\)|kronor \(sek\)|\bkronor\b)", text, re.I)
     if not m:
         return "kr"
@@ -181,7 +182,7 @@ def _dela_i_avsnitt(rader):
             continue
         cur = avsnitt[-1]
         et = r.falt[0].text if r.falt[0].typ in ("text", "period") else ""
-        typ = avsnittstyp(et) if not r.beloppsfalt else None
+        typ = avsnittstyp(et) if (not r.beloppsfalt or _rubrik_med_arskolumner(r)) else None
         if typ:
             nasta = _nasta_icketomma(rader, i)
             nasta_typ = None
@@ -228,10 +229,25 @@ def _fortsatt_huvud(r, forra):
     return bool(ovan) and all(any(f.start <= o.slut + 2 and o.start <= f.slut + 2 for o in ovan) for f in r.falt)
 
 
+def _rubrik_med_arskolumner(r):
+    """Avsnittsrubriken står på samma rad som kolumnrubrikerna, där åren lästs som belopp ("Resultaträkning   Not
+    2026   2025"). Rubriken ska då börja raden och resten vara årtal och på sin höjd en Not-kolumn. Datumkolumner
+    ("2026-12-31") läses som period och behöver ingen prövning här (issue #38)."""
+    if not r.falt or r.falt[0].typ != "text":
+        return False
+    artal = 0
+    for f in r.falt[1:]:
+        if f.typ == "belopp" and ARTAL.fullmatch(f.text):
+            artal += 1
+        elif f.typ not in ("text", "period") or normalisera_namn(f.text) not in ("not", "noter"):
+            return False
+    return artal > 0
+
+
 def _bara_artal(r):
     """Raden har bara årtal till höger, i följd ("Not 3 Inventarier   2026   2025"): kolumnrubriker, inga belopp."""
     ar = [f for f in r.falt if f.typ != "text"]
-    return (len(ar) >= 2 and all(f.typ == "belopp" and re.fullmatch(r"(19|20)\d\d", f.text) for f in ar)
+    return (len(ar) >= 2 and all(f.typ == "belopp" and ARTAL.fullmatch(f.text) for f in ar)
             and all(abs(x.varde - y.varde) == 1 for x, y in zip(ar, ar[1:])))
 
 

@@ -5,12 +5,14 @@
 En rad i resultat- eller balansräkningen som hänvisar till en not ("Inventarier ... 3") jämförs med notens summarad,
 kolumn för kolumn. Summaraden väljs i den här ordningen:
 
-1. Redovisat värde / Bokfört värde (också "Utgående redovisat värde").
-2. Summa eller Totalt.
-3. En enda rad som börjar med Utgående.
+1. En rad som heter precis som posten ("Nettoomsättning" sist i not 2). Noten namnger då själv vad posten blir,
+   och den raden går före en Summa-rad, som kan vara summan av en delgrupp (issue #41).
+2. Redovisat värde / Bokfört värde (också "Utgående redovisat värde").
+3. Summa eller Totalt.
+4. En enda rad som börjar med Utgående.
 
-Står flera rader i samma grupp stämmer posten om någon av dem har beloppet; annars jämförs den sista Redovisat
-värde- eller Summa-raden. Flera Utgående-rader utan Redovisat värde kan inte kontrolleras. En not utan summarad
+Står flera rader i samma grupp stämmer posten om någon av dem har beloppet; annars jämförs den sista raden med
+postens namn, Redovisat värde-raden eller Summa-raden. Flera Utgående-rader utan Redovisat värde kan inte kontrolleras. En not utan summarad
 (Medelantal anställda, en text) är ingen specifikation av beloppet och jämförs inte. En not som raden hänvisar till
 men som inte finns kan inte kontrolleras, och det sägs.
 
@@ -97,9 +99,14 @@ def _noter(dokument):
     return tabeller, rubriker
 
 
-def _summarader(tabeller):
+def _summarader(tabeller, posttext=None):
     """(grupp, [(avsnitt, tabell, rad)]) för notens summarader, enligt ordningen i modulens beskrivning."""
     alla = [(a, t, r) for a, t in tabeller for r in t["rader"] if r["typ"] == "belopp"]
+    postnamn = jamforelsenamn(posttext or "")
+    if postnamn:
+        samma = [x for x in alla if jamforelsenamn(x[2]["text"]) == postnamn]
+        if samma:
+            return "postnamn", samma
     redovisat = [x for x in alla if REDOVISAT.match(jamforelsenamn(x[2]["text"]))]
     if redovisat:
         return "redovisat", redovisat
@@ -220,7 +227,7 @@ def _valj(jamforda, grupp, nr):
         return traff[-1]
     if any(p["status"] == "kan_ej_kontrolleras" for p in jamforda):
         return next(p for p in jamforda if p["status"] == "kan_ej_kontrolleras")
-    if len(jamforda) == 1 or grupp in ("redovisat", "summa"):
+    if len(jamforda) == 1 or grupp in ("postnamn", "redovisat", "summa"):
         return jamforda[-1]
     return dict(jamforda[-1], status="kan_ej_kontrolleras",
                 orsak=f"not {nr} har flera Utgående-rader och ingen Redovisat värde; det går inte att säga vilken som "
@@ -236,7 +243,7 @@ def _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, enheter):
     if nr not in rubriker:
         return [dict(post("S4", a, t, r, ki, text=f"{r['text']} mot not {nr}"), status="kan_ej_kontrolleras",
                      orsak=f"raden hänvisar till not {nr}, men den noten finns inte i årsredovisningen")]
-    grupp, kandidater = _summarader(noter.get(nr, []))
+    grupp, kandidater = _summarader(noter.get(nr, []), r["text"])
     if not kandidater or _bara_delar(noter.get(nr, []), kandidater, r["text"]):
         # noten är ingen specifikation av beloppet
         return _delar(noter.get(nr, []), nr, artal, lage, a, t, r, ki, enheter)

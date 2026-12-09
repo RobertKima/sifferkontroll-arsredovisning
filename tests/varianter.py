@@ -14,9 +14,14 @@ import random
 import re
 
 from sifferkontroll.belopp import formatera
+from sifferkontroll.konvertering.avsnitt import avsnittstyp
+from sifferkontroll.konvertering.motor import ETIKETT_FORE_RUBRIKER
 from sifferkontroll.konvertering.rader import tolka_rad
 
 SIDA = re.compile(r"^=== SIDA (\d+) ===$")
+ARTAL_I_TEXT = re.compile(r"(?:19|20)\d\d")
+ENHET_I_ETIKETT = re.compile(r"(?i)\b(t?kr|m?sek|mkr)\b")
+DATUM_ELLER_AR = re.compile(r"(?:19|20)\d\d(?:-\d\d-\d\d)?[-–—]?")
 
 
 def _sidor(text):
@@ -349,6 +354,52 @@ def signeringssida(text):
     return _text(sidor)
 
 
+def rubrik_pa_kolumnraden(text):
+    """Avsnittsrubriken står på samma rad som kolumnrubrikerna, med årtal i stället för datum, och enheten i
+    rubriken ("Resultaträkning (kr)   Not   2026   2025"). Så skriver flera bokslutsprogram, och åren läses då som
+    belopp, vilket förut gjorde att rubriken kastades och delen aldrig blev ett eget avsnitt (issue #38)."""
+    rader = text.splitlines()
+    ut, i = [], 0
+    while i < len(rader):
+        rad = rader[i]
+        if not avsnittstyp(rad.strip()) or _beloppsfalt(rad):
+            ut.append(rad)
+            i += 1
+            continue
+        j = i + 1
+        while j < len(rader) and not rader[j].strip():
+            j += 1
+        huvud = tolka_rad(1, 1, rader[j]) if j < len(rader) else None
+        if huvud is None or not huvud.falt or not ETIKETT_FORE_RUBRIKER.match(huvud.falt[0].text):
+            ut.append(rad)
+            i += 1
+            continue
+        sista, slut_i = huvud, j
+        if j + 1 < len(rader) and _bara_arsfalt(rader[j + 1]):
+            sista, slut_i = tolka_rad(1, 1, rader[j + 1]), j + 1
+        kolumner = [f for f in sista.falt if f is not huvud.falt[0] and f.text != "Not"]
+        if not kolumner or not all(DATUM_ELLER_AR.fullmatch(f.text) for f in kolumner):
+            ut.append(rad)  # brutet räkenskapsår ("2025/26") skrivs inte om: året skulle byta betydelse
+            i += 1
+            continue
+        enhet = ENHET_I_ETIKETT.search(huvud.falt[0].text)
+        ny_rad = rad.strip() + (f" ({enhet.group(1)})" if enhet else "")
+        not_ = next((f for f in huvud.falt if f.typ == "period" and f.text == "Not"), None)
+        if not_ is not None:
+            ny_rad = ny_rad.ljust(not_.slut - 3) + "Not"
+        for f in kolumner:
+            ny_rad = ny_rad.ljust(f.slut - 4) + ARTAL_I_TEXT.search(f.text).group(0)
+        ut.append(ny_rad)
+        i = slut_i + 1
+    return "\n".join(ut) + "\n"
+
+
+def _bara_arsfalt(rad):
+    """Fortsättningsraden i ett kolumnhuvud som brutits ("2026-01-01–" / "2026-12-31"): bara datum till höger."""
+    r = tolka_rad(1, 1, rad)
+    return bool(r.falt) and r.falt[0].start > 20 and all(DATUM_ELLER_AR.fullmatch(f.text) for f in r.falt)
+
+
 VARIANTER = {
     "kolumnskift": lambda t: kolumnskift(t, "EGET KAPITAL OCH SKULDER", 7),
     "summaindrag": summaindrag,
@@ -372,6 +423,7 @@ VARIANTER = {
     "signeringssida": signeringssida,
     "sidhuvud": sidhuvud,
     "sidhuvud_tva_rader": sidhuvud_tva_rader,
+    "rubrik_pa_kolumnraden": rubrik_pa_kolumnraden,
 }
 
 
