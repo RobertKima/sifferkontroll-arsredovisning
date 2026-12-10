@@ -1,7 +1,7 @@
 # Så fungerar sifferkontrollen
 
 En genomgång av kedjan från fil till rapport, hur konverteringsmotorn läser en årsredovisning och vad var och en av
-kontrollerna S1–S10 gör. Formaten beskrivs fält för fält i [dokument/1](dokument-1.md) och
+kontrollerna S1–S11 gör. Formaten beskrivs fält för fält i [dokument/1](dokument-1.md) och
 [kontroller/1](kontroller-1.md); den här sidan förklarar logiken.
 
 Två principer gäller hela vägen:
@@ -98,7 +98,7 @@ Ett enhetsfält mellan radnamnet och beloppen ("Nettoomsättning   tkr   22 386"
 kolumn och ingen del av radnamnet. Det sparas som radens `enhet`. En rad i en annan kronenhet än tabellen räknas
 inte om och kan inte kontrolleras.
 
-## Kontrollerna S1–S10
+## Kontrollerna S1–S11
 
 ![Vad kontrollerna jämför](bilder/kontroller.svg)
 
@@ -209,6 +209,14 @@ och beloppet inom parentes mot jämförelsekolumnen (`lopande_text.py`). Bara s�
 balansomslutning, eget kapital) och direkt därefter beloppet med enhet. Förändringar ("ökade med"), andra bolag
 ("dotterbolagets") och noterna jämförs inte. Textens avrundning godtas. S9 färgar inga belopp, eftersom beloppet står
 i texten.
+
+### S11 Ingående värden i noterna mot utgående
+
+I en not med ingående och utgående värden (anskaffningsvärden, ackumulerade av- och nedskrivningar, uppskrivningar,
+andelar, fordringar) är årets ingående värde fjolårets utgående (`ingaende.py`, issue #70). Raden "Ingående X" i
+årets kolumn jämförs med raden "Utgående X" i jämförelsekolumnen i samma not, och med `--fjolar` också med raden
+"Utgående X" i fjolårets kolumn i fjolårets not (noterna paras på rubrik som i S8). Paren tas ur notens struktur: en
+ingående rad och närmast följande utgående rad med samma namn. En avvikelse visas på den ingående raden.
 
 ## Avprickningen: grönt, blå ränder, rött och grått
 
