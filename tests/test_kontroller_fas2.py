@@ -102,7 +102,7 @@ def test_testpaketets_kanda_fel(kor2):
         ("S6", "Soliditet (%) räknad ur balansräkningen", 47.6, 58.0),
         ("S8", "Kundfordringar: jämförelsetal mot fjolårets balansräkning", 1100000, 1080000),
         ("S8", "Övriga fordringar: jämförelsetal mot fjolårets balansräkning", 35000, 55000),
-        ("S8", "Resultat efter finansiella poster: jämförelsetal mot fjolårets flerårsöversikt", 450, 410),
+        ("S8", "Resultat efter finansiella poster: 2023 mot samma år i fjolårets flerårsöversikt", 450, 410),
     ]
     kan_ej = _kan_ej(res)
     assert [(k, t) for k, t, _ in kan_ej] == [
@@ -193,7 +193,7 @@ def test_planterat_fel_i_arets_jamforelsekolumn(kor2):
 @pytest.mark.parametrize("plant,vantat", [
     (("Inköp", 0, 5000, 1), ("S8", "Inköp: jämförelsetal mot fjolårets not (Not 3 Inventarier, verktyg och "
                                    "installationer)", 1)),
-    (("Nettoomsättning  ", 2, 10, 1), ("S8", "Nettoomsättning: jämförelsetal mot fjolårets flerårsöversikt", 3)),
+    (("Nettoomsättning  ", 2, 10, 1), ("S8", "Nettoomsättning: 2023 mot samma år i fjolårets flerårsöversikt", 3)),
     (("Skatt på årets resultat", 0, -1000, 1),
      ("S8", "Skatt på årets resultat: jämförelsetal mot fjolårets resultaträkning", 1)),
     (("Belopp vid årets utgång", 1, 1000, 1), ("S8", "Belopp vid årets ingång: mot fjolårets belopp vid årets utgång", 1)),
