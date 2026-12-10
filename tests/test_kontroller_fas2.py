@@ -47,7 +47,7 @@ def test_rena_med_fjolar_ger_inga_larm(bolag, kor2):
     assert _fel(res) == []
     assert _kan_ej(res) == []
     koder = {k["kontroll"] for k in res["kontroller"]}
-    alla = {"S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8"}
+    alla = {"S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S11"}  # S11: alla rena bolag har IB/UB-noter (issue #70)
     # S9 bara när förvaltningsberättelsen anger belopp i text (KON-REN, HAN-REN); S10 bara när resultaträkningen har
     # en rad för avskrivningar (alla utom HOL-REN, issue #48)
     assert koder - {"S9", "S10"} == alla
