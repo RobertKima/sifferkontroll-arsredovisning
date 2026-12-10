@@ -271,8 +271,10 @@ def _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, enheter):
         return []
     tecken_fritt = a["typ"] == "resultatrakning"
     if nr not in rubriker:
-        return [dict(post("S4", a, t, r, ki, text=f"{r['text']} mot not {nr}"), status="kan_ej_kontrolleras",
-                     orsak=f"raden hänvisar till not {nr}, men den noten finns inte i årsredovisningen")]
+        # En hänvisning till en not som inte finns är ett fel i årsredovisningen, inte något kontrollen saknar
+        # (beslut 2026-12-10, efter körning mot testbank med facit): avviker, med skälet.
+        return [dict(post("S4", a, t, r, ki, text=f"{r['text']} mot not {nr}"), status="avviker",
+                     beraknat=None, differens=None, orsak=f"raden hänvisar till not {nr}, men den noten finns inte i årsredovisningen")]
     grupp, kandidater = _summarader(noter.get(nr, []), r["text"])
     if not kandidater or _bara_delar(noter.get(nr, []), kandidater, r["text"]):
         # noten är ingen specifikation av beloppet

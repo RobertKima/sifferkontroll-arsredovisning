@@ -149,7 +149,7 @@ kapital"). Tabellens enhet bestäms som i S7.
 En rad som hänvisar till en not ("Inventarier  3") jämförs med notens summarad (`noter.py`). Summaraden väljs i
 ordningen Redovisat/Bokfört värde, Summa/Totalt, en ensam Utgående-rad. I resultaträkningen godtas omvänt tecken,
 eftersom noter ofta visar kostnader utan minus. En not utan summarad (Medelantal anställda) är ingen specifikation och
-jämförs inte; en not som saknas kan inte kontrolleras.
+jämförs inte; en rad som hänvisar till en not som saknas avviker.
 
 Tre fall blir aldrig gröna av att beloppen är lika, eftersom noten bara visar en del av posten:
 

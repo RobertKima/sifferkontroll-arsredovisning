@@ -127,7 +127,7 @@ def test_testpaketets_kanda_fel_i_pdf(tmp_path):
     fjol = konvertera(las(bygg_pdf(text("k2-testpaket", "fg_arsredovisning_2025.txt"), tmp_path / "fjol.pdf")))
     res = kontroller.kor(dok, fjolar=fjol)
     assert [(k["kontroll"], k["angivet"], k["beraknat"]) for k in res["kontroller"] if k["status"] == "avviker"] == [
-        ("S1", -7760000, -7770000), ("S6", 8540, 8450), ("S6", 47.6, 58.0), ("S8", 1100000, 1080000),
+        ("S1", -7760000, -7770000), ("S4", -2300000, None), ("S4", -2150000, None), ("S6", 8540, 8450), ("S6", 47.6, 58.0), ("S8", 1100000, 1080000),
         ("S8", 35000, 55000), ("S8", 450, 410)]
 
 

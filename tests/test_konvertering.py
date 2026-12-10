@@ -114,6 +114,6 @@ def test_excelutkast(tmp_path):
     assert rr["notkolumn"] and [k["namn"] for k in rr["kolumner"]] == ["2026", "2025"]
     res = kontroller.kor(dok)
     assert [k["status"] for k in res["kontroller"] if k["kontroll"] == "S1"] == ["stammer", "stammer"]
-    # Raden hänvisar till not 2, som inte finns i utkastet.
+    # Raden hänvisar till not 2, som inte finns i utkastet: avviker (beslut 2026-12-10).
     assert {(k["kontroll"], k["status"]) for k in res["kontroller"] if k["kontroll"] != "S1"} == {
-        ("S4", "kan_ej_kontrolleras")}
+        ("S4", "avviker")}

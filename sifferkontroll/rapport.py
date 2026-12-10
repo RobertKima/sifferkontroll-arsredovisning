@@ -110,7 +110,9 @@ def _beskriv(k):
     """En kontroll i några meningar, för kommentarer och listor: kontrollens namn först, sedan vad som jämfördes."""
     decimal = isinstance(k.get("angivet"), float)
     delar = [f"{_namn(k['kontroll'])} – {k['text']}."]
-    if k["status"] == "avviker":
+    if k["status"] == "avviker" and k.get("beraknat") is None and k.get("orsak"):
+        delar.append(f"Avviker: {k['orsak']}.")  # inget belopp att jämföra med, till exempel en not som saknas
+    elif k["status"] == "avviker":
         delar.append(f"Står {_tal(k.get('angivet'), decimal)}, beräknat {_tal(k.get('beraknat'), decimal)}, "
                      f"differens {_tal(k.get('differens'), decimal)}.")
     elif k["status"] == "kan_ej_kontrolleras":
@@ -251,6 +253,9 @@ def _kontrolltext(b, berorda, nyckel):
         delar = []
         for k in _egna_avvikelser(berorda, nyckel):
             decimal = isinstance(k.get("angivet"), float)
+            if k.get("beraknat") is None and k.get("orsak"):
+                delar.append(f"Avviker: {k['orsak']}.")  # skälet säger själv vad som prövades
+                continue
             delar.append(f"Avviker ({_utan_koder(_vad(k, nyckel))}): står {_tal(k.get('angivet'), decimal)}, "
                          f"beräknat {_tal(k.get('beraknat'), decimal)}, differens {_tal(k.get('differens'), decimal)}.")
         text = " ".join(delar + [_det_som_stamde(berorda, nyckel)]).strip()

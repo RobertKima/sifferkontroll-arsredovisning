@@ -37,6 +37,8 @@ def test_testpaketets_planterade_fel(kor):
     fel = _avvikelser(res)
     assert [(k["kontroll"], k["text"], k["angivet"], k["beraknat"]) for k in fel] == [
         ("S1", "Summa rörelsekostnader", -7760000, -7770000),
+        # Hänvisning till not 2, som saknas: ett fel i årsredovisningen (beslut 2026-12-10).
+        ("S4", "Personalkostnader mot not 2", -2300000, None), ("S4", "Personalkostnader mot not 2", -2150000, None),
         ("S6", "Flerårsöversikt: Nettoomsättning mot resultaträkningen", 8540, 8450),
         ("S6", "Soliditet (%) räknad ur balansräkningen", 47.6, 58.0)]
     folj = next(k for k in res["kontroller"] if k["text"] == "Rörelseresultat" and k["kolumn"] == 0)
