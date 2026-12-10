@@ -179,6 +179,9 @@ def _talfalt(falt):
     return bool(toks) and all(ar_taltoken(x) for x in toks)
 
 
+_ORGNR_RAD = re.compile(r"\s*\d{6}-\d{4}\s*")
+
+
 def _som_sidhuvud(rad):
     """(kan raden vara sidhuvud eller sidfot, talet i radens kant som kan vara ett sidnummer eller None).
 
@@ -186,6 +189,8 @@ def _som_sidhuvud(rad):
     ("Årets resultat   120   95" i en årsredovisning i tkr står kvar). Undantagen är ett årtal ("2026") och ett tal
     på högst tre siffror först eller sist på raden, som kan vara sidnumret; utan_sidhuvud godtar det bara om det är
     olika på varje sida."""
+    if _ORGNR_RAD.fullmatch(rad):
+        return True, None  # organisationsnumret ensamt på en rad under bolagsnamnet
     if not re.search(r"[^\W\d_]", rad):
         return False, None
     falt = [m.group() for m in _FALT.finditer(rad)]
@@ -204,6 +209,8 @@ def _som_sidhuvud(rad):
 
 def _nyckel(rad):
     """Raden med varje tal som # och blanksteg ihopslagna: "sida 3" och "sida 4" blir samma rad."""
+    if _ORGNR_RAD.fullmatch(rad):
+        return rad.strip()  # samma nummer på varje sida, inte vilket tal som helst
     return " ".join(re.sub(r"\d+", "#", rad).split())
 
 

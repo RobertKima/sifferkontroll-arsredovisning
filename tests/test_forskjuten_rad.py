@@ -102,3 +102,59 @@ def test_revisorns_rad_fore_noterna_avbryter_inte():
 def test_rakenskapsar_med_hart_bindestreck():
     text = "Räkenskapsåret 2026‑05‑01 ‑ 2027‑04‑30"
     assert _rakenskapsar(text, text) == {"start": "2026-05-01", "slut": "2027-04-30"}
+
+
+# --- Organisationsnumret ensamt på en rad i sidhuvudet, och notens enhet ur raden med postens namn ---
+
+def test_organisationsnummer_ensamt_pa_en_rad_ar_sidhuvud():
+    from sifferkontroll.inlasning.rensning import utan_sidhuvud_och_texter
+
+    sidor = [(n, ["Testbolaget Exempel AB", "559999-0001", f"Rad på sida {n}          {100 + n}   {90 + n}"])
+             for n in range(1, 5)]
+    ut, lag, huvuden = utan_sidhuvud_och_texter(sidor)
+    assert all(rader[:2] == ["", ""] and rader[2].startswith("Rad på sida") for _, rader in ut)
+    assert huvuden == ["Testbolaget Exempel AB", "559999-0001"]
+
+
+def test_olika_nummer_i_samma_form_ar_inte_sidhuvud():
+    from sifferkontroll.inlasning.rensning import utan_sidhuvud_och_texter
+
+    sidor = [(n, [f"55999{n}-000{n}", "Text på sidan"]) for n in range(1, 5)]
+    ut, _, _ = utan_sidhuvud_och_texter(sidor)
+    assert [rader[0] for _, rader in ut] == [f"55999{n}-000{n}" for n in range(1, 5)]
+
+
+SKATT = """Årsredovisning för Testbolaget Exempel AB
+559999-0001
+Räkenskapsåret 2026
+Belopp i tkr om inget annat anges.
+
+Resultaträkning                                Not        2026        2025
+Nettoomsättning                                          9 000       8 000
+Övriga externa kostnader                                -6 800      -6 900
+Resultat efter finansiella poster                        2 200       1 100
+Skatt på årets resultat                         3         -470        -250
+Årets resultat                                           1 730         850
+
+Noter
+
+Not 3 Skatt på årets resultat
+                                                           2026        2025
+Aktuell skatt                                              -440        -230
+Förändring uppskjuten skatt                                 -30         -20
+Skatt på årets resultat                                    -470        -250
+Redovisat resultat före skatt                             2 200       1 100
+Skatt beräknad enligt gällande skattesats                  -453        -227
+Ej avdragsgilla kostnader                                   -17         -23
+Redovisad skattekostnad                                    -470        -250
+"""
+
+
+def test_notens_enhet_harleds_ur_raden_med_postens_namn(tmp_path):
+    """Noten har en rad som heter som posten och en rad "Redovisat resultat före skatt". Enheten ska härledas ur
+    raden som kontrollen jämför, inte ur den andra."""
+    p = tmp_path / "ar.txt"
+    p.write_text(SKATT, encoding="utf-8")
+    res = kontroller.kor(konvertera(las(p)))
+    s4 = [k for k in res["kontroller"] if k["kontroll"] == "S4"]
+    assert s4 and all(k["status"] == "stammer" for k in s4), [(k["status"], k.get("orsak")) for k in s4]

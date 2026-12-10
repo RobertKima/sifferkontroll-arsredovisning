@@ -428,7 +428,8 @@ def _notens_enheter(dokument, ar, fg, noter, flera, samlade):
                 for nr in notnummer(r["not"]):
                     if nr in flera:
                         continue
-                    for na, nt, nrad in _summarader(noter.get(nr, []))[1]:
+                    # samma rader som kontrollen själv jämför: raden med postens namn går före summaraderna
+                    for na, nt, nrad in _summarader(noter.get(nr, []), r["text"])[1]:
                         mot.setdefault(nr, set()).add(a["typ"])
                         for artal, lage in ((ar, 0), (fg, 1)):
                             nk, ki = kolumn_for_ar(nt, artal, lage), kolumn_for_ar(t, artal, lage)
