@@ -7,7 +7,9 @@ balansräkningen.
 1. Årets resultat i balansräkningen mot resultaträkningen, båda åren.
 2. I tabellen Förändringar i eget kapital: raden Årets resultat (kolumnen Årets resultat och Totalt) mot
    resultaträkningen; Belopp vid årets utgång per kolumn mot balansräkningen; Belopp vid årets ingång mot
-   balansräkningens jämförelsekolumn.
+   balansräkningens jämförelsekolumn. Kolumnen Årets resultat på ingångs-, utgångs- och daterade rader jämförs
+   också med resultaträkningen för det år raden avser, så att rapporten visar båda jämförelserna på cellen
+   (issue #63). Punkt 1 gör samma avstämning mellan räkningarna, men syns inte på raden i tabellen.
 3. Vågrätt: kolumnen Totalt är summan av de andra kolumnerna på varje rad. En rad utan Totalt (Balanseras i ny
    räkning) ska summera till noll.
 
@@ -226,7 +228,16 @@ def _jamforelser(dokument, ar, fg, a, t, ek_rader, summa, rr):
                 resultat_ut.append((r, ki, (*br, k_br), "balansräkningen"))
         if rr is None:
             continue
-        if not (ki == totalt_ki or re.match(ARETS_RESULTAT, normalisera_namn(k["namn"] or ""))):
+        arets_kolumn = bool(re.match(ARETS_RESULTAT, normalisera_namn(k["namn"] or "")))
+        if arets_kolumn:
+            # Kolumnen Årets resultat på ingångs-, utgångs- och daterade rader är det årets resultat som raden avser
+            # (ingången = jämförelseårets resultat). Den jämförs med resultaträkningen också, inte bara med
+            # balansräkningen, så att rapporten visar båda på cellen (issue #63).
+            for r, (artal, lage) in utgangar + ingangar + balanser:
+                k_rr = kolumn_for_ar(rr[1], artal, lage)
+                if k_rr is not None and cell(r, ki)[0] != "tom":
+                    resultat_ut.append((r, ki, (*rr, k_rr), "resultaträkningen"))
+        if not (ki == totalt_ki or arets_kolumn):
             continue
         for r, (artal, lage) in resultat:
             k_rr = kolumn_for_ar(rr[1], artal, lage)
