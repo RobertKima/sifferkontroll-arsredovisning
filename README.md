@@ -123,6 +123,7 @@ testpaketet i `tests/testkorpus/k2-testpaket/`.
 ## Kedjan
 
 Hur kedjan, konverteringen och kontrollerna fungerar, med diagram: [Så fungerar sifferkontrollen](docs/arkitektur.md).
+Turer, anrop och programtid per steg, för textfil och skannad fil: [Hastighet](docs/hastighet.md).
 
 | Steg | Kod | Vad |
 |---|---|---|

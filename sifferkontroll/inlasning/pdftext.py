@@ -347,7 +347,57 @@ def _textmatrisens_skala(operander):
     return a
 
 
-def _normalisera_textmatris(sida):
+def _operationer(sida):
+    """Sidans innehåll som pypdf-operationer, eller None (inget innehåll, eller trasig ström). Har sidan redan skrivits
+    om av en lagning (ett ContentStream-objekt med färdiga operationer) tolkas den inte en gång till (issue #73)."""
+    from pypdf.generic import ContentStream
+
+    c = sida.get("/Contents")
+    if isinstance(c, ContentStream) and getattr(c, "_operations", None):
+        return c.operations
+    innehall = sida.get_contents()
+    if innehall is None:
+        return None
+    try:
+        return ContentStream(innehall, None).operations
+    except Exception:
+        return None
+
+
+def _upprat(sida, ops):
+    """True när all text på sidan säkert står upprätt: sidan har ingen /Rotate, ingen textmatris, CTM eller
+    teckenstorlek vrider eller speglar och inga formulärobjekt ritas (de kan ha en egen matris). Då kan pypdf:s
+    layoutläge inte tappa text för att den är vriden, och _ratta_vriden_text behöver inte läsa sidan i vanligt läge
+    för att jämföra (issue #73). False när något är osäkert: sidan prövas då som förut."""
+    try:
+        if int(sida.get("/Rotate", 0) or 0) % 360:
+            return False
+        res = sida.get("/Resources")
+        res = res.get_object() if res is not None else {}
+        xobj = res.get("/XObject")
+        xobj = xobj.get_object() if xobj is not None else {}
+        for operander, op in ops:
+            if op in (b"Tm", b"cm"):
+                if len(operander) != 6:
+                    return False
+                a, b, c, d = (float(x) for x in operander[:4])
+                if b != 0 or c != 0 or a <= 0 or d <= 0:
+                    return False
+            elif op == b"Tf":
+                if len(operander) != 2 or float(operander[1]) <= 0:
+                    return False
+            elif op == b"Do":
+                obj = xobj.get(operander[0]) if operander else None
+                if obj is None or obj.get_object().get("/Subtype") != "/Image":
+                    return False
+            elif op == b"INLINE IMAGE":
+                continue
+        return True
+    except Exception:
+        return False
+
+
+def _normalisera_textmatris(sida, ops=None):
     """Flyttar textmatrisens skala in i teckenstorleken, så att textrymden blir enhetsrymd (0.6.52, pilotfynd:
     pdf:er som skriver "/TT1 1 Tf" och skalar med "10.56 0 0 10.56 x y Tm").
 
@@ -359,15 +409,12 @@ def _normalisera_textmatris(sida):
 
     Sidan skrivs om bara när varje textmatris har samma likformiga skala och teckenstorlekarna är orimligt små
     utan den. Geometrin är oförändrad: teckensteg, mellanrum och TJ-justeringar räknas alla mot teckenstorleken
-    gånger matrisens skala, och den produkten står still. True om sidan ändrades."""
+    gånger matrisens skala, och den produkten står still. True om sidan ändrades. ops: sidans operationer om de
+    redan är tolkade (_operationer)."""
     from pypdf.generic import ContentStream, FloatObject, NameObject, NumberObject
 
-    innehall = sida.get_contents()
-    if innehall is None:
-        return False
-    try:
-        ops = ContentStream(innehall, None).operations
-    except Exception:
+    ops = _operationer(sida) if ops is None else ops
+    if ops is None:
         return False
 
     skalor, grader = [], []
@@ -439,20 +486,17 @@ def _mult6(a, b):
             a[4] * b[0] + a[5] * b[2] + b[4], a[4] * b[1] + a[5] * b[3] + b[5]]
 
 
-def _ta_bort_text_utanfor_sidan(sida):
+def _ta_bort_text_utanfor_sidan(sida, ops=None):
     """Tar bort text som står utanför sidan och alltså inte syns (0.6.51, formattestet 2026-12-02).
     Programmet som gjorde årsredovisningen lämnade sista raden i not 4 kvar ovanför nästa sida
     (y = 951 på en sida som är 842 punkter hög). Sedan formulären plattas (0.6.50) lästes raden två gånger och noten
     summerades dubbelt (falsk Avvikelse). Textens startpunkt räknas fram ur textmatrisen och CTM; ligger den mer än
-    UTANFOR_MARGINAL punkter ovanför, under eller till höger om sidan töms texten. True om sidan ändrades."""
+    UTANFOR_MARGINAL punkter ovanför, under eller till höger om sidan töms texten. True om sidan ändrades. ops:
+    sidans operationer om de redan är tolkade (_operationer)."""
     from pypdf.generic import ArrayObject, ContentStream, NameObject, TextStringObject
 
-    innehall = sida.get_contents()
-    if innehall is None:
-        return False
-    try:
-        ops = ContentStream(innehall, None).operations
-    except Exception:
+    ops = _operationer(sida) if ops is None else ops
+    if ops is None:
         return False
     if not any(op in (b"Tj", b"TJ", b"'", b'"') for _, op in ops):
         return False
@@ -614,9 +658,12 @@ def _vrid(sida, grader):
 def _ratta_vriden_text(sida, layouttext_nu=None):
     """Vrider sidan när layoutläget tappar texten (0.6.46): pypdf:s layoutläge stryker text som är vriden mot sidan
     (liggande sidor med /Rotate, eller en tabell som står på tvären), och sidan gav 0 rader. Sidan vrids då
-    90, 180 eller 270 grader, och den vridning som ger mest text i layoutläget behålls. Grader eller None."""
+    90, 180 eller 270 grader, och den vridning som ger mest text i layoutläget behålls. Grader eller None.
+    En sida där oppna() har sett att all text står upprätt (_upprat) prövas inte (issue #73)."""
     from pypdf.generic import ContentStream
 
+    if getattr(sida, "_gs_upprat", False):
+        return None
     vanlig = _tecken(sida.extract_text())
     if vanlig < 20 or sida.get_contents() is None:
         return None
@@ -777,18 +824,26 @@ def oppna(path):
                 lag["formular"].append(nr)
         except Exception:
             continue
+    # Innehållet tolkas en gång för båda lagningarna och prövningen av upprätt text (issue #73): förut tolkade varje
+    # lagning sidan på nytt. Skrev en lagning om sidan läser _operationer den omskrivna sidans operationer utan ny
+    # tolkning.
     for nr, sida in enumerate(reader.pages, start=1):
+        ops = _operationer(sida)
+        if ops is None:
+            continue
         try:
-            if _normalisera_textmatris(sida):
+            if _normalisera_textmatris(sida, ops):
                 lag.setdefault("textmatris", []).append(nr)
+                ops = _operationer(sida)
         except Exception:
-            continue
-    for nr, sida in enumerate(reader.pages, start=1):
+            pass
         try:
-            if _ta_bort_text_utanfor_sidan(sida):
+            if ops is not None and _ta_bort_text_utanfor_sidan(sida, ops):
                 lag.setdefault("utanfor", []).append(nr)
+                ops = _operationer(sida)
         except Exception:
-            continue
+            pass
+        sida._gs_upprat = ops is not None and _upprat(sida, ops)
     fonts, sett = [], set()
     for sida in reader.pages:
         res = sida.get("/Resources")
