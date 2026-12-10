@@ -34,7 +34,7 @@ En del av årsredovisningen, som dokumentet självt rubricerar den. `typ` är en
 | `kontrolleras` | `true` för delar med tabeller som sifferkontrollerna läser |
 | `tabeller` | se nedan |
 | `stycken` | löptext `{sida, text}`: rader som är meningar. En marginaljusterad rad där pdf-läsaren satt flera mellanslag mellan orden är också en mening, inte en tabellrad, när ett belopp följs direkt av ett valutaord ("om  1 250 000  kronor  (1 500 000  kronor)  redovisas") och minst fyra ord står före beloppet eller meningen fortsätter efter det; en parentes i den är då jämförelseårets belopp och inget minustecken (issue #49, #53) |
-| `text` | all text i delen rad för rad `{sida, text}`, också korta rader utan belopp (rubriker, rader som en mening bryts på); S9 läser den |
+| `text` | all text i delen rad för rad `{sida, radnr, text}`, också korta rader utan belopp (rubriker, rader som en mening bryts på); S9 läser den, och S4 läser med `radnr` vilken text i noten Skulder som avser flera poster som står före notens tabell (issue #71) |
 | `noter` | bara i delen `noter`: alla notrubriker `{nr, rubrik, sida}`, också noter som bara är text |
 
 En rubrik som står direkt före en annan rubrik är en rad i innehållsförteckningen och startar ingen del. En rubrik

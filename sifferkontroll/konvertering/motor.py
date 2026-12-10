@@ -285,7 +285,7 @@ def _textrader(avsnitt, stycken):
     """Delens text rad för rad i dokumentets ordning: löptexten och också korta rader utan belopp (rubriker och
     rader som en mening bryts på, "Nettoomsättningen uppgick" / "till 22,4 Mkr"), som stycken inte har."""
     lopande = {id(r) for r in stycken}
-    return [{"sida": r.sida, "text": " ".join(r.ra.split())} for slag, r in avsnitt["rader"]
+    return [{"sida": r.sida, "radnr": r.radnr, "text": " ".join(r.ra.split())} for slag, r in avsnitt["rader"]
             if slag not in ("avsnittsrubrik", "upprepad_rubrik") and r.falt
             and (id(r) in lopande or not r.beloppsfalt)]
 

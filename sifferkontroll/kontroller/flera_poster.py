@@ -11,11 +11,17 @@ prövas:
    balansradens avviker det; annars ger prövningen inget resultat. Hittas ingen rad säkert kan raden inte
    kontrolleras, och det sägs.
 2. Står ett totalbelopp i notens inledande text ("Bolagets banklån om 1 250 000 kr redovisas under följande poster
-   i balansräkningen") ska summan av notens rader vara det beloppet. Bara säkra fall: meningen ska säga "följande"
-   och ha ett enda belopp med enhet, eventuellt jämförelseårets inom parentes direkt efter ("om 1 250 000 kronor
-   (1 500 000 kronor)", "om 1 250 tkr (1 500)"); beloppet före parentesen prövas mot årets kolumn och beloppet i
-   parentesen mot jämförelseårets (issue #49). Parentesen är aldrig ett minustecken här. Texten får avrunda ("1,3
-   Mkr"), som i S9. Stämmer summan är notens rader avstämda mot texten.
+   i balansräkningen") ska summan av notens rader vara det beloppet, per år. Inledande text är notens text före dess
+   tabell; text efter tabellen (säkerheter, villkor) läses inte (issue #71). Beloppet läses ut bara i säkra fall:
+   meningen har ett enda belopp med enhet, eventuellt jämförelseårets inom parentes direkt efter ("om 1 250 000
+   kronor (1 500 000 kronor)", "om 1 250 tkr (1 500)"), och säger att det är det som fördelas ("följande",
+   "nedan", "fördelas", "totalt", "sammanlagt", "flera poster"). Beloppet före parentesen prövas mot årets kolumn
+   och beloppet i parentesen mot jämförelseårets (issue #49). Parentesen är aldrig ett minustecken här. Texten får
+   avrunda ("1,3 Mkr"), som i S9. Stämmer summan är notens rader avstämda mot texten.
+   Har den inledande texten ett belopp som inte kan läsas ut säkert (utan enhet, flera belopp, en kreditram, ett
+   beviljat belopp, en amortering, en ränta eller en säkerhet, en del av skulden ("av", "varav"), eller inget ord
+   om att beloppet fördelas) kan summan inte kontrolleras mot texten, och skälet sägs, för årets kolumn (issue #71).
+   Det blir aldrig en avvikelse. Text utan belopp, och en not utan inledande text, ger ingen jämförelse.
 
 **Enheten** (issue #33). Noten kan stå i kronor utan egen enhetsrubrik fast årsredovisningen säger tusental. Notens
 enhet bestäms som i S3 och S7 (`gemensamt.Enhet`), och raderna som är lika med sin rad i balansräkningen är det enda
@@ -36,7 +42,15 @@ from .gemensamt import FAKTOR, Enhet, cell, faktor, kolumn_for_ar, kolumnnamn, p
 from .lopande_text import BELOPP, ENHETER, FJOL, VISAS, _tal
 
 RUBRIK = re.compile(r"\bskulder som avser flera poster\b")
-FOLJANDE = re.compile(r"\bföljande\b")
+# Ord som säger att beloppet är det som fördelas på notens poster.
+SIGNAL = re.compile(r"\b(?:följande|nedan|nedanstående|fördela\w*|fördelning\w*|uppdela\w*|delas upp|totalt|"
+                    r"sammanlagt|totala|flera poster)\b")
+# Ord som säger att beloppet är något annat än skulden som fördelas (issue #71): en ram, en del eller ett villkor.
+BEGRANSNING = re.compile(r"\b(?:\w*kreditram\w*|ram|ramen|\w*limit\w*|bevilja\w*|outnyttja\w*|amortering\w*|"
+                         r"amortera\w*|ränt\w*|säkerhet\w*|ställda|pant\w*|\w*inteckning\w*|per år|årlig\w*)\b")
+DEL = re.compile(r"^\s*(?:av|därav|varav)\b|\b(?:varav|därav)\b")
+# Ett belopp med tusentalsavgränsning men utan enhet ("om 1 250 redovisas"): kan inte läsas ut säkert.
+UTAN_ENHET = re.compile(r"(?<![\d,])\d{1,3}(?: \d{3})+(?:,\d+)?(?![\d,])")
 
 
 def ar_flerpostnot(rubrik):
@@ -172,8 +186,8 @@ def _mot_balansraden(dokument, ar, fg, nr, na, nt, r, best):
     return ut
 
 
-def _notens_text(avsnitt, nr):
-    """Notens textrader från rubriken fram till nästa not: [(sida, text)]."""
+def _notens_textrader(avsnitt, nr):
+    """Notens textrader från rubriken fram till nästa not: [(sida, radnr eller None, text)]."""
     rubriker = {n["rubrik"] for n in avsnitt.get("noter", [])}
     egen = next((n for n in avsnitt.get("noter", []) if str(n["nr"]) == str(nr)), None)
     if egen is None:
@@ -184,31 +198,77 @@ def _notens_text(avsnitt, nr):
         if inne and t in rubriker:
             break
         if inne and t:
-            rader.append((s.get("sida"), t))
+            rader.append((s.get("sida"), s.get("radnr"), t))
         if t == egen["rubrik"]:
             inne = True
     return rader
 
 
-def _totalbelopp(avsnitt, nr):
-    """(sida, utdrag, årets träff, fjolårets träff eller None) när notens text säkert anger ett totalbelopp."""
-    rader = _notens_text(avsnitt, nr)
-    text = " ".join(t for _, t in rader)
-    for mening in re.split(r"(?<=[.!?])\s+(?=[A-ZÅÄÖ])", text):
-        if not FOLJANDE.search(mening.lower()):
-            continue
-        belopp = list(BELOPP.finditer(mening))
-        if not belopp:
-            continue
-        b = belopp[0]
-        fj = FJOL.match(mening, b.end())
-        ovriga = [x for x in belopp[1:] if not (fj and x.start() < fj.end())]
-        if ovriga or b.group("minus"):
-            return None  # flera belopp i meningen: vilket är totalen?
-        slut = fj.end() if fj else b.end()
-        sida = next((s for s, t in rader if b.group("tal") in t), rader[0][0] if rader else None)
-        return sida, mening[:slut].strip(), b, fj
+def _notens_text(avsnitt, nr):
+    """Notens textrader från rubriken fram till nästa not: [(sida, text)]."""
+    return [(s, t) for s, _, t in _notens_textrader(avsnitt, nr)]
+
+
+def _inledning(avsnitt, nr, tabeller):
+    """Notens text före dess tabell: [(sida, text)] (issue #71). Text efter tabellen (säkerheter, villkor) är ingen
+    inledning. Saknar texten eller tabellen radnummer läses all notens text."""
+    rader = _notens_textrader(avsnitt, nr)
+    lagen = [(r["sida"], r["radnr"]) for _, t in tabeller for r in t["rader"]
+             if r.get("sida") is not None and r.get("radnr") is not None]
+    if not lagen or any(rn is None or s is None for s, rn, _ in rader):
+        return [(s, t) for s, _, t in rader]
+    forsta = min(lagen)
+    return [(s, t) for s, rn, t in rader if (s, rn) < forsta]
+
+
+def _sida(rader, tal):
+    return next((s for s, t in rader if tal in t), rader[0][0] if rader else None)
+
+
+def _osakerhet(mening, belopp, ovriga, utan_enhet):
+    """Skälet till att meningens belopp inte kan läsas ut säkert som notens totalbelopp, eller None."""
+    sma = mening.lower()
+    if utan_enhet:
+        return "beloppet i texten står utan enhet (kr, tkr, Mkr)"
+    if ovriga:
+        return "texten har flera belopp, och det går inte att säga vilket som är notens summa"
+    if BEGRANSNING.search(sma):
+        return ("texten anger en kreditram, ett beviljat belopp, en amortering, en ränta eller en säkerhet, inte "
+                "nödvändigtvis det som fördelas på posterna i noten")
+    if DEL.search(sma):
+        return "texten anger en del av skulden, inte det som fördelas på posterna i noten"
+    if belopp[0].group("minus"):
+        return "beloppet i texten har minustecken"
+    if not SIGNAL.search(sma):
+        return ('texten säger inte att beloppet är det som fördelas på posterna i noten ("följande poster", '
+                '"totalt", "fördelas")')
     return None
+
+
+def _totalbelopp(avsnitt, nr, tabeller=()):
+    """Totalbeloppet i notens inledande text (issue #71). (sida, utdrag, årets träff, fjolårets träff eller None)
+    när texten säkert anger det; {sida, utdrag, orsak} när texten har ett belopp som inte kan läsas ut säkert;
+    None när texten inte har något belopp, eller noten ingen inledande text."""
+    rader = _inledning(avsnitt, nr, tabeller)
+    text = " ".join(t for _, t in rader)
+    osaker = []
+    for mening in re.split(r"(?<=[.!?])\s+(?=[A-ZÅÄÖ])", text):
+        belopp = list(BELOPP.finditer(mening))
+        fj = FJOL.match(mening, belopp[0].end()) if belopp else None
+        tackt = [(x.start(), x.end()) for x in belopp] + ([(fj.start(), fj.end())] if fj else [])
+        utan_enhet = [x for x in UTAN_ENHET.finditer(mening) if not any(a <= x.start() < b for a, b in tackt)]
+        if not belopp and not utan_enhet:
+            continue
+        ovriga = [x for x in belopp[1:] if not (fj and x.start() < fj.end())]
+        orsak = _osakerhet(mening, belopp, ovriga, utan_enhet)
+        if orsak is None:
+            slut = fj.end() if fj else belopp[0].end()
+            return _sida(rader, belopp[0].group("tal")), mening[:slut].strip(), belopp[0], fj
+        tal = belopp[0].group("tal") if belopp else utan_enhet[0].group(0)
+        # en mening som säger "följande" eller "totalt" går före en som inte gör det
+        osaker.append((not SIGNAL.search(mening.lower()), len(osaker),
+                       {"sida": _sida(rader, tal), "utdrag": mening.strip(), "orsak": orsak}))
+    return min(osaker)[2] if osaker else None
 
 
 def _summa_mot_text(varde, dec, enhet_text, summa, enhet_not):
@@ -223,9 +283,11 @@ def _summa_mot_text(varde, dec, enhet_text, summa, enhet_not):
 
 
 def _mot_texten(a, nr, tabeller, ar, fg, enheter):
-    total = _totalbelopp(a, nr)
+    total = _totalbelopp(a, nr, tabeller)
     if total is None:
         return []
+    if isinstance(total, dict):
+        return _osaker_text(a, nr, tabeller, ar, total)
     sida, utdrag, b, fj = total
     ut = []
     for artal, lage, m in ((ar, 0, b), (fg, 1, fj)):
@@ -291,6 +353,24 @@ def _mot_texten(a, nr, tabeller, ar, fg, enheter):
             ut.append(res)
             break  # en tabell per år räcker
     return ut
+
+
+def _osaker_text(a, nr, tabeller, ar, total):
+    """Notens inledande text har ett belopp som inte kan läsas ut säkert: summan kan inte prövas mot texten, och
+    det sägs, för årets kolumn i notens första tabell med rader (issue #71). Aldrig en avvikelse."""
+    for _, nt in tabeller:
+        nk = kolumn_for_ar(nt, ar, 0)
+        if nk is None:
+            continue
+        rader = [r for r in _rader(nt) if cell(r, nk)[0] != "tom"]
+        if not rader:
+            continue
+        return [{"kontroll": "S4", "avsnitt": a["id"], "avsnittstyp": a["typ"], "tabell": nt["id"], "rad": None,
+                 "sida": total["sida"], "text": f"Not {nr}: summan av noten mot beloppet i texten ({total['utdrag']})",
+                 "kolumn": nk, "kolumnnamn": kolumnnamn(nt, nk), "rader": [r["nr"] for r in rader],
+                 "jamfort_med": "notens text", "status": "kan_ej_kontrolleras",
+                 "orsak": f"beloppet i notens inledande text kan inte läsas ut säkert: {total['orsak']}"}]
+    return []
 
 
 def _flerpostnoter(dokument, noter):
