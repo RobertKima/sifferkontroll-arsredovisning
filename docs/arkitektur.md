@@ -136,10 +136,13 @@ beräknat värde och differens) eller `kan_ej_kontrolleras` (med skäl). Gemensa
 
 Varje summarad i resultaträkningen, balansräkningen, eget kapital-tabellen och kassaflödesanalysen ska vara summan
 av raderna den omfattar, kolumn för kolumn (`summor.py`). Vilka rader det är tas ur tabellen: de närmast föregående
-raderna och delsummorna vars summa stämmer i flest kolumner. Stämmer ingen följd används rubriken med samma namn
-("Summa kortfristiga fordringar" → raderna under "Kortfristiga fordringar"). Beloppen räknas som de står, som
-absolutbelopp eller som första raden minus resten (kostnader utan minustecken). När en summa stämmer om en avvikande
-delsumma räknas om, rapporteras felet bara på delsumman (`foljd_av`).
+raderna och delsummorna vars summa stämmer i flest kolumner. Den följden och det sättet gäller för alla kolumner i
+summaraden; en kolumn där den inte stämmer avviker. Finns en rubrik med samma namn ("Summa kortfristiga fordringar" →
+"Kortfristiga fordringar") räknas inga rader ovanför den, och stämmer ingen följd används raderna under den. Beloppen
+räknas som de står, som absolutbelopp eller som första raden minus resten (kostnader utan minustecken); i
+resultaträkningen och noterna också med radernas namn (kostnader dras av, förutbetalda och upplupna kostnader räknas
+inte som kostnader). En summa som stämmer bara när tecknet byts på någon rad får en anmärkning som namnger raderna
+(issue #74). När en summa stämmer om en avvikande delsumma räknas om, rapporteras felet bara på delsumman (`foljd_av`).
 
 ### S2 Balansräkningen går ihop
 
