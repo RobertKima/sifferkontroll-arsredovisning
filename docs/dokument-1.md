@@ -69,7 +69,8 @@ ligger nära varandra är samma kolumn (kolumner som flyttar sig lite mellan sid
 under rubriken Not är notkolumnen.
 
 Kolumnrubriker i text (eget kapital-tabellens Aktiekapital, Fritt eget kapital, Totalt eget kapital) kan stå på två
-rader och vara avstavade ("Aktie-" / "kapital" blir "Aktiekapital"). En rubrikrad som börjar längre in än 20 tecken
+eller tre rader, höger-, vänster- eller centrerade, och vara avstavade ("Aktie-" / "kapital" blir "Aktiekapital").
+Delarna förs samman efter lägena (issue #63); en kolumn kan ha text på bara en av raderna ("Totalt"). En rubrikrad som börjar längre in än 20 tecken
 har ingen etikett till vänster, så att också dess första fält är en kolumnrubrik (högerställda rubriker utan "Belopp i
 kr" före, issue #40). Rubrikerna räknas och tar kolumnerna i ordning när de är lika många som beloppen på de
 fullständiga raderna; annars får kolumnerna `namn: null` och inget belopp prövas mot fel kolumn.

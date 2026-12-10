@@ -95,6 +95,7 @@ def test_arets_resultat_i_resultatrakningen(kor):
     assert [(k["kontroll"], k["text"], k["kolumn"]) for k in _avvikelser(res)] == [
         ("S1", "Årets resultat", 0),
         ("S3", "Årets resultat i balansräkningen mot resultaträkningen", 0),
+        ("S3", "Belopp vid årets utgång", 2),  # kolumnen Årets resultat vid utgången mot resultaträkningen (#63)
         ("S3", "Årets resultat", 2),  # eget kapital-tabellen, kolumnen Årets resultat
         ("S3", "Årets resultat", 3)]  # och Totalt
 

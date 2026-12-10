@@ -69,12 +69,16 @@ def test_s7_enhet_vid_tabellen_galler_aven_nar_den_ar_dokumentets(tmp_path):
 
 
 # --- #26: eget kapital-tabellen i kronor, räkningarna i tusental ---
+#
+# 12 jämförelser med räkningarna: utgång och ingång i fyra kolumner mot balansräkningen (8), raden Årets resultat i
+# kolumnerna Årets resultat och Totalt mot resultaträkningen (2), och utgång och ingång i kolumnen Årets resultat mot
+# resultaträkningen (2, issue #63).
 
 def test_ek_i_kr_utan_enhet_och_rakningarna_i_tkr_ger_inga_avvikelser(tmp_path):
     _, res = _kor(tmp_path, _till_tkr(_ek_utan_rubrik(), behall=(DISP, EK)))
     assert _avviker(res) == []
     s3 = _s3_ek(res)
-    assert len(s3) == 10 and {k["status"] for k in s3} == {"stammer"}, s3
+    assert len(s3) == 12 and {k["status"] for k in s3} == {"stammer"}, s3
     utg = next(k for k in s3 if k["text"] == "Belopp vid årets utgång" and k["angivet"] == 5_265_474)
     assert (utg["beraknat"], utg["enhetsbyte"]) == (5_265_000, "kr mot tkr")
     assert "5 265 tkr = 5 265 000 kr" in utg["anmarkning"] and "anger ingen enhet" in utg["anmarkning"], utg
@@ -90,7 +94,7 @@ def test_ek_i_kr_med_rubrik_och_rakningarna_i_tkr(tmp_path):
     assert (_tabell(dok, "eget_kapital")["enhet"], _tabell(dok, "eget_kapital")["enhet_kalla"]) == ("kr", "tabell")
     assert _avviker(res) == []
     s3 = _s3_ek(res)
-    assert len(s3) == 10 and {k["status"] for k in s3} == {"stammer"}, s3
+    assert len(s3) == 12 and {k["status"] for k in s3} == {"stammer"}, s3
     assert all("tabellens rubrik anger kr" in k["anmarkning"] for k in s3 if k.get("enhetsbyte")), s3
 
 
@@ -113,7 +117,7 @@ def test_ek_enheten_gar_inte_att_faststalla_kan_inte_kontrolleras(tmp_path):
                                   ("5 886 248", "6 686 248")])
     _, res = _kor(tmp_path, _till_tkr(t, behall=(DISP, EK)))
     s3 = _s3_ek(res)
-    assert len(s3) == 10 and {k["status"] for k in s3} == {"kan_ej_kontrolleras"}, s3
+    assert len(s3) == 12 and {k["status"] for k in s3} == {"kan_ej_kontrolleras"}, s3
     assert all("enheten i eget kapital-tabellen går inte att fastställa" in k["orsak"] for k in s3), s3
     assert not [k for k in _avviker(res) if k[0] == "S3" and "Totalt = summan" not in k[1]]
 
@@ -122,5 +126,5 @@ def test_ek_i_tkr_utan_enhet_i_dokument_i_tkr_stammer_som_forut(tmp_path):
     _, res = _kor(tmp_path, _till_tkr(_ek_utan_rubrik()))
     assert _avviker(res) == []
     s3 = _s3_ek(res)
-    assert len(s3) == 10 and {k["status"] for k in s3} == {"stammer"}, s3
+    assert len(s3) == 12 and {k["status"] for k in s3} == {"stammer"}, s3
     assert not any(k.get("enhetsbyte") for k in s3)
