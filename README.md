@@ -43,6 +43,12 @@ behövs och hur de ska skrivas. Claude läser av varje sida två gånger, oberoe
 blir det *kan inte kontrolleras* med båda läsningarna som skäl. Ingen kontroll används för att välja mellan två olika
 läsningar. Se `sifferkontroll/avlasning.py`.
 
+**Underskrifterna avgör var avläsningen slutar.** Sidor efter styrelsens underskrifter (en efterhängd revisionsberättelse,
+signeringstjänstens logg) läses inte in och ger inga rader. Rapportens översikt och utskriften anger efter vilken sida
+avläsningen avbröts. Finns en del som kontrolleras (resultaträkning, balansräkning, noter) efter den påstådda
+underskriften avbryts inget. En skannad underskriftssida känns igen först efter avläsningen: läs skannade sidor i
+ordning, så behöver sidorna efter underskrifterna inte läsas av.
+
 **Rapporten** (Excel, märkt utkast) har tre flikar: Översikt (antal och alla avvikelser med länk till beloppet),
 Årsredovisning (rad för rad, varje belopp grönt = allt som prövades stämmer, rött = avviker med beräknat värde i
 kommentaren, grått = inte kontrollerat eller inte helt kontrollerat, med skäl) och Kontroller (allt som kördes).

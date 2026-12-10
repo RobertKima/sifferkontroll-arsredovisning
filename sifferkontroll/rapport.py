@@ -465,6 +465,9 @@ def _oversikt(ws, dok, res, plats):
     for lag in dok.get("lagningar", []):
         ws.cell(row=rad, column=1, value=f"Inläsningen lagade: {lag}")
         rad += 1
+    if dok.get("avbrott"):
+        ws.cell(row=rad, column=1, value=dok["avbrott"]["text"]).font = Font(bold=True)
+        rad += 1
     for anm in res.get("anmarkningar", []):
         ws.cell(row=rad, column=1, value=f"Att notera: {anm}")
         rad += 1

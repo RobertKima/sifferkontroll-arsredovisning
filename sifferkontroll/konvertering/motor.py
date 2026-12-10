@@ -14,6 +14,7 @@ from collections import defaultdict
 from ..belopp import normalisera_namn
 from .avsnitt import TABELLDELAR, ar_ort_och_datum, avsnittstyp, notrubrik
 from .rader import ETIKETT_I_HUVUD, HUVUD_INDRAG, Falt, Rad, ar_kolumnhuvud, tolka_rad
+from .underskrifter import avbryt
 
 SCHEMA = "dokument/1"
 KLUSTERGRANS = 3  # tecken: högerkanter närmare än så är samma kolumn
@@ -685,7 +686,9 @@ def _rad_ut(r, placering, nr):
 
 
 def konvertera(inlast):
-    """Inläst årsredovisning (inlasning.Inlast) till ett dokument/1 som dict."""
+    """Inläst årsredovisning (inlasning.Inlast) till ett dokument/1 som dict. Sidorna efter underskrifterna läses
+    inte (underskrifter.py)."""
+    inlast = avbryt(inlast)
     rader = [tolka_rad(sida, i, ra) for sida, lines in inlast.sidor for i, ra in enumerate(lines, start=1)]
     meta = _metadata(inlast.sidor, inlast.sidhuvuden)
     rader = _skarva_etiketter(rader)
@@ -723,4 +726,4 @@ def konvertera(inlast):
         avsnitt_ut.append(del_ut)
     return {"schema": SCHEMA, "kalla": inlast.kalla, "format": inlast.format, **meta,
             "lagningar": inlast.lagningar, "skannade_sidor": inlast.skannade_sidor,
-            "avsnitt": avsnitt_ut, "varningar": varningar}
+            "avbrott": inlast.avbrott, "avsnitt": avsnitt_ut, "varningar": varningar}

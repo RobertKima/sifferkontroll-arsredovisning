@@ -17,6 +17,7 @@ rad. Ett belopp som inte går att tolka säkert får `osaker: true` och en varni
 | `enhet` | dokumentets enhet: `kr`, `tkr` eller `mkr` ("Om inte annat särskilt anges ...") |
 | `lagningar` | vad inläsningen lagade i pdf:ens textlager (formulärsidor, felkodade å/ä/ö, stämplar) och vad den tog bort (sidnummer, sidhuvud och sidfot som upprepas på minst hälften av sidorna) |
 | `skannade_sidor` | sidor som bara är bild och inte kunde läsas |
+| `avbrott` | `null`, eller `{efter_sida, forsta_avskuren, avskurna_sidor, ej_lasta_sidor, avkortad_sida, text}` när avläsningen avbröts efter underskrifterna (issue #60): sidorna efter dem, till exempel en efterhängd revisionsberättelse eller signeringstjänstens logg, är inte inlästa. `text` visas i rapporten och utskriften. `ej_lasta_sidor` är skannade sidor som kapades utan att kunna ses |
 | `avsnitt` | årsredovisningens delar i ordning, se nedan |
 | `varningar` | `{sida, text}` för sådant som inte kunde läsas säkert |
 
