@@ -17,7 +17,8 @@ anges. Årets kontroller körs ändå och rapporten skrivs; jämförelsen med fj
 Slutkod 0: inga avvikelser. 1: minst en avvikelse (också när jämförelsen med fjolåret uteblev). 3: filen gick inte
 att läsa. 4: Python, ett paket eller sifferkontrollens programkod saknas. 5: skannade sidor behöver läsas av (årets
 fil, eller fjolårets med --avlas-fjolar). 6: klart och inga avvikelser, men utan jämförelse med fjolåret eftersom
-fjolårets fil är skannad och inte lästes av.
+fjolårets fil är skannad och inte lästes av. 7: en spärr stoppade körningen (en inlämnad läsning har ändrats, eller
+rapporten eller avläsningen skulle hamna i ett git-repo).
 """
 import os
 import sys

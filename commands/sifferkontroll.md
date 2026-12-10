@@ -12,4 +12,4 @@ fråga efter den. Kör
 python "${CLAUDE_PLUGIN_ROOT}/skills/sifferkontroll/scripts/kor.py" "<årets fil>" [--fjolar "<fjolårets fil>"]
 ```
 
-och visa resultatet som skillen beskriver. Räkna aldrig själv.
+och visa resultatet som skillen beskriver, med siffrorna som de står i utskriften.

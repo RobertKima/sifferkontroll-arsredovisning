@@ -34,12 +34,16 @@ dokumentet och kontrollerna som JSON.
 Utskriften visar hur många belopp som prickades av, varje avvikelse med beräknat värde, och det som inte kunde
 kontrolleras med skäl. Slutkod 1 betyder minst en avvikelse, 3 att filen inte gick att läsa, 5 att skannade sidor
 behöver läsas av, 6 att kontrollen är klar utan avvikelser men utan jämförelse med fjolåret, eftersom fjolårets fil
-är skannad och inte lästes av (`--avlas-fjolar` läser av den).
+är skannad och inte lästes av (`--avlas-fjolar` läser av den), 7 att en spärr stoppade körningen (en inlämnad
+läsning har ändrats, eller rapporten eller avläsningen skulle hamna i ett git-repo).
 
 **Skannade pdf:er** (till exempel från Bolagsverket) läses av i två steg. Första körningen tar ut sidbilderna till
 `<namn>_avlasning/` (bredvid filen, eller i mappen `--avlasning`) och skriver i `uppdrag.json` vilka läsningar som
-behövs och hur de ska skrivas. Claude läser av varje sida två gånger, oberoende av varandra (`sidaNN_A.txt`,
-`sidaNN_B.txt`). Andra körningen jämför läsningarna belopp för belopp: ett belopp används bara när båda är lika, annars
+behövs och hur de ska skrivas. Claude läser av varje sida två gånger, oberoende av varandra (`sidaNN_A.txt` ur
+hela sidbilden, `sidaNN_B.txt` ur de inzoomade halvorna). Varje körning lämnar in och låser läsningarna som finns;
+läsning B av en sida tas emot först när läsning A är inlämnad, en inlämnad läsning kan inte ändras, och två
+läsningar som är lika i varje tecken på en sida med många belopp ger en varning (issue #72). När båda är inlämnade
+jämför körningen läsningarna belopp för belopp: ett belopp används bara när båda är lika, annars
 blir det *kan inte kontrolleras* med båda läsningarna som skäl. Ingen kontroll används för att välja mellan två olika
 läsningar. Se `sifferkontroll/avlasning.py`.
 

@@ -44,10 +44,25 @@ flera sidor blir blanksteg, så att radnumren och kolumnlägena står kvar. Inl�
 ### Avläsning av skannade sidor
 
 En sida som bara är en bild (`sidklass.py`) har inget textlager. Första körningen tar ut sidbilderna och skriver
-`uppdrag.json` (slutkod 5). Claude läser av varje sida två gånger, oberoende av varandra. Andra körningen konverterar
+`uppdrag.json` (slutkod 5). Claude läser av varje sida två gånger, oberoende av varandra: läsning A ur hela
+sidbilden, läsning B ur de två inzoomade halvorna. När båda läsningarna är inlämnade konverterar körningen
 dokumentet en gång med läsning A och en gång med läsning B och jämför dem belopp för belopp: samma tabell, rad och
 kolumn. Ett belopp används bara när båda läsningarna är lika. Annars blir det osäkert, och ingen kontroll får välja
 mellan två olika läsningar.
+
+Ordningen är kod, inte en uppmaning (`ta_emot`, issue #72):
+
+| Spärr | Vad programmet gör |
+|---|---|
+| A före B | Varje körning lämnar in läsningsfilerna som finns. Läsning B av en sida tas emot bara om läsning A av sidan låstes vid en tidigare körning; annars flyttas den till `avvisade/` och måste göras om. Utskriften lämnar ut läsning B först när läsning A är låst. |
+| Låsning | En inlämnad läsning kopieras till `inlamnat/`, skrivskyddas, registreras med SHA-256 i `inlamnat/logg.json` och tas bort ur arbetsmappen. En ny fil med samma namn avvisas. Har en låst läsning ändrats eller tagits bort stoppas avläsningen (slutkod 7) och måste göras om. Jämförelsen läser bara låsta läsningar. |
+| Teckenidentiska läsningar | Är läsning A och B lika i varje tecken (radslut och blanksteg sist på raden räknas inte) på en sida med minst tio ifyllda tal, blir det en varning i utskriften och rapporten. Beloppen används ändå: två noggranna läsningar kan bli lika, men användaren ska veta att oberoendet inte går att visa. |
+
+Programmet kan inte se om läsning B gjordes i en egen underagent eller i samma samtal som läsning A; det står i
+skillen, som säger vad Claude ska skriva i svaret när det inte gick.
+
+Rapporten, dokumentet, kontrollerna och avläsningsmappen skrivs aldrig inuti ett git-repo (en mapp med `.git` ovanför
+sökvägen); körningen stoppas då med slutkod 7.
 
 ## Konverteringen
 
