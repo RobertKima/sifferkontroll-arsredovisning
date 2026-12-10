@@ -205,7 +205,7 @@ def _med_lasning(inlast, mapp, upp, lasning, ej_lasta=()):
     sidor = [(nr, lasta.get(nr, rader)) for nr, rader in inlast.sidor]
     olasta = sorted({s["sida"] for s in upp["fel"]} | set(ej_lasta))  # ej lästa: efter underskrifterna, kapas
     sidor, lag, huvuden = _rensa_avlasta(sidor, set(lasta))
-    return replace(inlast, sidor=sidor, skannade_sidor=olasta, avbrott=None, lagningar=list(inlast.lagningar) + lag,
+    return replace(inlast, sidor=sidor, skannade_sidor=olasta, avbrott=inlast.avbrott, lagningar=list(inlast.lagningar) + lag,
                    sidhuvuden=list(inlast.sidhuvuden) + [h for h in huvuden if h not in inlast.sidhuvuden])
 
 

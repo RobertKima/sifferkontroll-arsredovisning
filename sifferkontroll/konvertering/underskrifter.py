@@ -86,6 +86,15 @@ def _revisionsrubrik(ra):
     return avsnittstyp(_etikett(ra)) == "revisionsberattelse"
 
 
+def _har_sett_tabell(tolkade, tidigare, rader_fore):
+    """Resultaträkning eller balansräkning som rubrik före kandidaten (sidorna före den och raderna före den)."""
+    def tabell(r):
+        return (not r.tom and bool(r.falt) and r.falt[0].typ in ("text", "period")
+                and avsnittstyp(r.falt[0].text) in ("resultatrakning", "balansrakning"))
+    return any(tabell(r) for nr in tidigare[:-1] if nr in tolkade for r in tolkade[nr]) or any(
+        tabell(r) for r in rader_fore)
+
+
 def hitta(sidor, okanda=frozenset()):
     """Avbrottet för sidor = [(sidnummer, [rader])] i ordning, eller None när inget avbryts.
 
@@ -107,6 +116,11 @@ def hitta(sidor, okanda=frozenset()):
         # Skydd: en del som kontrolleras efter kandidaten betyder att det inte var slutet.
         if any(_ar_tabelldel(r) for r in rader[k + 1:]) or any(
                 _ar_tabelldel(r) for n2 in nummer[i + 1:] if n2 not in okanda for r in tolkade[n2]):
+            continue
+        # Skydd: sidor som inte kan läsas efter kandidaten kan hålla resten av årsredovisningen (en ort-och-datum-rad
+        # på en tidig textsida, till exempel ett fastställelseintyg). Då kapas bara efter en kontrollerad del
+        # (resultaträkning eller balansräkning) som setts före kandidaten.
+        if any(n2 in okanda for n2 in nummer[i + 1:]) and not _har_sett_tabell(tolkade, nummer[:i + 1], rader[:k]):
             continue
         # Revisionsberättelsens rubrik efter underskrifterna kapar sidan vid rubriken.
         radtexter = dict(sidor)[nr]

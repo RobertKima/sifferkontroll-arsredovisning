@@ -10,10 +10,12 @@ from ..belopp import formatera, normalisera_namn
 from ..namn import namnnyckel
 
 FAKTOR = {"kr": 1, "tkr": 1000, "mkr": 1_000_000}
-# Nyckeltal som inte är kronor: procent, antal och kvoter. De jämförs som de står och räknas aldrig om mellan kr och tkr
-# (issue #62: kassalikviditet, avkastning och marginaler står ofta utan procenttecken i flerårsöversikten).
-ICKE_BELOPP = re.compile(r"\bantal\b|medelantal|procent|\bandel|soliditet|%|kvot|ränta\b|räntesats|likviditet|"
-                         r"avkastning|marginal|räntabilitet|skuldsättningsgrad|räntetäckningsgrad")
+# Nyckeltal som inte är kronor: procent, antal och kvoter. De jämförs som de står och räknas aldrig om mellan kr och tkr.
+ICKE_BELOPP = re.compile(r"\bantal\b|medelantal|procent|\bandel|soliditet|%|kvot|ränta\b|räntesats")
+# Nyckeltalen i flerårsöversikten står ofta utan procenttecken (issue #62: kassalikviditet, avkastning, marginaler).
+# Orden gäller bara där: "Avkastningsskatt" och "Avkastning på kapitalförsäkring" i en not är kronor.
+ICKE_BELOPP_OVERSIKT = re.compile(r"likviditet|avkastning|marginal|räntabilitet|skuldsättningsgrad|"
+                                  r"räntetäckningsgrad")
 
 
 def faktor(enhet):
@@ -127,11 +129,13 @@ def tolerans_avrundning(r1, k1, r2, k2):
     return None if d1 == d2 else 0.5 * 10 ** -min(d1, d2)
 
 
-def ar_belopp(namn, *varden):
-    """False när raden inte anger kronor: procent, antal, kvoter. De jämförs som de står, utan omräkning."""
+def ar_belopp(namn, *varden, oversikt=False):
+    """False när raden inte anger kronor: procent, antal, kvoter. De jämförs som de står, utan omräkning.
+    oversikt: raden står i flerårsöversikten, där nyckeltalsorden (likviditet, avkastning, marginal ...) också gäller."""
     if any(isinstance(v, float) and not float(v).is_integer() for v in varden if v is not None):
         return False
-    return not ICKE_BELOPP.search(normalisera_namn(namn or "") + (" %" if "%" in (namn or "") else ""))
+    n = normalisera_namn(namn or "") + (" %" if "%" in (namn or "") else "")
+    return not (ICKE_BELOPP.search(n) or (oversikt and ICKE_BELOPP_OVERSIKT.search(n)))
 
 
 # ---------- jämförelse ----------

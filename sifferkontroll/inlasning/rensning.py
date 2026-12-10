@@ -36,13 +36,13 @@ DUBBEL_MINST = 3
 _ORD = r"(?:sida|sidan|sid|sidnr|s|page|p)"
 _STRECK = "-–—‐‑−"
 _SIDNUMMER = re.compile(
-    rf"^(?:{_ORD}\.?:?\s*)?\d{{1,3}}\s*(?:\(\s*\d{{1,3}}\s*\)|(?:av|of|/)\s*\d{{1,3}})$"
-    rf"|^{_ORD}\.?:?\s*\d{{1,3}}$"
-    rf"|^[{_STRECK}·•]\s*\d{{1,3}}\s*[{_STRECK}·•]$", re.I)
+    rf"^(?:{_ORD}\.?:? ?)?\d{{1,3}}(?: ?\( ?\d{{1,3}} ?\)| ?(?:av|of|/) ?\d{{1,3}})$"
+    rf"|^{_ORD}\.?:? ?\d{{1,3}}$"
+    rf"|^[{_STRECK}·•] ?\d{{1,3}} ?[{_STRECK}·•]$", re.I)
 # sidnumret sist på en rad med text före ("Exempel AB Sida 2 av 7"): bara former som inte kan vara ett belopp
 _SIDNUMMER_SLUT = re.compile(
-    rf"(?:(?<=\s)|^){_ORD}\.?:?\s*\d{{1,3}}(?:\s*(?:av|of|/)\s*\d{{1,3}}|\s*\(\s*\d{{1,3}}\s*\))?$"
-    r"|(?<=\s)\d{1,3}\s*(?:\(\s*\d{1,3}\s*\)|(?:av|of)\s*\d{1,3})$", re.I)
+    rf"(?:(?<=\s)|^){_ORD}\.?:? ?\d{{1,3}}(?: ?(?:av|of|/) ?\d{{1,3}}| ?\( ?\d{{1,3}} ?\))?$"
+    r"|(?<=\s)\d{1,3}(?: ?\( ?\d{1,3} ?\)| ?(?:av|of) ?\d{1,3})$", re.I)
 _FALT = re.compile(r"\S+(?: \S+)*")
 
 
@@ -98,19 +98,25 @@ def utan_dubbeltext(sidor):
     return ut, ["dubbelskriven text (fejkad fetstil) lästes en gång"]
 
 
+def _rimlig(text):
+    """False när texten har två tal och det första är större än det andra: "45 (15)" är inte sidan 45 av 15."""
+    tal = re.findall(r"\d+", text)
+    return len(tal) < 2 or int(tal[0]) <= int(tal[1])
+
+
 def _sidnummer(falt):
     """Sidnumrets tal om fältet är ett sidnummer ("2 (9)", "Sida 2 av 9", "- 2 -", "Sid 2"), annars None."""
-    if not _SIDNUMMER.match(falt):
+    if not _SIDNUMMER.match(falt) or not _rimlig(falt):
         return None
     return int(re.search(r"\d+", falt).group())
 
 
 def _utan_sidnummer_pa_raden(r):
     for m in _FALT.finditer(r):
-        if _SIDNUMMER.match(m.group()):
+        if _SIDNUMMER.match(m.group()) and _rimlig(m.group()):
             r = r[:m.start()] + " " * (m.end() - m.start()) + r[m.end():]
     m = _SIDNUMMER_SLUT.search(r.rstrip())
-    if m and r[:m.start()].strip():
+    if m and r[:m.start()].strip() and _rimlig(m.group()):
         r = r[:m.start()] + " " * (len(r.rstrip()) - m.start())
     return r.rstrip()
 
@@ -191,6 +197,9 @@ def _som_sidhuvud(rad):
     olika på varje sida."""
     if _ORGNR_RAD.fullmatch(rad):
         return True, None  # organisationsnumret ensamt på en rad under bolagsnamnet
+    from ..konvertering.avsnitt import avsnittstyp  # här och inte överst: konvertering läser in inlasning
+    if avsnittstyp(" ".join(rad.split())) is not None:
+        return False, None  # "Balansräkning" överst på en sida är rubriken för en del, inte ett sidhuvud
     if not re.search(r"[^\W\d_]", rad):
         return False, None
     falt = [m.group() for m in _FALT.finditer(rad)]
@@ -248,7 +257,7 @@ def utan_sidhuvud_och_texter(sidor):
                 t = " ".join(rader[i].split())
                 if t not in texter:
                     texter.append(t)
-                if kant == "topp" and t not in huvuden:
+                if (kant == "topp" or _ORGNR_RAD.fullmatch(rader[i])) and t not in huvuden:
                     huvuden.append(t)
                 rader[i] = ""
                 antal += 1

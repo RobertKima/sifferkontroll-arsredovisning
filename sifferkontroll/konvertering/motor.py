@@ -128,7 +128,9 @@ def _rakenskapsar(forsta, alla):
 def _metadata(sidor, sidhuvuden=()):
     alla = " ".join(" ".join(r.split()) for _, rader in sidor for r in rader)
     forsta = " ".join(" ".join(r.split()) for _, rader in sidor[:1] for r in rader)
-    orgnr = re.search(r"\b(\d{6}-\d{4})\b", forsta) or re.search(r"\b(\d{6}-\d{4})\b", alla)
+    huvuden = " ".join(" ".join(h.split()) for h in sidhuvuden or ())  # organisationsnumret kan bara stå i sidhuvudet
+    orgnr = (re.search(r"\b(\d{6}-\d{4})\b", forsta) or re.search(r"\b(\d{6}-\d{4})\b", huvuden)
+             or re.search(r"\b(\d{6}-\d{4})\b", alla))
     bolag = _bolagsnamn([" ".join(r.split()) for _, rader in sidor[:1] for r in rader if r.strip()], sidhuvuden)
     return {
         "bolag": bolag,

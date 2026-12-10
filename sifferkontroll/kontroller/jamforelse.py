@@ -171,7 +171,7 @@ def _jamfor_rad(x, k_a, y, k_f, tecken_fritt, vad, enh, beskrivning=None):
     va = c_a[1] if c_a[0] == "varde" else 0
     vf = c_f[1] if c_f[0] == "varde" else 0
     p["angivet"] = va
-    belopp = ar_belopp(r["text"], va, vf) and radens_belopp_ar_kronor(r) and radens_belopp_ar_kronor(fr)
+    belopp = ar_belopp(r["text"], va, vf, oversikt=a["typ"] == "flerarsoversikt") and radens_belopp_ar_kronor(r) and radens_belopp_ar_kronor(fr)
     anm = None
     if belopp:
         t, ft, anm, orsak = _enheterna(t, ft, enh)
