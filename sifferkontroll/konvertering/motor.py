@@ -10,6 +10,7 @@ och motorn skriver en varning. Formatet beskrivs i docs/dokument-1.md.
 """
 import re
 from collections import defaultdict
+from itertools import combinations
 
 from ..belopp import normalisera_namn
 from .avsnitt import TABELLDELAR, ar_ort_och_datum, avsnittstyp, notrubrik
@@ -110,6 +111,8 @@ def _rakenskapsar(forsta, alla):
     """{"start", "slut"} ur ett datumspann, eller {"start": None, "slut": None, "ar": 2026} när räkenskapsåret bara
     anges som årtal ("räkenskapsåret 2026"). Årtalet söks först på försättsbladet, därefter i hela texten, och
     godtas bara om det är ett enda: ett jämförelseår i löptexten ska inte styra."""
+    # Datum skrivs i en del pdf:er med hårt bindestreck (U+2011) eller minustecken i stället för bindestreck.
+    forsta, alla = (re.sub("[\u2010\u2011\u2012\u2212]", "-", x) for x in (forsta, alla))
     rar = re.search(r"räkenskapsåret\s+(\d{4}-\d\d-\d\d)\s*[–—-]+\s*(\d{4}-\d\d-\d\d)", alla, re.I)
     if rar:
         return {"start": rar.group(1), "slut": rar.group(2)}
@@ -474,13 +477,44 @@ def _ordna_mot_arsrubriker(rader, notade, antal, notlage=None):
             for i, f in enumerate(falt):
                 placering[id(f)] = i
             continue
+        radens_osakra = []
         for f in falt:
             i = min(range(antal), key=lambda k: abs(referenser[k] - f.slut))
             placering[id(f)] = i
             avstand = sorted(abs(r - f.slut) for r in referenser)
             if avstand[0] > granss or (len(avstand) > 1 and avstand[0] == avstand[1]):
-                osakra.append(f)  # går inte att skilja från grannkolumnen
+                radens_osakra.append(f)  # går inte att skilja från grannkolumnen
+        if radens_osakra:
+            forskjutna = _forskjuten_rad(falt, referenser)
+            if forskjutna is not None:
+                for f, i in zip(falt, forskjutna):
+                    placering[id(f)] = i
+                    f.forskjuten = True
+                continue
+        osakra.extend(radens_osakra)
     return placering, referenser, osakra
+
+
+FORSKJUTNING_TOLERANS = 1  # tecken
+
+
+def _forskjuten_rad(falt, referenser):
+    """Kolumnerna för en rad som står förskjuten i sidled, eller None.
+
+    En del pdf:er lägger en rad (pilotfynd: Årets resultat i eget kapital-tabellen) ett fast antal tecken vid sidan
+    av tabellens övriga rader, så att varje belopp hamnar mellan två kolumner. Har raden minst två belopp och
+    avstånden mellan dem är desamma som mellan en enda följd av kolumner, är det förskjutningen och inte kolumnerna
+    som skiljer, och beloppen hör till de kolumnerna. Ett ensamt belopp säger inget om förskjutningen, och passar
+    flera följder av kolumner lika bra går det inte att avgöra: då står beloppen kvar som osäkra."""
+    n = len(falt)
+    if n < 2 or n > len(referenser):
+        return None
+    traffar = []
+    for kolumner in combinations(range(len(referenser)), n):
+        skift = [referenser[k] - f.slut for k, f in zip(kolumner, falt)]
+        if max(skift) - min(skift) <= FORSKJUTNING_TOLERANS:
+            traffar.append(kolumner)
+    return traffar[0] if len(traffar) == 1 else None
 
 
 def _ar_notfalt(f):
@@ -825,6 +859,11 @@ def konvertera(inlast):
                     if c["osaker"]:
                         varningar.append({"sida": ru["sida"], "text": f"Beloppet {c['text']!r} på raden "
                                           f"{ru['text']!r} kunde inte tolkas säkert."})
+            for r, ru in zip(t["rader"], rad_ut):
+                if any(getattr(f, "forskjuten", False) for f in r.beloppsfalt):
+                    varningar.append({"sida": ru["sida"], "text": f"Raden {ru['text']!r} står förskjuten i sidled "
+                                      "i filen. Beloppen är placerade i kolumnerna efter avstånden mellan dem; "
+                                      "jämför raden med sidbilden."})
             enhet_, enhet_kalla = _tabellens_enhet(t, a, meta["enhet"])
             tab_ut.append({"id": f"t{tnr}", "rubrik": t["rubrik"], "not": t["not"],
                            "enhet": enhet_, "enhet_kalla": enhet_kalla, "notkolumn": har_not,

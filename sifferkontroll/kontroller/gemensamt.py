@@ -97,12 +97,18 @@ def hitta_namn(dokument, typ, namn, fore=None):
 
 
 def cell(rad, ki):
-    """("tom",) | ("osaker",) | ("varde", tal)."""
+    """("tom",) | ("osaker",) | ("varde", tal).
+
+    En rad med ett belopp som inte gick att placera säkert kan ha det beloppet i vilken kolumn som helst. Kolumnen
+    är då inte tom utan osäker, så att en summa aldrig räknas utan ett belopp som står på raden (pilotfynd: två
+    falska avvikelser i eget kapital-tabellen när raden Årets resultat stod förskjuten)."""
     for c in rad.get("celler", []):
         if c["kolumn"] == ki:
             if c["osaker"] or c["varde"] is None:
                 return ("osaker",)
             return ("varde", c["varde"])
+    if any(c["osaker"] for c in rad.get("celler", [])):
+        return ("osaker",)
     return ("tom",)
 
 

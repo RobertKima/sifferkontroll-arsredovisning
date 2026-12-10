@@ -43,10 +43,12 @@ def _ar_kandidat(rader, i):
     """Ort-och-datum-raden, eller rubriken "Underskrifter" när nästa rad är underskriftsinnehåll och inte en annan
     rubrik (rubriken i en innehållsförteckning följs av nästa rubrik)."""
     r = rader[i]
-    if r.tom or r.beloppsfalt or not r.falt:
+    if r.tom or not r.falt:
         return False
-    if ar_ort_och_datum(r.etikett):
-        return True
+    if r.beloppsfalt and not FORTSATTNING.search(r.etikett):
+        return False
+    if ar_ort_och_datum(r.etikett) or FORTSATTNING.search(r.etikett):
+        return True  # "Min revisionsberättelse har lämnats 2026-10-19" står bara bland underskrifterna
     if avsnittstyp(r.etikett) != "underskrifter":
         return False
     nasta = next((x for x in rader[i + 1:] if not x.tom), None)
