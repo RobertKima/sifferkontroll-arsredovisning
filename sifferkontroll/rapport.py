@@ -37,7 +37,7 @@ GRON, ROD, GRA = "C6EFCE", "FFC7CE", "E7E6E6"
 # markeringen från de enfärgade fälten också i svartvit utskrift (LibreOffice ritar ränderna som en blek yta, därför
 # ramen), och blått skiljer sig från grönt och rött för den som inte ser skillnad på rött och grönt. Markeringen är
 # svagare än en hel färg, så den läses inte som avprickad. Kontrollkolumnen och kommentaren säger vad den betyder i ord.
-RANDIG, RANDIG_MONSTER = "5B9BD5", "lightUp"
+RANDIG, RANDIG_MONSTER = "DEEBF7", "lightUp"  # ljusare blå (issue #69): svarta siffror ska läsas på skärm och i utskrift
 RUBRIKFARG, DELFARG = "DDE5EE", "F2F2F2"
 FARG = {"stammer": GRON, "avviker": ROD, "ej_kontrollerad": GRA, "bara_i_summa": RANDIG}
 STATUSTEXT = {"notkopplad": "Prövad mot not", "stammer": "Stämmer", "avviker": "Avviker", "kan_ej_kontrolleras": "Kunde inte kontrolleras",

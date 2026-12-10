@@ -198,6 +198,8 @@ vara fjolårets belopp:
 Ett namn som förekommer lika många gånger båda åren paras i ordning, annars med rubriken ovanför. En rad som saknas
 i fjol stämmer bara om beloppet är 0 och fjolårets del inte har någon rad som inte kunde paras (annars kan 0 vara
 samma post under ett nytt namn). Summarader som bara finns ena året och redovisningsprinciperna jämförs inte.
+Noten om redovisnings- och värderingsprinciper (känd på rubriken, inte på numret) tas inte med i dokumentet alls: talen där
+(avskrivningstider, procent) är inga belopp och räknas inte bland beloppen (issue #69).
 
 ### S9 Belopp i förvaltningsberättelsens text
 
@@ -215,7 +217,7 @@ i texten.
 | Status | När |
 |---|---|
 | Grön (`stammer`) | beloppet är prövat i minst en kontroll som stämmer (som summan, eller jämfört med en annan plats: not, annan del, fjolåret), och ingen annan kontroll av det avviker eller kunde inte göras |
-| Blå ränder (`bara_i_summa`, "Bara i summa") | som grön, men beloppet ingår bara som term i summor som stämmer och är inte prövat på annat sätt (issue #43). Vilka roller som räknas som prövade: [kontroller-1.md](kontroller-1.md) |
+| Ljusblå ränder (`bara_i_summa`, "Bara i summa") | som grön, men beloppet ingår bara som term i summor som stämmer och är inte prövat på annat sätt (issue #43). Vilka roller som räknas som prövade: [kontroller-1.md](kontroller-1.md) |
 | Röd (`avviker`) | beloppet är det som kontrolleras i en kontroll som avviker |
 | Grå (`ej_kontrollerad`) | ingen kontroll omfattar beloppet, en kontroll kunde inte göras, eller beloppet ingår i en summa som avviker |
 

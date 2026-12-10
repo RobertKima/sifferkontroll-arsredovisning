@@ -13,7 +13,7 @@ from collections import defaultdict
 from itertools import combinations
 
 from ..belopp import normalisera_namn
-from .avsnitt import TABELLDELAR, ar_ort_och_datum, avsnittstyp, notrubrik
+from .avsnitt import TABELLDELAR, ar_ort_och_datum, ar_principnot, avsnittstyp, notrubrik
 from .rader import ETIKETT_I_HUVUD, HUVUD_INDRAG, Falt, Rad, ar_kolumnhuvud, tolka_rad
 from .underskrifter import avbryt
 
@@ -852,6 +852,8 @@ def konvertera(inlast):
         tab_ut = []
         for t in tabeller:
             tnr += 1
+            if a["typ"] == "noter" and t["not"] is not None and ar_principnot(t["rubrik"]):
+                continue  # siffrorna i principnoten (år, procent) är inga belopp och tas inte med (issue #69)
             kolumner, placering, har_not = _kolumner(t, a["typ"])
             rad_ut = [_rad_ut(r, placering, i) for i, r in enumerate(t["rader"], start=1)]
             for ru in rad_ut:
