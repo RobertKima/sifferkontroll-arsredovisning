@@ -21,6 +21,12 @@ nedskrivningar, eller av- och nedskrivningar), och heter:
 - "Årets av- och nedskrivningar" när resultaträkningens rad omfattar nedskrivningar; annars går beloppet inte att
   dela, och kontrollen kan inte göras.
 
+En rad som heter "Årets avskrivningar" följt av "på uppskrivet belopp" (eller "på uppskrivningar", "på uppskrivna
+tillgångar") räknas som en egen rad för årets avskrivningar, både inne i blocket och när den står direkt under
+"Utgående ackumulerade avskrivningar" (issue #75). Samma belopp står i uppskrivningsfondens not ("Avskrivning av
+uppskrivna tillgångar"); den raden står inte i något avskrivningsblock och räknas inte en gång till. Heter raden bara
+"Avskrivningar på uppskrivet belopp", utan "Årets", gäller regeln om oklara rader nedan.
+
 Rader om försäljningar, utrangeringar, avyttringar och återförda avskrivningar räknas aldrig. En annan rad i blocket
 som talar om avskrivningar eller nedskrivningar ("Avskrivningar på uppskrivet belopp") gör att det inte går att säga
 vilken rad som är årets avskrivning, och då kan kontrollen inte göras. Övriga rader i blocket (omklassificeringar)
@@ -78,7 +84,9 @@ _SLAG = r"(?:av och nedskrivningar|avskrivningar och nedskrivningar|avskrivninga
 INGAENDE = re.compile(rf"^ingående (?:ackumulerade )?{_SLAG}(?: enligt plan)?$")
 UTGAENDE = re.compile(rf"^(?:utgående (?:ackumulerade )?|summa (?:ackumulerade )?){_SLAG}(?: enligt plan)?$")
 GRANS = re.compile(r"^(?:ingående|utgående|summa|redovisat värde|bokfört värde|utgående redovisat värde)\b")
-ARETS_AV = re.compile(r"^årets avskrivning(?:ar)?(?: enligt plan)?$")
+UPPSKRIVET = r"(?: på (?:uppskrivet belopp|uppskrivna belopp|uppskrivningar|uppskrivna tillgångar))"
+ARETS_AV = re.compile(rf"^årets avskrivning(?:ar)?(?: enligt plan)?{UPPSKRIVET}?$")
+ARETS_AV_UPPSKRIVET = re.compile(rf"^årets avskrivning(?:ar)?(?: enligt plan)?{UPPSKRIVET}$")
 BARA_AV = re.compile(r"^avskrivning(?:ar)?(?: enligt plan)?$")
 ARETS_NED = re.compile(r"^årets nedskrivning(?:ar)?$")
 BARA_NED = re.compile(r"^nedskrivning(?:ar)?$")
@@ -155,7 +163,10 @@ def _notens_rader(rader):
     def avsluta_utanfor():
         for x in segment:
             n = _namn(x[2]["text"])
-            if ARETS_AV.match(n) or ARETS_NED.match(n) or ARETS_AVNED.match(n):
+            if ARETS_AV_UPPSKRIVET.match(n) and start and UTGAENDE.match(start):
+                # "Årets avskrivningar på uppskrivet belopp" står ofta under utgående ackumulerade avskrivningar
+                i_block.append((*x, "av"))
+            elif ARETS_AV.match(n) or ARETS_NED.match(n) or ARETS_AVNED.match(n):
                 utanfor.append(x)
 
     for a, t, r in rader:
