@@ -84,7 +84,7 @@ def las_pdf(path: Path) -> Inlast:
     skannade = []
     try:
         from . import sidklass
-        k = sidklass.klassa(str(path), {nr: "\n".join(r) for nr, r in sidor})
+        k = sidklass.klassa(str(path), {nr: "\n".join(r) for nr, r in sidor}, getattr(reader, "tolkade", None))
         skannade = list(k.get("bildsidor", []))
     except Exception:  # klassningen är en varning, inte ett krav för att läsa textsidorna
         skannade = []

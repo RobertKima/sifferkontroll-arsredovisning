@@ -16,7 +16,7 @@ nedan gäller samtalet med användaren och själva läsandet av en bild, som pro
 ## Innan körningen
 
 - En kunds årsredovisning är opublicerat klientmaterial. Följ byråns AI-policy (skillen `accru-ai-policy-gate` om
-  den finns) innan du kör på en verklig årsredovisning.
+  den finns) innan du kör på en verklig årsredovisning. Den prövas en gång per konversation.
 - Ta reda på **årets fil** (pdf eller xlsx) och, om den finns, **fjolårets årsredovisning** för kontrollen av
   jämförelsetalen. Fråga efter fjolårets fil om användaren inte nämnt den, men kör utan om de inte har den.
 - Kunders filer och rapporter hör inte hemma i ett git-repo. Programmet vägrar skriva rapporten, dokumentet och
@@ -32,6 +32,13 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/sifferkontroll/scripts/kor.py" "<årets fil
 
 Är `${CLAUDE_PLUGIN_ROOT}` inte ersatt med en sökväg, kör `scripts/kor.py` i den här skillens mapp. Utan `--fjolar`
 om fjolårets fil saknas. Finns inte `python`, prova `py -3`.
+
+Så går körningen fort (issue #73):
+- Kör skriptet så snart filerna är kända. Öppna, lista eller förhandsgranska inte filerna först, och pröva inte
+  Python eller paketen i förväg: skriptet säger själv vad som saknas (slutkod 4).
+- Utskriften är hela underlaget för svaret. Öppna inte rapporten, läs inte JSON-filer och kör inte programmet igen
+  för att kontrollera: programmet har räknat allt och skrivit rapporten.
+- Skriv inga mellanrapporter i chatten utöver beskedet om skannade sidor nedan. Visa resultatet i ett svar.
 
 Rapporten heter `<namn>_sifferkontroll_UTKAST.xlsx`. I Claude Code hamnar den bredvid årets fil; i Claude Chat i
 `/mnt/user-data/outputs`, så att användaren kan ladda ner den. Utskriftens sista rad säger var. Ange
