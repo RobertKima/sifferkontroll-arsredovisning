@@ -453,3 +453,60 @@ def test_s10_ar_registrerad_med_namn():
     from sifferkontroll import kontroller, rapport
     assert "S10" in kontroller.KONTROLLER
     assert rapport.KONTROLLNAMN["S10"][0].isupper()
+
+
+# ---------- avskrivning på uppskrivet belopp (issue #75) ----------
+
+# Påhittade belopp: Byggnader och mark har två rader (80 000 + 40 000), inventarierna i not 3 186 000.
+NOT7_UPPSKR = _not(7, "Byggnader och mark", [
+    ("Ingående anskaffningsvärden", "500 000", "500 000"),
+    ("Utgående anskaffningsvärden", "500 000", "500 000"),
+    "",
+    ("Ingående avskrivningar", "-10 000", "-9 900"),
+    ("Årets avskrivningar", "-80 000", "-90 000"),
+    ("Utgående ackumulerade avskrivningar", "-90 000", "-99 900"),
+    ("Årets avskrivningar på uppskrivet belopp", "-40 000", "-40 000"),
+    "",
+    ("Redovisat värde", "410 000", "400 100"),
+])
+NOT8_FOND = _not(8, "Uppskrivningsfond", [
+    ("Ingående uppskrivningsfond", "400 000", "440 000"),
+    ("Avskrivning av uppskrivna tillgångar", "-40 000", "-40 000"),
+    ("Utgående uppskrivningsfond", "360 000", "400 000"),
+])
+
+
+def test_arets_avskrivningar_pa_uppskrivet_belopp_raknas_en_gang(tmp_path):
+    t = _rr(_med_not(_med_not(HAN, NOT7_UPPSKR), NOT8_FOND), -306_000, -302_000)
+    _, res = _kor(tmp_path, t)
+    assert _ovriga_larm(res) == []
+    s10 = _s10(res)
+    assert [(k["status"], k["angivet"], k["beraknat"]) for k in s10] == [("stammer", -306_000, -306_000),
+                                                                          ("stammer", -302_000, -302_000)], s10
+    anm = s10[0]["anmarkning"]
+    assert "Årets avskrivningar på uppskrivet belopp" in anm and "40 000" in anm and "80 000" in anm, anm
+    assert "uppskrivna tillgångar" not in anm, anm  # fondens rad räknas inte en gång till
+    assert len(s10[0]["delar"]) == 3
+
+
+def test_uppskrivet_belopp_inne_i_blocket_raknas(tmp_path):
+    not7 = _not(7, "Byggnader och mark", [
+        ("Ingående anskaffningsvärden", "500 000", "500 000"),
+        ("Utgående anskaffningsvärden", "500 000", "500 000"),
+        "",
+        ("Ingående avskrivningar", "-10 000", "-9 900"),
+        ("Årets avskrivningar", "-80 000", "-90 000"),
+        ("Årets avskrivningar på uppskrivningar", "-40 000", "-40 000"),
+        ("Utgående ackumulerade avskrivningar", "-130 000", "-139 900"),
+        "",
+        ("Redovisat värde", "370 000", "360 000"),
+    ])
+    _, res = _kor(tmp_path, _rr(_med_not(HAN, not7), -306_000, -302_000))
+    assert [k["status"] for k in _s10(res)] == ["stammer", "stammer"], _s10(res)
+
+
+def test_uppskrivet_belopp_utelamnat_avviker_inte_laengre_tyst(tmp_path):
+    # Resultaträkningen utan uppskrivningens 40 000: summan 346 000 mot 306 000 avviker.
+    t = _rr(_med_not(HAN, NOT7_UPPSKR), -346_000, -342_000)
+    _, res = _kor(tmp_path, t)
+    assert [k["status"] for k in _s10(res)] == ["avviker", "avviker"]
