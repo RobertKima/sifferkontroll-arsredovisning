@@ -69,3 +69,17 @@ def till_lasning(rader):
         forsta = next((i for i, c in enumerate(celler) if c), len(celler))
         ut.append(" | ".join([etikett] + celler[min(forsta, max(0, len(celler) - 2)):]))
     return ut
+
+
+def lamna_in(mapp, lasningar, vag=("A", "B")):
+    """Skriver och lämnar in läsningarna som en avläsare gör: läsning A av alla sidor, kör (ta_emot), läsning B, kör.
+    lasningar: {sida: (text A, text B)}. vag: vilka läsningar som skrivs."""
+    import json
+
+    from sifferkontroll import avlasning
+
+    upp = json.loads((mapp / "uppdrag.json").read_text(encoding="utf-8"))
+    for x in vag:
+        for nr, par in lasningar.items():
+            (mapp / f"sida{nr:02d}_{x}.txt").write_text(par["AB".index(x)], encoding="utf-8")
+        avlasning.ta_emot(upp, mapp)

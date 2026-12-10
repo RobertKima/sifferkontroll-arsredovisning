@@ -15,6 +15,15 @@ Sedan körs samma kontroller som för en vanlig pdf. Att summor, noter och balan
 att avläsningen blev rätt; en avläsning som är fel på samma sätt två gånger fångas oftast av en summa som inte
 stämmer.
 
+Ordningen och låsningen är kod, inte en uppmaning (issue #72). ta_emot tar emot läsningsfilerna som avläsaren skrivit:
+en läsning låses (kopieras till undermappen inlamnat/, skrivskyddas och registreras med kontrollsumma i
+inlamnat/logg.json) och filen tas bort ur arbetsmappen. Läsning B tas emot först när läsning A av samma sida låstes
+vid en tidigare körning; en läsning B som skrivs innan dess avvisas och måste göras om. En låst läsning går inte att
+byta ut: en ny fil med samma namn avvisas, och en låst fil som ändrats stoppar avläsningen (AvlasningStoppad). Är
+läsning A och B lika i varje tecken på en sida med många belopp noteras det i utskriften och rapporten, eftersom två
+oberoende läsningar nästan alltid skiljer sig i något tecken. saknade lämnar ut nästa läsning per sida: A först, B
+när A är låst. Jämförelsen läser bara låsta läsningar.
+
 Formatet för en läsning (INSTRUKTION) är vanlig text med | mellan fälten i tabellrader. Koden ställer upp fälten i
 kolumner, högerställda räknat från höger, så att avläsaren aldrig behöver räkna mellanslag. En fil utan | läses som
 layouttext.
@@ -22,6 +31,9 @@ layouttext.
 import difflib
 import hashlib
 import json
+import os
+import shutil
+import stat
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -34,6 +46,9 @@ from .konvertering.underskrifter import avbryt
 SCHEMA = "avlasning/1"
 LASNINGAR = ("A", "B")
 MELLANRUM = 4
+INLAMNAT = "inlamnat"  # låsta läsningar och logg.json
+AVVISADE = "avvisade"  # läsningar som inte togs emot
+MANGA_BELOPP = 10  # så många beloppsfält gör att två teckenidentiska läsningar noteras
 
 INSTRUKTION = """Skriv av sidan exakt som den står tryckt, en tryckt rad per rad i filen. Räkna aldrig, rätta aldrig
 och fyll aldrig i något som inte syns på sidan.
@@ -48,6 +63,10 @@ och fyll aldrig i något som inte syns på sidan.
   tankstreck för noll skrivs som tankstreck.
 - Ett belopp, notnummer eller tecken du inte kan läsa säkert skrivs [?]. Gissa aldrig.
 - Sidhuvud och sidfot (bolagsnamn, sidnummer) skrivs som vanliga rader.
+
+Läs bara den bild du har fått (läsning A: hela sidan; läsning B: de två inzoomade halvorna) och skriv bara den fil du
+har fått. Öppna inga andra filer i mappen. Programmet tar emot läsning B först när läsning A av sidan är inlämnad, och
+en inlämnad läsning kan inte ändras.
 """
 
 
@@ -65,6 +84,29 @@ def _lasningsfil(nr, lasning):
     return f"sida{nr:02d}_{lasning}.txt"
 
 
+class AvlasningStoppad(Exception):
+    """En inlämnad läsning har ändrats eller tagits bort. Programmet använder den inte, och avläsningen måste göras
+    om. text säger vad som hänt och vad användaren ska göra."""
+
+    def __init__(self, text):
+        super().__init__(text)
+        self.text = text
+
+
+def _ta_bort(sokvag):
+    """Tar bort en fil eller mapp, också skrivskyddade filer (inlämnade läsningar, och Windows)."""
+    sokvag = Path(sokvag)
+    if not sokvag.exists():
+        return
+    if sokvag.is_dir():
+        for f in sokvag.rglob("*"):
+            os.chmod(f, stat.S_IWRITE | stat.S_IREAD | (stat.S_IEXEC if f.is_dir() else 0))
+        shutil.rmtree(sokvag)
+    else:
+        os.chmod(sokvag, stat.S_IWRITE | stat.S_IREAD)
+        sokvag.unlink()
+
+
 def forbered(inlast, mapp):
     """Tar ut sidbilderna för de skannade sidorna och skriver uppdrag.json. Gör inget om uppdraget redan finns för
     samma fil; är filen en annan tas den förra körningens bilder och läsningar bort, så att de aldrig blandas in."""
@@ -77,7 +119,9 @@ def forbered(inlast, mapp):
         if upp.get("sha1") == sha and all((mapp / s["bild"]).is_file() for s in upp["sidor"]):
             return upp
     for gammal in list(mapp.glob("sida*.png")) + list(mapp.glob("sida*_[AB].txt")):
-        gammal.unlink()
+        _ta_bort(gammal)
+    _ta_bort(mapp / INLAMNAT)
+    _ta_bort(mapp / AVVISADE)
     bilder = sidbilder.ta_ut(inlast.kalla, inlast.skannade_sidor, mapp)
     sidor = [{**s, **{x: _lasningsfil(s["sida"], x) for x in LASNINGAR}} for s in bilder["sidor"]]
     upp = {"schema": SCHEMA, "kalla": str(inlast.kalla), "sha1": sha, "instruktion": INSTRUKTION, "sidor": sidor,
@@ -86,14 +130,138 @@ def forbered(inlast, mapp):
     return upp
 
 
-def _klara(upp, mapp):
-    """{sida: [rader i läsning A]} för sidor där båda läsningarna finns."""
+# --- inlämningen ----------------------------------------------------------------------------------------------
+
+def _sha256(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _nyckel(sida, lasning):
+    return f"{sida}{lasning}"
+
+
+def _logg(mapp):
+    f = Path(mapp) / INLAMNAT / "logg.json"
+    if f.is_file():
+        return json.loads(f.read_text(encoding="utf-8"))
+    return {"lasningar": {}, "identiska": [], "avvisade": []}
+
+
+def _skriv_logg(mapp, logg):
+    (Path(mapp) / INLAMNAT).mkdir(exist_ok=True)
+    (Path(mapp) / INLAMNAT / "logg.json").write_text(json.dumps(logg, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def _normal(text):
+    """Texten utan skillnader som inte syns: radslut och blanksteg sist på raderna, tomma rader först och sist."""
+    return "\n".join(r.rstrip() for r in text.replace("\r\n", "\n").replace("\r", "\n").strip().split("\n"))
+
+
+def antal_belopp(text):
+    """Antalet ifyllda fält med siffror i tabellraderna (| mellan fälten) i en läsning, utom [?]."""
+    return sum(1 for r in text.splitlines() if "|" in r for f in r.split("|")[1:]
+               if f.strip() and f.strip() != "[?]" and any(t.isdigit() for t in f))
+
+
+def inlamnade(upp, mapp):
+    """{(sida, läsning): text} för de låsta läsningarna. Stoppar (AvlasningStoppad) om en låst läsning har ändrats
+    eller tagits bort efter inlämningen: en sådan läsning används aldrig."""
+    mapp = Path(mapp)
+    logg = _logg(mapp)
     ut = {}
     for s in upp["sidor"]:
-        p = {x: Path(mapp) / s[x] for x in LASNINGAR}
-        if all(f.is_file() and f.read_text(encoding="utf-8").strip() for f in p.values()):
-            ut[s["sida"]] = p["A"].read_text(encoding="utf-8").splitlines()
+        for x in LASNINGAR:
+            post = logg["lasningar"].get(_nyckel(s["sida"], x))
+            if post is None:
+                continue
+            f = mapp / INLAMNAT / s[x]
+            text = f.read_text(encoding="utf-8") if f.is_file() else None
+            if text is None or _sha256(text) != post["sha256"]:
+                raise AvlasningStoppad(
+                    f"Läsning {x} av sida {s['sida']} ({INLAMNAT}/{s[x]}) har ändrats eller tagits bort efter att den "
+                    "lämnades in. Programmet använder aldrig en läsning som ändrats efter inlämningen, så avläsningen "
+                    f"av {Path(upp['kalla']).name} måste göras om från början: ta bort mappen {mapp.resolve()} och "
+                    "kör samma kommando igen.")
+            ut[(s["sida"], x)] = text
     return ut
+
+
+def _avvisa(mapp, fil, logg, sida, lasning, skal):
+    (Path(mapp) / AVVISADE).mkdir(exist_ok=True)
+    nr = len(logg["avvisade"]) + 1
+    mal = Path(mapp) / AVVISADE / f"{fil.stem}_avvisad{nr}{fil.suffix}"
+    fil.replace(mal)
+    logg["avvisade"].append({"sida": sida, "lasning": lasning, "fil": mal.name, "skal": skal})
+    return mal
+
+
+def ta_emot(upp, mapp):
+    """Tar emot läsningsfilerna i mappen och låser dem. Returnerar ett meddelande per läsning som inte togs emot, för
+    utskriften.
+
+    - Läsning A låses när filen finns.
+    - Läsning B låses bara om läsning A av samma sida låstes vid en tidigare körning. Annars avvisas den: den kan ha
+      skrivits samtidigt som läsning A eller före den, och programmet kan inte visa att den är oberoende.
+    - En läsning som redan är låst kan inte bytas ut: en ny fil med samma namn och annat innehåll avvisas.
+    - Är läsning B lika med läsning A i varje tecken, på en sida med minst MANGA_BELOPP belopp, noteras det i loggen
+      och blir en varning i dokumentet (utskriften och rapporten).
+
+    Låsta läsningar flyttas till inlamnat/ och skrivskyddas, avvisade till avvisade/, så att arbetsmappen bara har
+    sidbilderna och de läsningar som återstår."""
+    mapp = Path(mapp)
+    lasta = inlamnade(upp, mapp)
+    logg = _logg(mapp)
+    fore = set(logg["lasningar"])
+    medd = []
+    for s in upp["sidor"]:
+        nr = s["sida"]
+        for x in LASNINGAR:
+            fil = mapp / s[x]
+            if not fil.is_file():
+                continue
+            text = fil.read_text(encoding="utf-8")
+            if not text.strip():
+                continue
+            nyckel = _nyckel(nr, x)
+            if nyckel in logg["lasningar"]:
+                if _sha256(text) == logg["lasningar"][nyckel]["sha256"]:
+                    fil.unlink()
+                    continue
+                mal = _avvisa(mapp, fil, logg, nr, x, "redan inlämnad")
+                medd.append(f"Sida {nr}: läsning {x} är redan inlämnad och kan inte ändras. Den nya filen används inte "
+                            f"(flyttad till {AVVISADE}/{mal.name}); den inlämnade läsningen gäller.")
+                continue
+            if x == "B" and _nyckel(nr, "A") not in fore:
+                mal = _avvisa(mapp, fil, logg, nr, x, "läsning A inte inlämnad före läsning B")
+                medd.append(f"Sida {nr}: läsning B togs inte emot, eftersom läsning A av sidan inte var inlämnad när "
+                            f"läsning B skrevs (flyttad till {AVVISADE}/{mal.name}). Läsning B lämnas ut nedan när "
+                            "läsning A är inlämnad; gör den på nytt, utan läsning A.")
+                continue
+            (mapp / INLAMNAT).mkdir(exist_ok=True)
+            mal = mapp / INLAMNAT / s[x]
+            mal.write_text(text, encoding="utf-8")
+            os.chmod(mal, stat.S_IREAD)
+            fil.unlink()
+            logg["lasningar"][nyckel] = {"sida": nr, "lasning": x, "sha256": _sha256(text),
+                                         "ordning": len(logg["lasningar"]) + 1}
+            lasta[(nr, x)] = text
+            if x == "B" and _normal(text) == _normal(lasta[(nr, "A")]) and antal_belopp(text) >= MANGA_BELOPP:
+                logg["identiska"].append(nr)  # varning i dokumentet, se konvertera_med_avlasning
+    _skriv_logg(mapp, logg)
+    return medd
+
+
+def identisk_text(sida, belopp):
+    return (f"Läsning A och B av sida {sida} är lika i varje tecken ({belopp} belopp). Två oberoende läsningar av en "
+            "skannad sida skiljer sig nästan alltid i något tecken, så programmet kan inte visa att de gjordes "
+            "oberoende av varandra. Jämför beloppen på sidan med sidbilden.")
+
+
+def _klara(upp, mapp):
+    """{sida: [rader i läsning A]} för sidor där båda läsningarna är inlämnade."""
+    lasta = inlamnade(upp, mapp)
+    return {s["sida"]: lasta[(s["sida"], "A")].splitlines() for s in upp["sidor"]
+            if all((s["sida"], x) in lasta for x in LASNINGAR)}
 
 
 def avbrott_for(inlast, upp, mapp):
@@ -107,20 +275,21 @@ def avbrott_for(inlast, upp, mapp):
 
 
 def saknade(upp, mapp, inlast=None):
-    """[(sida, läsning, sökväg)] för läsningar som inte är gjorda (filen saknas eller är tom). Med inlast räknas bara
+    """[(sida, läsning, sökväg)] för nästa läsning som behövs på varje sida: läsning A tills den är inlämnad, sedan
+    läsning B. Läsning B lämnas alltså aldrig ut för en sida vars läsning A inte är inlämnad. Med inlast räknas bara
     sidorna före avbrottet efter underskrifterna, när det går att se: sidor efter underskrifterna läses inte."""
     gran = None
     if inlast is not None:
         a = avbrott_for(inlast, upp, mapp)
         gran = a["forsta_avskuren"] if a else None
+    lasta = inlamnade(upp, mapp)
     ut = []
     for s in upp["sidor"]:
         if gran is not None and s["sida"] >= gran:
             continue
-        for x in LASNINGAR:
-            p = Path(mapp) / s[x]
-            if not p.is_file() or not p.read_text(encoding="utf-8").strip():
-                ut.append((s["sida"], x, p))
+        x = next((x for x in LASNINGAR if (s["sida"], x) not in lasta), None)
+        if x is not None:
+            ut.append((s["sida"], x, Path(mapp) / s[x]))
     return ut
 
 
@@ -199,8 +368,8 @@ def kanter_i_texten(inlast, skannade):
 
 
 def _med_lasning(inlast, mapp, upp, lasning, ej_lasta=()):
-    lasta = {s["sida"]: (Path(mapp) / s[lasning]).read_text(encoding="utf-8").splitlines() for s in upp["sidor"]
-             if (Path(mapp) / s[lasning]).is_file()}  # sidor efter underskrifterna behöver ingen läsning
+    inl = inlamnade(upp, mapp)  # bara inlämnade, låsta läsningar; sidor efter underskrifterna behöver ingen läsning
+    lasta = {s["sida"]: inl[(s["sida"], lasning)].splitlines() for s in upp["sidor"] if (s["sida"], lasning) in inl}
     lasta = rendera(lasta, kanter_i_texten(inlast, set(lasta) | {s["sida"] for s in upp["fel"]}))
     sidor = [(nr, lasta.get(nr, rader)) for nr, rader in inlast.sidor]
     olasta = sorted({s["sida"] for s in upp["fel"]} | set(ej_lasta))  # ej lästa: efter underskrifterna, kapas
@@ -363,6 +532,11 @@ def konvertera_med_avlasning(inlast, mapp):
     dok_a = konvertera(_med_lasning(inlast, mapp, upp, "A", ej_lasta))
     dok_b = konvertera(_med_lasning(inlast, mapp, upp, "B", ej_lasta))
     dok = jamfor(dok_a, dok_b, [s["sida"] for s in upp["sidor"]])
+    lasta = inlamnade(upp, mapp)
+    identiska = [s["sida"] for s in upp["sidor"] if s["sida"] in _logg(mapp)["identiska"]]
+    for nr in identiska:
+        dok["varningar"].append({"sida": nr, "text": identisk_text(nr, antal_belopp(lasta[(nr, "B")]))})
+    dok["avlasning"]["identiska"] = identiska
     for f in upp["fel"]:
         dok["varningar"].append({"sida": f["sida"], "text": f"Sidbilden kunde inte tas ut: {f['orsak']}."})
     if upp["lag_upplosning"]:

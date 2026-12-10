@@ -6,7 +6,7 @@ på sidan och på skannade sidor (där avläsningen skriver sidnumret som en van
 """
 import pytest
 from conftest import text
-from skanning import skannad_pdf, sidor as sidor_ur, till_lasning
+from skanning import lamna_in, skannad_pdf, sidor as sidor_ur, till_lasning
 from test_sidhuvud import _belopp, _sidor, _text
 
 from sifferkontroll import avlasning, kontroller
@@ -130,10 +130,8 @@ def test_sidnummer_pa_skannade_sidor_kontrolleras_inte(form, tmp_path):
     inl = las(pdf)
     mapp = avlasning.mapp_for(pdf)
     upp = avlasning.forbered(inl, mapp)
-    for nr, rader in sidor_ur(txt).items():
-        t = "\n".join(_lasning_med_sidnummer(till_lasning(rader), nr, form))
-        for x in "AB":
-            (mapp / f"sida{nr:02d}_{x}.txt").write_text(t, encoding="utf-8")
+    lamna_in(mapp, {nr: ("\n".join(_lasning_med_sidnummer(till_lasning(rader), nr, form)),) * 2
+                    for nr, rader in sidor_ur(txt).items()})
     assert avlasning.saknade(upp, mapp) == []
     dok = avlasning.konvertera_med_avlasning(inl, mapp)
     bas = avlasning.konvertera_med_avlasning(inl, _utan_sidnummer_mapp(txt, inl, upp, mapp))
@@ -146,7 +144,7 @@ def test_sidnummer_pa_skannade_sidor_kontrolleras_inte(form, tmp_path):
 def _utan_sidnummer_mapp(txt, inl, upp, mapp):
     ren = mapp.parent / "ren_avlasning"
     ren.mkdir(exist_ok=True)
-    for f in mapp.glob("*.txt"):
-        (ren / f.name).write_text("\n".join(till_lasning(sidor_ur(txt)[int(f.name[4:6])])), encoding="utf-8")
     (ren / "uppdrag.json").write_text((mapp / "uppdrag.json").read_text(encoding="utf-8"), encoding="utf-8")
+    t = {s["sida"]: "\n".join(till_lasning(sidor_ur(txt)[s["sida"]])) for s in upp["sidor"]}
+    lamna_in(ren, {nr: (x, x) for nr, x in t.items()})
     return ren
