@@ -88,7 +88,8 @@ def test_ingaende_och_utgaende_rad_med_samma_slag_ar_ett_par(ing, utg):
 
 
 @pytest.mark.parametrize("namn", ["Utgående redovisat värde", "Redovisat värde", "Inköp", "Årets avskrivningar",
-                                  "Ingående"])
+                                  "Ingående", "Ingående moms", "Utgående moms", "Ingående mervärdesskatt",
+                                  "Utgående mervärdesskatt"])
 def test_andra_rader_ar_inga_ingaende_eller_utgaende_varden(namn):
     assert ingaende._slag(namn) is None
 
@@ -235,3 +236,18 @@ def test_fjolarsfil_for_fel_ar_ger_ingen_avstamning_mot_fjolaret(tmp_path):
 def test_kontrollen_har_ett_namn_i_klartext():
     assert "S11" in kontroller.KONTROLLER
     assert rapport.KONTROLLNAMN["S11"][0].isupper()
+
+
+def _tab(namn):
+    return {"kolumner": [{"index": i, "namn": n} for i, n in enumerate(namn)]}
+
+
+@pytest.mark.parametrize("namn,ar,lage,vantat", [
+    (["2026", "2025"], 2026, 0, 0), (["2026", "2025"], 2025, 1, 1),
+    ([None, None], 2026, 0, 0), ([None, None], 2025, 1, 1), (["", ""], 2025, 1, 1),
+    (["Byggnader och mark", "Inventarier"], 2026, 0, None),  # kategorier, inte år
+    (["Byggnader och mark", "Inventarier"], 2025, 1, None),
+    (["Aktiekapital", "Balanserat resultat", "Summa"], 2025, 1, None),
+])
+def test_kolumner_med_textrubriker_utan_ar_ger_ingen_avstamning(namn, ar, lage, vantat):
+    assert ingaende._arskolumn(_tab(namn), ar, lage) == vantat

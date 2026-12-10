@@ -192,6 +192,7 @@ def _avvisa(mapp, fil, logg, sida, lasning, skal):
     mal = Path(mapp) / AVVISADE / f"{fil.stem}_avvisad{nr}{fil.suffix}"
     fil.replace(mal)
     logg["avvisade"].append({"sida": sida, "lasning": lasning, "fil": mal.name, "skal": skal})
+    _skriv_logg(mapp, logg)  # loggen följer med varje flytt: ett avbrott senare i körningen tappar ingen läsning
     return mal
 
 
@@ -239,14 +240,17 @@ def ta_emot(upp, mapp):
                 continue
             (mapp / INLAMNAT).mkdir(exist_ok=True)
             mal = mapp / INLAMNAT / s[x]
+            if mal.exists():
+                os.chmod(mal, stat.S_IREAD | stat.S_IWRITE)  # skrivskyddad kopia som en avbruten körning inte loggade
             mal.write_text(text, encoding="utf-8")
             os.chmod(mal, stat.S_IREAD)
-            fil.unlink()
             logg["lasningar"][nyckel] = {"sida": nr, "lasning": x, "sha256": _sha256(text),
                                          "ordning": len(logg["lasningar"]) + 1}
             lasta[(nr, x)] = text
             if x == "B" and _normal(text) == _normal(lasta[(nr, "A")]) and antal_belopp(text) >= MANGA_BELOPP:
                 logg["identiska"].append(nr)  # varning i dokumentet, se konvertera_med_avlasning
+            _skriv_logg(mapp, logg)  # först loggen, sedan tas filen bort ur arbetsmappen
+            fil.unlink()
     _skriv_logg(mapp, logg)
     return medd
 

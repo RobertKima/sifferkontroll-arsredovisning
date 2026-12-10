@@ -513,3 +513,24 @@ def test_uppskrivet_belopp_utelamnat_avviker_inte_laengre_tyst(tmp_path):
     t = _rr(_med_not(HAN, NOT7_UPPSKR), -346_000, -342_000)
     _, res = _kor(tmp_path, t)
     assert [k["status"] for k in _s10(res)] == ["avviker", "avviker"]
+
+
+def test_uppskrivet_belopp_i_ett_block_for_uppskrivningar_ger_ingen_varning(tmp_path):
+    """Raden mellan Ingående och Utgående uppskrivningar läggs inte i utanför (S10 förblir kontrollerbar)."""
+    not7 = _not(7, "Byggnader och mark", [
+        ("Ingående anskaffningsvärden", "500 000", "500 000"),
+        ("Utgående anskaffningsvärden", "500 000", "500 000"),
+        "",
+        ("Ingående uppskrivningar", "400 000", "440 000"),
+        ("Årets avskrivningar på uppskrivet belopp", "-40 000", "-40 000"),
+        ("Utgående uppskrivningar", "360 000", "400 000"),
+        "",
+        ("Ingående avskrivningar", "-10 000", "-9 900"),
+        ("Årets avskrivningar", "-80 000", "-90 000"),
+        ("Utgående ackumulerade avskrivningar", "-90 000", "-99 900"),
+        "",
+        ("Redovisat värde", "770 000", "840 100"),
+    ])
+    _, res = _kor(tmp_path, _rr(_med_not(HAN, not7), -266_000, -262_000))
+    assert all("utanför" not in (k.get("orsak") or "") and "inte i ett block" not in (k.get("orsak") or "")
+               for k in _s10(res)), _s10(res)

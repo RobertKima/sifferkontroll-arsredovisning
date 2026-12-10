@@ -176,3 +176,42 @@ def test_textsidor_i_en_blandad_pdf_lases_ur_textlagret(tmp_path):
     assert [k for k in res["kontroller"] if k["status"] != "stammer"] == []
     assert {b["sida"] for b in res["belopp"] if b.get("avlast")} == {br}
     rapport.skriv(dok, res, tmp_path / "r.xlsx")
+
+
+def test_avbrott_i_ta_emot_tappar_ingen_last_lasning(tmp_path):
+    """En olåsbar läsning (inte UTF-8) avbryter körningen, men läsningen som redan låsts finns kvar i loggen och nästa
+    körning kraschar inte på den skrivskyddade kopian."""
+    txt = text("k2-testpaket", "arsredovisning_2026.txt")
+    pdf = skannad_pdf(txt, tmp_path / "ar.pdf")
+    inl = las(pdf)
+    mapp = avlasning.mapp_for(pdf)
+    upp = avlasning.forbered(inl, mapp)
+    forsta, andra = upp["sidor"][0], upp["sidor"][1]
+    (mapp / forsta["A"]).write_text("Rubrik | 1 000", encoding="utf-8")
+    (mapp / andra["A"]).write_bytes(b"\xff\xfe\xfa not utf-8")
+    with pytest.raises(UnicodeDecodeError):
+        avlasning.ta_emot(upp, mapp)
+    assert (forsta["sida"], "A") in avlasning.inlamnade(upp, mapp)
+    (mapp / andra["A"]).write_text("Annan rubrik | 2 000", encoding="utf-8")
+    avlasning.ta_emot(upp, mapp)
+    assert {(forsta["sida"], "A"), (andra["sida"], "A")} <= set(avlasning.inlamnade(upp, mapp))
+
+
+def test_olastad_men_skrivskyddad_kopia_ersatts_vid_ny_korning(tmp_path):
+    """Finns en skrivskyddad kopia i inlamnat/ som loggen inte känner till (körningen avbröts) ersätts den."""
+    import os
+    import stat
+
+    txt = text("k2-testpaket", "arsredovisning_2026.txt")
+    pdf = skannad_pdf(txt, tmp_path / "ar.pdf")
+    inl = las(pdf)
+    mapp = avlasning.mapp_for(pdf)
+    upp = avlasning.forbered(inl, mapp)
+    s = upp["sidor"][0]
+    kopia = mapp / avlasning.INLAMNAT / s["A"]
+    kopia.parent.mkdir(exist_ok=True)
+    kopia.write_text("gammal", encoding="utf-8")
+    os.chmod(kopia, stat.S_IREAD)
+    (mapp / s["A"]).write_text("Rubrik | 1 000", encoding="utf-8")
+    avlasning.ta_emot(upp, mapp)
+    assert (s["sida"], "A") in avlasning.inlamnade(upp, mapp)

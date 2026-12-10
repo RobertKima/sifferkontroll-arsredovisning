@@ -44,15 +44,21 @@ import re
 from ..namn import jamforelsenamn, namnnyckel
 from . import jamforelse
 from .enheter import tabellernas_enheter
-from .gemensamt import cell, dokumentets_ar, jamfor_celler, kolumn_for_ar, post
+from .gemensamt import cell, dokumentets_ar, jamfor_celler, kolumn_for_ar, kolumnens_ar, post
 
 INGAENDE = re.compile(r"^ingående\s+(?P<vad>.+)$")
 UTGAENDE = re.compile(r"^utgående\s+(?P<vad>.+)$")
 
 
+# Ingående och utgående moms är inkommande och utgående skatt, inget öppnings- och slutsaldo.
+INGEN_SALDORAD = re.compile(r"moms|mervärdes?skatt")
+
+
 def _slag(text):
     """("ing" | "utg", nyckel för X) för en rad "Ingående X" eller "Utgående X", annars None."""
     n = jamforelsenamn(text)
+    if INGEN_SALDORAD.search(n):
+        return None
     for slag, monster in (("ing", INGAENDE), ("utg", UTGAENDE)):
         m = monster.match(n)
         if m:
@@ -105,6 +111,16 @@ def _noter_i(dokument):
     return [grupper[n] for n in ordning]
 
 
+def _arskolumn(t, ar, lage):
+    """kolumn_for_ar, men bara när kolumnerna är år: har tabellen textrubriker utan årtal (Byggnader | Inventarier)
+    är kolumnerna kategorier, inte år, och läget säger ingenting om vilket år en kolumn avser."""
+    kol = t["kolumner"]
+    ki = kolumn_for_ar(t, ar, lage)
+    if ki is not None and not any(kolumnens_ar(k["namn"]) for k in kol) and any((k["namn"] or "").strip() for k in kol):
+        return None
+    return ki
+
+
 def _text(ing, utg, var):
     return f"{ing['text']}: mot {utg['text'].lower()} {var}"
 
@@ -113,7 +129,7 @@ def _inom_aret(dokument, ar, fg):
     ut = []
     for tabeller in _noter_i(dokument):
         for _, (a, t, ri), (ua, ut_t, ru) in par_i_noten(tabeller):
-            ki, ku = kolumn_for_ar(t, ar, 0), kolumn_for_ar(ut_t, fg, 1)
+            ki, ku = _arskolumn(t, ar, 0), _arskolumn(ut_t, fg, 1)
             if ki is None or ku is None:
                 continue
             ci, cu = cell(ri, ki), cell(ru, ku)
@@ -153,7 +169,7 @@ def _mot_fjolaret(dokument, fjolar, ar, fg):
         for x, (a, t, ri), _ in par:
             n = sedda.get(x, 0)
             sedda[x] = n + 1
-            ki = kolumn_for_ar(t, ar, 0)
+            ki = _arskolumn(t, ar, 0)
             if ki is None or cell(ri, ki)[0] == "tom":
                 continue
             kandidater = fg_utg.get(x, [])
@@ -167,7 +183,7 @@ def _mot_fjolaret(dokument, fjolar, ar, fg):
                 ut.append(dict(p, status="kan_ej_kontrolleras", orsak=orsak))
                 continue
             fa, ft, fr = kandidater[n]
-            kf = kolumn_for_ar(ft, fg, 0)
+            kf = _arskolumn(ft, fg, 0)
             if kf is None:
                 continue
             if cell(fr, kf)[0] == "tom":

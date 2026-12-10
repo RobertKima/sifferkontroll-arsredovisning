@@ -117,3 +117,25 @@ def test_excelutkast(tmp_path):
     # Raden hänvisar till not 2, som inte finns i utkastet: avviker (beslut 2026-12-10).
     assert {(k["kontroll"], k["status"]) for k in res["kontroller"] if k["kontroll"] != "S1"} == {
         ("S4", "avviker")}
+
+
+def test_saknad_not_pa_olast_sida_kan_inte_kontrolleras(tmp_path):
+    """Noten kan stå på en skannad sida som inte kunde läsas: då går det inte att säga att den saknas."""
+    from openpyxl import Workbook
+
+    from sifferkontroll import kontroller
+
+    wb = Workbook()
+    ws = wb.active
+    for rad in [["Resultaträkning"], ["Belopp i kr", "Not", "2026", "2025"],
+                ["Nettoomsättning", None, 1000000, 900000], ["Övriga externa kostnader", 2, -400000, -380000],
+                ["Rörelseresultat", None, 600000, 520000]]:
+        ws.append(rad)
+    p = tmp_path / "utkast.xlsx"
+    wb.save(p)
+    dok = konvertera(las(p))
+    dok["skannade_sidor"] = [3]
+    res = kontroller.kor(dok)
+    s4 = [k for k in res["kontroller"] if k["kontroll"] == "S4"]
+    assert s4 and {k["status"] for k in s4} == {"kan_ej_kontrolleras"}, s4
+    assert all("kan stå på en sida som inte kunde läsas" in k["orsak"] for k in s4)

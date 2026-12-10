@@ -87,6 +87,7 @@ GRANS = re.compile(r"^(?:ingående|utgående|summa|redovisat värde|bokfört vä
 UPPSKRIVET = r"(?: på (?:uppskrivet belopp|uppskrivna belopp|uppskrivningar|uppskrivna tillgångar))"
 ARETS_AV = re.compile(rf"^årets avskrivning(?:ar)?(?: enligt plan)?{UPPSKRIVET}?$")
 ARETS_AV_UPPSKRIVET = re.compile(rf"^årets avskrivning(?:ar)?(?: enligt plan)?{UPPSKRIVET}$")
+UPPSKRIVNINGSBLOCK = re.compile(r"^(?:ingående|utgående) (?:ackumulerade )?uppskrivning")
 BARA_AV = re.compile(r"^avskrivning(?:ar)?(?: enligt plan)?$")
 ARETS_NED = re.compile(r"^årets nedskrivning(?:ar)?$")
 BARA_NED = re.compile(r"^nedskrivning(?:ar)?$")
@@ -166,6 +167,8 @@ def _notens_rader(rader):
             if ARETS_AV_UPPSKRIVET.match(n) and start and UTGAENDE.match(start):
                 # "Årets avskrivningar på uppskrivet belopp" står ofta under utgående ackumulerade avskrivningar
                 i_block.append((*x, "av"))
+            elif ARETS_AV_UPPSKRIVET.match(n) and start and UPPSKRIVNINGSBLOCK.match(start):
+                continue  # rad i ett block för uppskrivningar: ingen avskrivning av anskaffningsvärdet, som före issue #75
             elif ARETS_AV.match(n) or ARETS_NED.match(n) or ARETS_AVNED.match(n):
                 utanfor.append(x)
 

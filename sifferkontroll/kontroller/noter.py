@@ -264,12 +264,17 @@ def _valj(jamforda, grupp, nr, storre=()):
                       "motsvarar posten")
 
 
-def _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, enheter):
+def _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, enheter, olasta=False):
     """S4 för posten r mot not nr i ett års kolumn. [] när posten saknar belopp det året."""
     ki = kolumn_for_ar(t, artal, lage)
     if ki is None or cell(r, ki)[0] == "tom":
         return []
     tecken_fritt = a["typ"] == "resultatrakning"
+    if nr not in rubriker and olasta:
+        # Noten kan stå på en sida som programmet inte kunde läsa: då går det inte att säga att den saknas.
+        return [dict(post("S4", a, t, r, ki, text=f"{r['text']} mot not {nr}"), status="kan_ej_kontrolleras",
+                     beraknat=None, differens=None,
+                     orsak=f"raden hänvisar till not {nr}, som inte hittades; noten kan stå på en sida som inte kunde läsas")]
     if nr not in rubriker:
         # En hänvisning till en not som inte finns är ett fel i årsredovisningen, inte något kontrollen saknar
         # (beslut 2026-12-10, efter körning mot testbank med facit): avviker, med skälet.
@@ -310,7 +315,8 @@ def _kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker, enheter, f
     if nr in flera:
         return []  # Skulder som avser flera poster: prövas av flera_poster
     return [p for artal, lage in ((ar, 0), (fg, 1))
-            for p in _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, enheter)]
+            for p in _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, enheter,
+                                     bool(dokument.get("skannade_sidor")))]
 
 
 def _var(t, r):
@@ -324,7 +330,7 @@ def _uppraknat(namn):
     return namn[0] if len(namn) == 1 else ", ".join(namn[:-1]) + " och " + namn[-1]
 
 
-def _flera_rader(ar, fg, nr, rader, noter, rubriker, notens):
+def _flera_rader(ar, fg, nr, rader, noter, rubriker, notens, olasta=False):
     """S4 när notnumret står på flera rader i balansräkningen (issue #24) eller i resultaträkningen (issue #27),
     år för år.
 
@@ -346,7 +352,7 @@ def _flera_rader(ar, fg, nr, rader, noter, rubriker, notens):
     samma = tecken_fritt or len({namnnyckel(r["text"]) for _, _, r in rader}) == 1
     ut = []
     for artal, lage in ((ar, 0), (fg, 1)):
-        var_for_sig = [_kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, notens) for a, t, r in rader]
+        var_for_sig = [_kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, notens, olasta) for a, t, r in rader]
         med = [(a, t, r, kolumn_for_ar(t, artal, lage)) for a, t, r in rader]
         med = [(a, t, r, ki) for a, t, r, ki in med if ki is not None and cell(r, ki)[0] != "tom"]
         if len(med) < 2:
@@ -510,7 +516,7 @@ def kontrollera(dokument):
     enheter = _notens_enheter(dokument, ar, fg, noter, flera, samlade)
     ut = []
     for (typ, nr), rader in samlade.items():
-        ut.extend(_flera_rader(ar, fg, nr, rader, noter, rubriker, enheter))
+        ut.extend(_flera_rader(ar, fg, nr, rader, noter, rubriker, enheter, bool(dokument.get("skannade_sidor"))))
     for a in dokument["avsnitt"]:
         if a["typ"] not in ("resultatrakning", "balansrakning"):
             continue
