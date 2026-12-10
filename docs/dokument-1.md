@@ -17,6 +17,7 @@ rad. Ett belopp som inte går att tolka säkert får `osaker: true` och en varni
 | `enhet` | dokumentets enhet: `kr`, `tkr` eller `mkr` ("Om inte annat särskilt anges ...") |
 | `lagningar` | vad inläsningen lagade i pdf:ens textlager (formulärsidor, felkodade å/ä/ö, stämplar) och vad den tog bort (sidnummer, sidhuvud och sidfot som upprepas på minst hälften av sidorna) |
 | `skannade_sidor` | sidor som bara är bild och inte kunde läsas |
+| `avbrott` | `null`, eller `{efter_sida, forsta_avskuren, avskurna_sidor, ej_lasta_sidor, avkortad_sida, text}` när avläsningen avbröts efter underskrifterna (issue #60): sidorna efter dem, till exempel en efterhängd revisionsberättelse eller signeringstjänstens logg, är inte inlästa. `text` visas i rapporten och utskriften. `ej_lasta_sidor` är skannade sidor som kapades utan att kunna ses |
 | `avsnitt` | årsredovisningens delar i ordning, se nedan |
 | `varningar` | `{sida, text}` för sådant som inte kunde läsas säkert |
 
@@ -68,7 +69,8 @@ ligger nära varandra är samma kolumn (kolumner som flyttar sig lite mellan sid
 under rubriken Not är notkolumnen.
 
 Kolumnrubriker i text (eget kapital-tabellens Aktiekapital, Fritt eget kapital, Totalt eget kapital) kan stå på två
-rader och vara avstavade ("Aktie-" / "kapital" blir "Aktiekapital"). En rubrikrad som börjar längre in än 20 tecken
+eller tre rader, höger-, vänster- eller centrerade, och vara avstavade ("Aktie-" / "kapital" blir "Aktiekapital").
+Delarna förs samman efter lägena (issue #63); en kolumn kan ha text på bara en av raderna ("Totalt"). En rubrikrad som börjar längre in än 20 tecken
 har ingen etikett till vänster, så att också dess första fält är en kolumnrubrik (högerställda rubriker utan "Belopp i
 kr" före, issue #40). Rubrikerna räknas och tar kolumnerna i ordning när de är lika många som beloppen på de
 fullständiga raderna; annars får kolumnerna `namn: null` och inget belopp prövas mot fel kolumn.

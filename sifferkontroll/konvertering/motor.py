@@ -10,10 +10,12 @@ och motorn skriver en varning. Formatet beskrivs i docs/dokument-1.md.
 """
 import re
 from collections import defaultdict
+from itertools import combinations
 
 from ..belopp import normalisera_namn
 from .avsnitt import TABELLDELAR, ar_ort_och_datum, avsnittstyp, notrubrik
 from .rader import ETIKETT_I_HUVUD, HUVUD_INDRAG, Falt, Rad, ar_kolumnhuvud, tolka_rad
+from .underskrifter import avbryt
 
 SCHEMA = "dokument/1"
 KLUSTERGRANS = 3  # tecken: högerkanter närmare än så är samma kolumn
@@ -109,6 +111,8 @@ def _rakenskapsar(forsta, alla):
     """{"start", "slut"} ur ett datumspann, eller {"start": None, "slut": None, "ar": 2026} när räkenskapsåret bara
     anges som årtal ("räkenskapsåret 2026"). Årtalet söks först på försättsbladet, därefter i hela texten, och
     godtas bara om det är ett enda: ett jämförelseår i löptexten ska inte styra."""
+    # Datum skrivs i en del pdf:er med hårt bindestreck (U+2011) eller minustecken i stället för bindestreck.
+    forsta, alla = (re.sub("[\u2010\u2011\u2012\u2212]", "-", x) for x in (forsta, alla))
     rar = re.search(r"räkenskapsåret\s+(\d{4}-\d\d-\d\d)\s*[–—-]+\s*(\d{4}-\d\d-\d\d)", alla, re.I)
     if rar:
         return {"start": rar.group(1), "slut": rar.group(2)}
@@ -124,7 +128,9 @@ def _rakenskapsar(forsta, alla):
 def _metadata(sidor, sidhuvuden=()):
     alla = " ".join(" ".join(r.split()) for _, rader in sidor for r in rader)
     forsta = " ".join(" ".join(r.split()) for _, rader in sidor[:1] for r in rader)
-    orgnr = re.search(r"\b(\d{6}-\d{4})\b", forsta) or re.search(r"\b(\d{6}-\d{4})\b", alla)
+    huvuden = " ".join(" ".join(h.split()) for h in sidhuvuden or ())  # organisationsnumret kan bara stå i sidhuvudet
+    orgnr = (re.search(r"\b(\d{6}-\d{4})\b", forsta) or re.search(r"\b(\d{6}-\d{4})\b", huvuden)
+             or re.search(r"\b(\d{6}-\d{4})\b", alla))
     bolag = _bolagsnamn([" ".join(r.split()) for _, rader in sidor[:1] for r in rader if r.strip()], sidhuvuden)
     return {
         "bolag": bolag,
@@ -216,15 +222,33 @@ def _ar_lopande_text(r):
     return len(et) > 90 or (et[-1:] in ".:;" and len(et.split()) >= 4) or (len(et.split()) >= 9)
 
 
-def _fortsatt_huvud(r, forra):
-    """Andra raden i en kolumnrubrik som bryts ("Aktie-" / "kapital", "Balanserat" / "resultat"): bara text, ingen
-    etikett till vänster, och varje fält står under ett fält i raden ovanför."""
+def _fortsatt_huvud(r, huvud):
+    """En senare rad i en kolumnrubrik som bryts ("Aktie-" / "kapital", "Upp-" / "skrivnings-" / "fond"): bara
+    text, ingen etikett till vänster, och varje fält står under ett fält på någon av rubrikraderna ovanför (inte
+    nödvändigtvis den närmaste: en kolumn kan ha text på första och tredje raden men inte på andra)."""
     if r.tom or r.beloppsfalt or not r.falt or any(f.typ != "text" for f in r.falt):
         return False
     if r.falt[0].start < HUVUD_INDRAG or any(len(f.text) > 30 for f in r.falt):
         return False
-    ovan = [f for f in forra.falt if f.start >= HUVUD_INDRAG or f is not forra.falt[0]]
+    ovan = [f for forra in huvud for f in forra.falt if f.start >= HUVUD_INDRAG or f is not forra.falt[0]]
     return bool(ovan) and all(any(f.start <= o.slut + 2 and o.start <= f.slut + 2 for o in ovan) for f in r.falt)
+
+
+def _rubrikrad_ovanfor(r, huvud):
+    """Raden direkt ovanför kolumnhuvudet är en första rubrikrad som bara en eller ett par kolumner använder
+    (bottenjusterade rubriker: "Belopp i tkr        Balan-" över "Aktie-   Reserv-   serat"). Den känns inte igen
+    som kolumnhuvud på egen hand, eftersom den har för få rubriker. Den hör till huvudet när den står på raden
+    direkt ovanför, bara har text, och varje fält utom en etikett längst till vänster står inom huvudets bredd, från
+    första rubrikens vänsterkant till sista rubrikens högerkant (issue #63)."""
+    if (r.sida, r.radnr + 1) != (huvud.sida, huvud.radnr) or r.tom or r.beloppsfalt:
+        return False
+    if any(f.typ != "text" or len(f.text) > 30 for f in r.falt):
+        return False
+    falt = r.falt[1:] if r.falt[0].start < HUVUD_INDRAG else r.falt
+    if not falt or (falt is not r.falt and not ETIKETT_FORE_RUBRIKER.match(r.falt[0].text)):
+        return False
+    under = [f for f in huvud.falt if f.typ == "text" and f.start >= HUVUD_INDRAG]
+    return bool(under) and all(under[0].start - 2 <= f.start and f.slut <= under[-1].slut + 2 for f in falt)
 
 
 def _rubrik_med_arskolumner(r):
@@ -302,7 +326,7 @@ def _gruppera(avsnitt):
                 and (r.sida, r.radnr - 1) == cur.get("notrad")):
             cur["rubrik"] = f"{cur['rubrik']} {r.falt[0].text}"  # notrubriken fortsätter på nästa rad
             continue
-        if (huvud_senast and cur is not None and cur["huvud"] and _fortsatt_huvud(r, cur["huvud"][-1])) or \
+        if (huvud_senast and cur is not None and cur["huvud"] and _fortsatt_huvud(r, cur["huvud"])) or \
                 ar_kolumnhuvud(r, ar_avsnittsrubrik=bool(avsnittstyp(r.falt[0].text if r.falt else ""))):
             if cur is not None and huvud_senast:
                 cur["huvud"].append(r)
@@ -313,6 +337,8 @@ def _gruppera(avsnitt):
             else:
                 cur = _ny_tabell()
                 cur["huvud"].append(r)
+                if vantande and _rubrikrad_ovanfor(vantande[-1], r):
+                    cur["huvud"].insert(0, vantande.pop())
                 cur["fore"] = vantande
                 tabeller.append(cur)
                 vantande = []
@@ -453,13 +479,44 @@ def _ordna_mot_arsrubriker(rader, notade, antal, notlage=None):
             for i, f in enumerate(falt):
                 placering[id(f)] = i
             continue
+        radens_osakra = []
         for f in falt:
             i = min(range(antal), key=lambda k: abs(referenser[k] - f.slut))
             placering[id(f)] = i
             avstand = sorted(abs(r - f.slut) for r in referenser)
             if avstand[0] > granss or (len(avstand) > 1 and avstand[0] == avstand[1]):
-                osakra.append(f)  # går inte att skilja från grannkolumnen
+                radens_osakra.append(f)  # går inte att skilja från grannkolumnen
+        if radens_osakra:
+            forskjutna = _forskjuten_rad(falt, referenser)
+            if forskjutna is not None:
+                for f, i in zip(falt, forskjutna):
+                    placering[id(f)] = i
+                    f.forskjuten = True
+                continue
+        osakra.extend(radens_osakra)
     return placering, referenser, osakra
+
+
+FORSKJUTNING_TOLERANS = 1  # tecken
+
+
+def _forskjuten_rad(falt, referenser):
+    """Kolumnerna för en rad som står förskjuten i sidled, eller None.
+
+    En del pdf:er lägger en rad (pilotfynd: Årets resultat i eget kapital-tabellen) ett fast antal tecken vid sidan
+    av tabellens övriga rader, så att varje belopp hamnar mellan två kolumner. Har raden minst två belopp och
+    avstånden mellan dem är desamma som mellan en enda följd av kolumner, är det förskjutningen och inte kolumnerna
+    som skiljer, och beloppen hör till de kolumnerna. Ett ensamt belopp säger inget om förskjutningen, och passar
+    flera följder av kolumner lika bra går det inte att avgöra: då står beloppen kvar som osäkra."""
+    n = len(falt)
+    if n < 2 or n > len(referenser):
+        return None
+    traffar = []
+    for kolumner in combinations(range(len(referenser)), n):
+        skift = [referenser[k] - f.slut for k, f in zip(kolumner, falt)]
+        if max(skift) - min(skift) <= FORSKJUTNING_TOLERANS:
+            traffar.append(kolumner)
+    return traffar[0] if len(traffar) == 1 else None
 
 
 def _ar_notfalt(f):
@@ -492,7 +549,7 @@ def _kolumner(tabell, avsnittstyp_):
     lagen = [sum(p[0] for p in g) / len(g) for g in beloppsgrupper]
     notade = {id(p[2]) for p in grupper[notgrupp]} if notgrupp is not None else set()
     rubriker = _textrubriker(huvud)
-    if rubriker:
+    if rubriker is not None:
         return _kolumner_med_textrubriker(rader, grupper, notgrupp, beloppsgrupper, lagen, notade, notlage, rubriker)
     # Klustringen gav fler kolumner än tabellen har: högerkanterna går inte att lita på, och ordningen på raden
     # får avgöra i stället (issue #17).
@@ -556,14 +613,33 @@ def _kolumner_med_textrubriker(rader, grupper, notgrupp, beloppsgrupper, lagen, 
     return kolumner, placering, notgrupp is not None
 
 
+OKLAR = []  # huvudet har textrubriker, men de går inte att föra samman till kolumner säkert
+
+
 def _textrubriker(huvud):
     """Kolumnrubrikerna från vänster när huvudet namnger kolumnerna med text, ihopslagna över raderna
-    ("Aktie-" / "kapital" = "Aktiekapital", "To" / "talt"). Varje fält på en senare rad paras med det fält ovanför
-    som det står under. None när huvudet namnger åren, inte har textrubriker, eller när en del på en senare rad
-    inte står under exakt ett fält ovanför (då går rubrikerna inte att räkna säkert)."""
+    ("Aktie-" / "kapital" = "Aktiekapital", "To" / "talt", "Upp-" / "skrivnings-" / "fond").
+
+    Sammanfogningen bygger bara på fältens lägen, inte på antalet kolumner eller på enskilda ord (issue #63):
+
+    1. Alla rubrikfält, på alla rader, läggs på en tallinje. Fält som överlappar eller nuddar varandra bildar ett
+       block; mellan två block står bara mellanslag på alla rader. Två grannblock med text på olika rader slås
+       ihop när de står närmast varandra (`_sla_ihop_block`): "Reserv-" vänsterställt och "fond" högerställt.
+    2. Har ingen rad mer än ett fält i blocket är blocket en kolumn, och fälten slås ihop uppifrån och ned. Det
+       klarar höger-, vänster- och centrerade rubriker, avstavning, och kolumner där bara en rad har text.
+    3. Har någon rad flera fält i blocket (rubrikerna står tätt, och ett ord på en rad når in under grannens ord)
+       är den första raden med flest fält ankare: varje annat fält går till den ankarrubrik det överlappar mest,
+       och vid lika överlapp till den vars kant eller mitt det står närmast. Ett fält ovanför ankarraden som
+       sträcker sig över flera ankarrubriker är en grupprubrik ("Bundet eget kapital") och hör inte till någon
+       kolumn.
+
+    Returnerar None när huvudet inte har textrubriker (det namnger åren, har belopp, eller färre än två
+    kolumner), och OKLAR när rubrikerna inte går att föra samman säkert: två fält på samma rad som hör till samma
+    ankare, ett fält som står lika nära två ankare, eller ett fält under ankarraden som spänner över flera. Då får
+    kolumnerna inga namn hellre än fel namn."""
     if len(_arsrubriker(huvud)) >= 2:
         return None
-    kolumner = None
+    rader = []
     for h in huvud:
         falt = [f for f in h.falt if f.typ == "text"]
         if falt and falt[0] is h.falt[0] and (avsnittstyp(falt[0].text)
@@ -573,21 +649,99 @@ def _textrubriker(huvud):
             continue
         if any(f.typ != "text" and not (f.typ == "period" and ETIKETT_I_HUVUD.match(f.text)) for f in h.falt):
             return None  # år, datum eller belopp i huvudet: inte en tabell med textrubriker
-        if kolumner is None:
-            kolumner = [[f.start, f.slut, [f.text]] for f in falt]
-            continue
-        tagna = set()
-        for f in falt:
-            under = [i for i, (a, b, _) in enumerate(kolumner) if f.start <= b + 1 and a <= f.slut + 1]
-            if len(under) != 1 or under[0] in tagna:
-                return None
-            k = kolumner[under[0]]
-            tagna.add(under[0])
-            k[0], k[1] = min(k[0], f.start), max(k[1], f.slut)
-            k[2].append(f.text)
-    if not kolumner or len(kolumner) < 2:
+        rader.append(falt)
+    if not rader:
         return None
-    return [_sla_ihop(k[2]) for k in kolumner]
+    alla = sorted(((f.start, ri, f) for ri, falt in enumerate(rader) for f in falt), key=lambda x: (x[0], x[1]))
+    block = []
+    for _, ri, f in alla:
+        if block and f.start <= block[-1][0] + 1:
+            block[-1][0] = max(block[-1][0], f.slut)
+            block[-1][1].append((ri, f))
+        else:
+            block.append([f.slut, [(ri, f)]])
+    block = _sla_ihop_block([falt for _, falt in block])
+    kolumner = []
+    for falt in block:
+        per_rad = defaultdict(list)
+        for ri, f in falt:
+            per_rad[ri].append(f)
+        flest = max(len(v) for v in per_rad.values())
+        if flest == 1:
+            kolumner.append([per_rad[ri][0].text for ri in sorted(per_rad)])
+            continue
+        delade = _dela_block(per_rad, flest)
+        if delade is None:
+            return OKLAR
+        kolumner.extend(delade)
+    if len(kolumner) < 2:
+        return None
+    return [_sla_ihop(k) for k in kolumner]
+
+
+def _sla_ihop_block(block):
+    """Två grannblock som har text på olika rader och en rad var på sin höjd är samma kolumn när raderna inte når
+    varandra ("Reserv-" vänsterställt, "fond" högerställt på raden under). Paren tas efter avståndet, minst först,
+    och ett block slås bara ihop med den granne som står närmast av dem det kan slås ihop med."""
+    def rader(b):
+        return [ri for ri, _ in b]
+
+    def enkel(b):
+        return len(rader(b)) == len(set(rader(b)))
+
+    while True:
+        par = []
+        for i in range(len(block) - 1):
+            a, b = block[i], block[i + 1]
+            if enkel(a) and enkel(b) and not set(rader(a)) & set(rader(b)):
+                gap = min(f.start for _, f in b) - max(f.slut for _, f in a)
+                par.append((gap, i))
+        if not par:
+            return block
+        gap_for = defaultdict(list)
+        for gap, i in par:
+            gap_for[i].append(gap)
+            gap_for[i + 1].append(gap)
+        val = next(((gap, i) for gap, i in sorted(par)
+                    if gap == min(gap_for[i]) == min(gap_for[i + 1])
+                    and sorted(gap_for[i]).count(gap) == 1 and sorted(gap_for[i + 1]).count(gap) == 1), None)
+        if val is None:
+            return block
+        i = val[1]
+        block[i:i + 2] = [block[i] + block[i + 1]]
+
+
+def _overlapp(a, b):
+    return max(0, min(a.slut, b.slut) - max(a.start, b.start))
+
+
+def _dela_block(per_rad, flest):
+    """Ett block där någon rad har flera fält: [[delar uppifrån och ned]] per ankarrubrik, eller None."""
+    ankarrad = min(ri for ri, v in per_rad.items() if len(v) == flest)
+    ankare = sorted(per_rad[ankarrad], key=lambda f: f.start)
+    delar = [[] for _ in ankare]
+    for ri in sorted(per_rad):
+        tagna = set()
+        for f in sorted(per_rad[ri], key=lambda f: f.start):
+            if ri == ankarrad:
+                j = ankare.index(f)
+            else:
+                ov = [_overlapp(f, a) for a in ankare]
+                if sum(1 for x in ov if x > 0) >= 2 and min(x for x in ov if x > 0) >= 2:
+                    if ri < ankarrad:
+                        continue  # grupprubrik över flera kolumner
+                    return None
+                naerhet = [min(abs(f.start - a.start), abs(f.slut - a.slut),
+                               abs((f.start + f.slut) - (a.start + a.slut)) / 2) for a in ankare]
+                rang = sorted(range(len(ankare)), key=lambda k: (-ov[k], naerhet[k]))
+                if len(rang) > 1 and (ov[rang[0]], naerhet[rang[0]]) == (ov[rang[1]], naerhet[rang[1]]):
+                    return None  # lika nära två rubriker
+                j = rang[0]
+            if j in tagna:
+                return None  # två fält på samma rad under samma rubrik
+            tagna.add(j)
+            delar[j].append(f.text)
+    return delar
 
 
 def _kolumnnamn(huvud, lagen):
@@ -685,7 +839,9 @@ def _rad_ut(r, placering, nr):
 
 
 def konvertera(inlast):
-    """Inläst årsredovisning (inlasning.Inlast) till ett dokument/1 som dict."""
+    """Inläst årsredovisning (inlasning.Inlast) till ett dokument/1 som dict. Sidorna efter underskrifterna läses
+    inte (underskrifter.py)."""
+    inlast = avbryt(inlast)
     rader = [tolka_rad(sida, i, ra) for sida, lines in inlast.sidor for i, ra in enumerate(lines, start=1)]
     meta = _metadata(inlast.sidor, inlast.sidhuvuden)
     rader = _skarva_etiketter(rader)
@@ -705,6 +861,11 @@ def konvertera(inlast):
                     if c["osaker"]:
                         varningar.append({"sida": ru["sida"], "text": f"Beloppet {c['text']!r} på raden "
                                           f"{ru['text']!r} kunde inte tolkas säkert."})
+            for r, ru in zip(t["rader"], rad_ut):
+                if any(getattr(f, "forskjuten", False) for f in r.beloppsfalt):
+                    varningar.append({"sida": ru["sida"], "text": f"Raden {ru['text']!r} står förskjuten i sidled "
+                                      "i filen. Beloppen är placerade i kolumnerna efter avstånden mellan dem; "
+                                      "jämför raden med sidbilden."})
             enhet_, enhet_kalla = _tabellens_enhet(t, a, meta["enhet"])
             tab_ut.append({"id": f"t{tnr}", "rubrik": t["rubrik"], "not": t["not"],
                            "enhet": enhet_, "enhet_kalla": enhet_kalla, "notkolumn": har_not,
@@ -723,4 +884,4 @@ def konvertera(inlast):
         avsnitt_ut.append(del_ut)
     return {"schema": SCHEMA, "kalla": inlast.kalla, "format": inlast.format, **meta,
             "lagningar": inlast.lagningar, "skannade_sidor": inlast.skannade_sidor,
-            "avsnitt": avsnitt_ut, "varningar": varningar}
+            "avbrott": inlast.avbrott, "avsnitt": avsnitt_ut, "varningar": varningar}

@@ -33,6 +33,7 @@ class Inlast:
     lagningar: list = field(default_factory=list)  # vad som lagades i textlagret, en rad per sak
     skannade_sidor: list = field(default_factory=list)
     sidhuvuden: list = field(default_factory=list)  # texten i sidhuvudet som rensningen tog bort (bolagsnamnet)
+    avbrott: dict = None  # satt när avläsningen avbröts efter underskrifterna (konvertering/underskrifter.py)
 
 
 def _rader(text):

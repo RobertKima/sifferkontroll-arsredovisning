@@ -9,7 +9,8 @@
 
 - resultat- och balansräkningen: jämförelsekolumnen mot fjolårets årskolumn;
 - noterna: noterna paras på rubrik (numret kan ändras mellan åren), raderna på namn;
-- flerårsöversikten: varje äldre år mot samma år i fjolårets översikt;
+- flerårsöversikten: varje år som är äldre än räkenskapsåret och som också står i fjolårets översikt, mot samma år och
+  rad där (issue #62, se _flerar). Ett år som bara står i den ena översikten jämförs inte och får ingen anmärkning;
 - eget kapital: årets ingång mot fjolårets utgång, kolumn för kolumn.
 
 Står fjolårets årsredovisning i en annan enhet än årets räknas jämförelsetalen om (se _enheterna, issue #50).
@@ -84,12 +85,13 @@ def _rader(dokument, typ, tabeller=None):
     return ut
 
 
-def para(ar_rader, fg_rader):
-    """Indexpar (i, j) mellan årets och fjolårets rader. Bara säkra par."""
+def para(ar_rader, fg_rader, nyckel=namnnyckel):
+    """Indexpar (i, j) mellan årets och fjolårets rader. Bara säkra par. nyckel ger namnet som raderna paras på
+    (flerårsöversikten har några egna omskrivningar, se _flerarsnyckel)."""
     def grupper(rader):
         g = {}
         for i, x in enumerate(rader):
-            g.setdefault(namnnyckel(x[2]["text"]), []).append(i)
+            g.setdefault(nyckel(x[2]["text"]), []).append(i)
         return g
 
     ga, gf = grupper(ar_rader), grupper(fg_rader)
@@ -158,18 +160,18 @@ def _enheterna(t, ft, enh):
     return dict(t, enhet=ea), dict(ft, enhet=ef), "; ".join(anm) or None, None
 
 
-def _jamfor_rad(x, k_a, y, k_f, tecken_fritt, vad, enh):
+def _jamfor_rad(x, k_a, y, k_f, tecken_fritt, vad, enh, beskrivning=None):
     a, t, r, _ = x
     fa, ft, fr, _ = y
     c_a, c_f = cell(r, k_a), cell(fr, k_f)
-    p = post("S8", a, t, r, k_a, text=f"{_etikett(r)}: jämförelsetal mot fjolårets {vad}",
+    p = post("S8", a, t, r, k_a, text=f"{_etikett(r)}: {beskrivning or 'jämförelsetal mot fjolårets ' + vad}",
              fjolar=_fjolref(fa, ft, fr, k_f), jamfort_med=f"fjolårets {vad}")
     if c_a[0] == "osaker" or c_f[0] == "osaker":
         return dict(p, status="kan_ej_kontrolleras", orsak="ett av beloppen kunde inte läsas säkert")
     va = c_a[1] if c_a[0] == "varde" else 0
     vf = c_f[1] if c_f[0] == "varde" else 0
     p["angivet"] = va
-    belopp = ar_belopp(r["text"], va, vf) and radens_belopp_ar_kronor(r) and radens_belopp_ar_kronor(fr)
+    belopp = ar_belopp(r["text"], va, vf, oversikt=a["typ"] == "flerarsoversikt") and radens_belopp_ar_kronor(r) and radens_belopp_ar_kronor(fr)
     anm = None
     if belopp:
         t, ft, anm, orsak = _enheterna(t, ft, enh)
@@ -212,10 +214,13 @@ DEL_UTAN_FJOL = ("raden är en del av posten och finns inte i {var}; "
                  "0 i jämförelsekolumnen kan inte stämmas av mot fjolåret")
 
 
-def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, enh, saknas_fg=True, notrubrik=None):
+def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, enh, saknas_fg=True, notrubrik=None,
+                  nyckel=namnnyckel, beskrivning=None, anmarkning=None):
     """Para raderna och jämför. kol_a(tabell) och kol_f(tabell) ger kolumnen för jämförelseåret. notrubrik anges
-    för en not: en rad som bara är en del av posten blir då inte grön av att 0 saknas i fjol (issue #7)."""
-    par = dict(para(ar_rader, fg_rader))
+    för en not: en rad som bara är en del av posten blir då inte grön av att 0 saknas i fjol (issue #7). nyckel ger
+    namnet som raderna paras på, beskrivning vad som jämförs ("2023 mot samma år i fjolårets flerårsöversikt") och
+    anmarkning läggs till varje jämförelse som gick att göra."""
+    par = dict(para(ar_rader, fg_rader, nyckel))
     parade_f = set(par.values())
     oparade = _oparade_fg(fg_rader, parade_f, kol_f)
     for i, x in enumerate(ar_rader):
@@ -231,11 +236,14 @@ def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, enh, 
             k_f = kol_f(y[1])
             if k_f is None:
                 continue
-            ut.append(_jamfor_rad(x, k_a, y, k_f, tecken_fritt, vad, enh))
+            p = _jamfor_rad(x, k_a, y, k_f, tecken_fritt, vad, enh, beskrivning)
+            if anmarkning and p["status"] != "kan_ej_kontrolleras":
+                p["anmarkning"] = f"{p['anmarkning']}; {anmarkning}" if p.get("anmarkning") else anmarkning
+            ut.append(p)
             continue
         if _ensam_summarad(t, r):
             continue  # summaraden finns inte i fjol; raderna den summerar jämförs var för sig
-        p = post("S8", a, t, r, k_a, text=f"{_etikett(r)}: jämförelsetal mot fjolårets {vad}",
+        p = post("S8", a, t, r, k_a, text=f"{_etikett(r)}: {beskrivning or 'jämförelsetal mot fjolårets ' + vad}",
                  jamfort_med=f"fjolårets {vad}")
         if c[0] == "varde" and c[1] == 0 and notrubrik is not None and _ar_del(r["text"], notrubrik):
             ut.append(dict(p, status="kan_ej_kontrolleras", orsak=DEL_UTAN_FJOL.format(var=f"fjolårets {vad}")))
@@ -249,8 +257,15 @@ def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, enh, 
                            orsak=f"raden finns inte under samma namn i fjolårets {vad}, och där finns rader med "
                                  f"belopp som inte kunde paras: {namn}; 0 kan vara samma post under ett nytt namn"))
         else:
-            ut.append(dict(p, status="kan_ej_kontrolleras",
-                           orsak=f"raden finns inte i fjolårets {vad} (eller kan inte paras säkert)"))
+            orsak = f"raden finns inte i fjolårets {vad} (eller kan inte paras säkert)"
+            ovriga = [y[2]["text"] for j, y in enumerate(fg_rader) if j not in parade_f and kol_f(y[1]) is not None
+                      and cell(y[2], kol_f(y[1]))[0] == "varde"]
+            if nyckel is not namnnyckel and ovriga:
+                # flerårsöversikten: namnge fjolårets rader som inte kunde paras, så att ett namnbyte syns (issue #62)
+                namn = ", ".join(dict.fromkeys(ovriga))
+                orsak = (f"raden finns inte under samma namn i fjolårets {vad}; där finns rader som inte kunde paras "
+                         f"säkert: {namn}")
+            ut.append(dict(p, status="kan_ej_kontrolleras", orsak=orsak))
     if not saknas_fg:
         return
     for (fa, ft, fr, _), k_f, v in oparade:
@@ -347,26 +362,99 @@ def _jamfor_noter(dok, fjol, fg, ut, enh):
                                     "noten finns i fjolårets årsredovisning men inte i årets", avsnittstyp="noter"))
 
 
+# ---------- flerårsöversikten (issue #62) ----------
+#
+# Varje år i årets flerårsöversikt som är äldre än räkenskapsåret och som också står i fjolårets översikt jämförs med
+# samma år och rad där. Jämförelseåret prövas också mot räkningarna (S6); de äldre åren prövas bara här. Ett år som
+# bara står i den ena översikten jämförs inte och får ingen anmärkning.
+#
+# Kolumnerna knyts till år genom kolumnrubriken. En översikt som delas i flera tabeller (årsrubriken upprepas efter en
+# sidbrytning eller före nyckeltalen) läses som en: raderna i alla tabellerna paras med varandra, och varje rad
+# jämförs i den kolumn som har året i sin egen tabell. Har en översikt inga årsrubriker alls läses kolumnerna i
+# ordning med räkenskapsåret först, som i övriga kontroller, och kommentaren säger det. Ett år som står i två
+# kolumner i samma tabell jämförs inte.
+#
+# Raderna paras på namn som i resten av S8, med några fasta omskrivningar som avser samma uppgift (FLERAR_SAMMA).
+# Ett nyckeltal som har bytt namn på annat sätt paras inte: hellre för lite än fel. Raden kan då inte kontrolleras,
+# och skälet namnger fjolårets rader som blev över, så att den som granskar ser namnbytet.
+
+FLERAR_SAMMA = [
+    ("resultat efter finansiella poster", "resultat efter finansnetto"),
+    ("balansomslutning", "summa tillgångar", "totala tillgångar"),
+    ("rörelseintäkter", "rörelsens intäkter", "summa rörelseintäkter"),
+    ("eget kapital", "summa eget kapital"),
+]
+_FLERAR_NYCKEL = {namnnyckel(namn): namnnyckel(grupp[0]) for grupp in FLERAR_SAMMA for namn in grupp}
+
+
+def _flerarsnyckel(text):
+    n = namnnyckel(text)
+    return _FLERAR_NYCKEL.get(n, n)
+
+
+def _flerars_ar(t, dok_ar):
+    """({kolumnindex: år}, i_ordning) för en tabell i flerårsöversikten. i_ordning är True när tabellen saknar
+    årsrubriker och åren lästs i ordning (räkenskapsåret först). Kolumner utan år och år som står i flera kolumner
+    tas inte med."""
+    rubriker = {k["index"]: kolumnens_ar(k["namn"]) for k in t["kolumner"]}
+    if any(rubriker.values()):
+        antal = list(rubriker.values())
+        return {ki: y for ki, y in rubriker.items() if y and antal.count(y) == 1}, False
+    if dok_ar is None:
+        return {}, False
+    return {k["index"]: dok_ar - i for i, k in enumerate(t["kolumner"])}, True
+
+
+def _aldre_celler(tabeller, aldst_an):
+    """[(avsnitt, tabell, rad, kolumn)] för beloppen i årets översikt för år äldre än aldst_an."""
+    ut = []
+    for a, t, kol, _ in tabeller:
+        for ki, y in kol.items():
+            if y >= aldst_an:
+                continue
+            ut.extend((a, t, r, ki) for r in t["rader"] if r["typ"] == "belopp" and cell(r, ki)[0] != "tom")
+    return ut
+
+
+def _en_rad_for_alla(celler, text, orsak):
+    """Ett resultat som gäller flera belopp (omfattar), som när en not saknas i fjol."""
+    a, t, r, ki = celler[0]
+    p = post("S8", a, t, r, ki, text=text, jamfort_med="fjolårets flerårsöversikt",
+             omfattar=[[x[1]["id"], x[2]["nr"], x[3]] for x in celler[1:]])
+    return dict(p, status="kan_ej_kontrolleras", orsak=orsak)
+
+
 def _flerar(dok, fjol, ar, ut, enh):
-    ta = [(a, t) for a in dok["avsnitt"] if a["typ"] == "flerarsoversikt" for t in a["tabeller"]]
-    tf = [(a, t) for a in fjol["avsnitt"] if a["typ"] == "flerarsoversikt" for t in a["tabeller"]]
-    if len(ta) != 1 or len(tf) != 1:
+    def tabeller(d):
+        d_ar = dokumentets_ar(d)
+        return [(a, t, *_flerars_ar(t, d_ar)) for a in d["avsnitt"] if a["typ"] == "flerarsoversikt"
+                for t in a["tabeller"]]
+
+    ta, tf = tabeller(dok), tabeller(fjol)
+    if not ta or ar is None:
         return
-    (_, t_a), (_, t_f) = ta[0], tf[0]
-    ar_a = {k["index"]: kolumnens_ar(k["namn"]) for k in t_a["kolumner"]}
-    ar_f = {k["index"]: kolumnens_ar(k["namn"]) for k in t_f["kolumner"]}
-    if all(ar_a.values()) and all(ar_f.values()):
-        kolpar = [(ka, next(kf for kf, y in ar_f.items() if y == ya)) for ka, ya in ar_a.items()
-                  if ya and ar and ya < ar and list(ar_f.values()).count(ya) == 1]
-    elif not any(ar_a.values()) and not any(ar_f.values()):
-        kolpar = [(k["index"], t_f["kolumner"][i - 1]["index"]) for i, k in enumerate(t_a["kolumner"])
-                  if 1 <= i <= len(t_f["kolumner"])]
-    else:
+    if not tf:
+        # Ingen översikt att jämföra med. Jämförelseåret prövas ändå mot räkningarna (S6); de äldre åren får skälet.
+        celler = _aldre_celler(ta, ar - 1)
+        if celler:
+            ut.append(_en_rad_for_alla(celler, "Flerårsöversiktens äldre år mot fjolårets flerårsöversikt",
+                                       "ingen flerårsöversikt hittades i fjolårets årsredovisning; de äldre åren "
+                                       "kan inte jämföras med den"))
         return
-    rader_a, rader_f = _rader(dok, "flerarsoversikt"), _rader(fjol, "flerarsoversikt")
-    for ka, kf in kolpar:
-        _jamfor_rader(rader_a, rader_f, lambda t, ka=ka: ka, lambda t, kf=kf: kf, False, "flerårsöversikt", ut, enh,
-                      saknas_fg=False)
+    ar_f = {y for _, _, kol, _ in tf for y in kol.values()}
+    i_ordning = [vems for vems, tab in (("årets", ta), ("fjolårets", tf)) if any(o for _, _, kol, o in tab if kol)]
+    anm = (f"{' och '.join(i_ordning)} flerårsöversikt anger inga år i kolumnrubrikerna; kolumnerna lästes i ordning "
+           "med räkenskapsåret först") if i_ordning else None
+    for y in sorted({y for _, _, kol, _ in ta for y in kol.values() if y < ar}, reverse=True):
+        if y not in ar_f:
+            continue  # året står bara i årets översikt (issue #62: ingen anmärkning)
+        kol_a = {t["id"]: ki for _, t, kol, _ in ta for ki, k_ar in kol.items() if k_ar == y}
+        kol_f = {t["id"]: ki for _, t, kol, _ in tf for ki, k_ar in kol.items() if k_ar == y}
+        rader_a = _rader(dok, "flerarsoversikt", [(a, t) for a, t, _, _ in ta if t["id"] in kol_a])
+        rader_f = _rader(fjol, "flerarsoversikt", [(a, t) for a, t, _, _ in tf if t["id"] in kol_f])
+        _jamfor_rader(rader_a, rader_f, lambda t, k=kol_a: k.get(t["id"]), lambda t, k=kol_f: k.get(t["id"]),
+                      False, "flerårsöversikt", ut, enh, saknas_fg=False, nyckel=_flerarsnyckel,
+                      beskrivning=f"{y} mot samma år i fjolårets flerårsöversikt", anmarkning=anm)
 
 
 EK_TOTALT = {"totalt", "summa", "summaegetkapital", "egetkapital", "totaltegetkapital"}

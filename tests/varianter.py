@@ -353,6 +353,47 @@ def signeringssida(text):
     sidor.append([sidor[-1][0] + 1, list(SIGNERINGSSIDA)])
     return _text(sidor)
 
+REVISIONSBERATTELSE = [
+    "Revisionsberättelse",
+    "Till bolagsstämman i det påhittade bolaget",
+    "Rapport om årsredovisningen",
+    "Uttalanden",
+    "Jag har utfört en revision av årsredovisningen. Enligt min uppfattning har årsredovisningen upprättats i",
+    "enlighet med årsredovisningslagen och ger en i alla väsentliga avseenden rättvisande bild.",
+    "",
+    # Rader med belopp och en rubrik som en tabell: ska varken ge rader i rapporten eller larm.
+    "Kontrollerade poster                      Not          2026          2025",
+    "Efterhängd testpost                                 999 111       111 999",
+    "Summa kontrollerade poster                         1 000 000       200 000",
+    "",
+    "Stockholm den 24 mars 2027",
+    "",
+    "________________________________",
+    "Revisor Påhittad",
+    "Auktoriserad revisor",
+]
+
+
+def revisionsberattelse_efter(text):
+    """En efterhängd revisionsberättelse på egna sidor efter underskrifterna, med belopp som inte stämmer."""
+    sidor = _sidor(text)
+    nr = sidor[-1][0]
+    sidor.append([nr + 1, list(REVISIONSBERATTELSE[:11])])
+    sidor.append([nr + 2, REVISIONSBERATTELSE[11:]])
+    return _text(sidor)
+
+
+def revisionsberattelse_samma_sida(text):
+    """Revisionsberättelsen börjar på samma sida som underskrifterna slutar."""
+    sidor = _sidor(text)
+    sidor[-1][1] += [""] + REVISIONSBERATTELSE
+    return _text(sidor)
+
+
+def revisionsberattelse_och_logg(text):
+    """Revisionsberättelse och sist signeringstjänstens logg."""
+    return signeringssida(revisionsberattelse_efter(text))
+
 
 def rubrik_pa_kolumnraden(text):
     """Avsnittsrubriken står på samma rad som kolumnrubrikerna, med årtal i stället för datum, och enheten i
@@ -462,6 +503,9 @@ VARIANTER = {
     "sidfot": sidfot,
     "sidfot_oneflow": lambda t: sidfot(t, "Oneflow ID 4512397                     Sida {n} / {antal}"),
     "signeringssida": signeringssida,
+    "revisionsberattelse_efter": revisionsberattelse_efter,
+    "revisionsberattelse_samma_sida": revisionsberattelse_samma_sida,
+    "revisionsberattelse_och_logg": revisionsberattelse_och_logg,
     "sidhuvud": sidhuvud,
     "sidhuvud_tva_rader": sidhuvud_tva_rader,
     "rubrik_pa_kolumnraden": rubrik_pa_kolumnraden,

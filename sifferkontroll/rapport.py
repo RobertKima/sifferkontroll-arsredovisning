@@ -40,7 +40,7 @@ GRON, ROD, GRA = "C6EFCE", "FFC7CE", "E7E6E6"
 RANDIG, RANDIG_MONSTER = "5B9BD5", "lightUp"
 RUBRIKFARG, DELFARG = "DDE5EE", "F2F2F2"
 FARG = {"stammer": GRON, "avviker": ROD, "ej_kontrollerad": GRA, "bara_i_summa": RANDIG}
-STATUSTEXT = {"stammer": "Stämmer", "avviker": "Avviker", "kan_ej_kontrolleras": "Kunde inte kontrolleras",
+STATUSTEXT = {"notkopplad": "Prövad mot not", "stammer": "Stämmer", "avviker": "Avviker", "kan_ej_kontrolleras": "Kunde inte kontrolleras",
               "ej_kontrollerad": "Ej kontrollerad", "bara_i_summa": "Bara i summa"}
 BARA_I_SUMMA = "Bara i summa"
 INTE_PROVAT = "Beloppet är inte prövat mot något annat."
@@ -48,6 +48,8 @@ INTE_PROVAT = "Beloppet är inte prövat mot något annat."
 
 def _fyll(status):
     """Cellfärgen för en beloppsstatus: en hel färg, eller blå ränder för bara i summa."""
+    if status == "notkopplad":
+        return PatternFill(fill_type=None)  # ofärgat: notkopplingen prövade beloppet och markeras på notnumret
     if status == "bara_i_summa":
         return PatternFill(RANDIG_MONSTER, fgColor=RANDIG, bgColor="FFFFFF")
     return PatternFill("solid", fgColor=FARG[status])
@@ -148,6 +150,8 @@ def _vad(k, nyckel):
     i_rader = nyckel[0] == k.get("tabell") and nyckel[1] in (k.get("rader") or [])
     notnr = re.match(r"Not (\S+?):", text)
     if kod == "S8":
+        if k.get("avsnittstyp") == "flerarsoversikt":
+            return "mot samma år i fjolårets flerårsöversikt"  # issue #62
         return "mot fjolårets årsredovisning"
     if kod == "S2":
         return "balansräkningen går ihop"
@@ -237,7 +241,9 @@ def _bara_i_summa(berorda, nyckel, mellan=" "):
 
 def _kontrolltext(b, berorda, nyckel):
     """Texten i kontrollkolumnen för ett belopp (issue #44): utfallet först, sedan vad som prövades, i klartext."""
-    if b["status"] == "bara_i_summa":
+    if b["status"] == "notkopplad":
+        text = "Prövad mot noten och stämmer. Markeras på notnumret, inte på beloppet."
+    elif b["status"] == "bara_i_summa":
         text = _bara_i_summa(berorda, nyckel)
     elif b["status"] == "stammer":
         text = f"Stämmer: {_utan_koder(_vad_som_stamde(berorda, nyckel)).rstrip('.')}."
@@ -253,6 +259,36 @@ def _kontrolltext(b, berorda, nyckel):
     if b.get("avlast") and b["status"] != "ej_kontrollerad":
         text += " Avläst från en skannad sida: två läsningar gav samma belopp."
     return text
+
+
+RAKNINGAR = ("resultatrakning", "balansrakning")
+NOTSTATUS = {"stammer": "stämmer", "avviker": "avviker", "kan_ej_kontrolleras": "kunde inte kontrolleras"}
+
+
+def _dela_notlank(b, berorda, notm):
+    """Med notmarkeringen på (issue #64): kontrollerna som färgar beloppet, och en mening om notkopplingen som i
+    stället markeras på notnumret. Utan notmarkering, eller för belopp utanför räkningarna: allt som förut."""
+    if not notm or b["avsnittstyp"] not in RAKNINGAR:
+        return berorda, ""
+    lank = [k for k in berorda if k["kontroll"] == "S4" and k["status"] == "stammer"]
+    if not lank:
+        return berorda, ""
+    nr = dict.fromkeys(m.group(1) for k in lank if (m := re.match(r"Not (\S+?):", k.get("text") or "")))
+    namn = f"not {', '.join(nr)}" if nr else "noten"
+    return [k for k in berorda if k not in lank], f"Notkopplingen mot {namn} stämmer och markeras på notnumret."
+
+
+def _notcell(x, post, kolnamn):
+    """Notnumrets cell (issue #64): grön när notkopplingen stämmer för alla år som prövades, annars ofärgad. Kommentaren
+    säger per år vad som gäller, så att man ser vilket år som avviker när cellen inte är grön."""
+    if post["status"] == "stammer":
+        x.fill = PatternFill("solid", fgColor=GRON)
+    rader = [f"Notkopplingen, not {post['not']}: " + ("stämmer." if post["status"] == "stammer" else
+                                                      "stämmer inte för alla år, se nedan.")]
+    for k in post["kolumner"]:
+        namn = kolnamn.get(k["kolumn"], f"kolumn {k['kolumn'] + 1}")
+        rader.append(f"{namn}: {NOTSTATUS[k['status']]}.")
+    _kommentar(x, "\n".join(rader))
 
 
 def _kontrollkolumner(t, ar):
@@ -326,9 +362,14 @@ def _arsredovisning(wb, dok, res):
                                    "summa som stämmer men är inte prövat mot något annat. Rött: avviker. Grått: inte "
                                    "kontrollerat eller inte helt kontrollerat. Kontrollkolumnerna till höger säger vad "
                                    "som prövades för årets belopp och för jämförelseåret; kommentaren i cellen har "
-                                   "detaljerna.").font = Font(italic=True)
+                                   "detaljerna." + (" PROTOTYP (issue #64): notnumret är grönt när noten stämmer med posten för alla år som "
+                                  "prövades; beloppet färgas då bara av övriga kontroller, och ett belopp som bara "
+                                  "notkopplingen prövade är ofärgat." if res.get("notmarkering") else "")
+                    ).font = Font(italic=True)
     status = {(b["tabell"], b["rad"], b["kolumn"]): b for b in res["belopp"]}
     kontroller = res["kontroller"]
+    notm = res.get("notmarkering")  # prototyp, issue #64: finns bara när kontrollerna kördes med notnummer_gront
+    notrader = {(x["tabell"], x["rad"]): x for x in notm["rader"]} if notm else {}
     plats = {}
     rad = 4
     for a in dok["avsnitt"]:
@@ -349,7 +390,10 @@ def _arsredovisning(wb, dok, res):
                 c = ws.cell(row=rad, column=2, value=r["text"])
                 if r["typ"] == "rubrik" or r.get("summaord") == "stark":
                     c.font = Font(bold=True)
-                ws.cell(row=rad, column=3, value=r.get("not"))
+                notcell = ws.cell(row=rad, column=3, value=r.get("not"))
+                if (t["id"], r["nr"]) in notrader:
+                    _notcell(notcell, {**notrader[(t["id"], r["nr"])], "not": r["not"]},
+                             {k["index"]: k["namn"] or f"Kolumn {k['index'] + 1}" for k in t["kolumner"]})
                 texter = ([], [])
                 for cl in r.get("celler", []):
                     x = ws.cell(row=rad, column=FORSTA_BELOPPSKOLUMN + cl["kolumn"])
@@ -366,11 +410,16 @@ def _arsredovisning(wb, dok, res):
                     plats[(t["id"], r["nr"], cl["kolumn"])] = f"'Årsredovisning'!{x.coordinate}"
                     berorda = [kontroller[i] for i in b["kontroller"]]
                     nyckel = (t["id"], r["nr"], cl["kolumn"])
+                    berorda, notsvans = _dela_notlank(b, berorda, notm)
                     text = _kontrolltext(b, berorda, nyckel)
+                    if notsvans:
+                        text += " " + notsvans
                     namn = kolnamn[next(n for n, k in enumerate(t["kolumner"]) if k["index"] == cl["kolumn"])]
                     mal = till.get(cl["kolumn"], 0)
                     texter[mal].append(f"{namn}: {text}" if mal in prefix else text)
-                    if b["status"] == "bara_i_summa":
+                    if b["status"] == "notkopplad":
+                        _kommentar(x, _kontrolltext(b, berorda, nyckel))
+                    elif b["status"] == "bara_i_summa":
                         _kommentar(x, _bara_i_summa(berorda, nyckel, mellan="\n\n"))
                     elif b["status"] == "stammer":
                         _kommentar(x, "\n\n".join(_beskriv_for(k, nyckel) for k in berorda
@@ -379,6 +428,8 @@ def _arsredovisning(wb, dok, res):
                         _kommentar(x, "\n\n".join(_beskriv(k) for k in _egna_avvikelser(berorda, nyckel)))
                     elif b["status"] == "ej_kontrollerad":
                         _kommentar(x, _ej_kontrollerat(b, berorda, nyckel))
+                    if notsvans and x.comment:
+                        _kommentar(x, x.comment.text + "\n\n" + notsvans)
                     if b.get("avlast") and b["status"] != "ej_kontrollerad":
                         tillagg = "Avläst från en skannad sida: två oberoende läsningar gav samma belopp."
                         _kommentar(x, (x.comment.text + "\n\n" if x.comment else "") + tillagg)
@@ -437,7 +488,8 @@ def _oversikt(ws, dok, res, plats):
          else res["fjolar_ej_last"] + "; jämförelsetalen är inte kontrollerade mot fjolåret" if res.get("fjolar_ej_last")
          else "angavs inte; jämförelsetalen är inte kontrollerade mot fjolåret"),
         ("Verktyg", f"sifferkontroll {__version__}; alla belopp är räknade av kod, ingen AI"),
-    ]
+    ] + ([("Läge", "PROTOTYP (issue #64, inte beslutat): notnumret grönt i stället för beloppet när noten stämmer")]
+         if res.get("notmarkering") else [])
     rad = 3
     for namn, varde in info:
         ws.cell(row=rad, column=1, value=namn).font = Font(bold=True)
@@ -453,6 +505,9 @@ def _oversikt(ws, dok, res, plats):
             ("Belopp bara i summa", s["belopp_bara_i_summa"], "bara_i_summa",
              "ingår i en summa som stämmer, men är inte prövade mot något annat"),
             ("Avprickade belopp tillsammans", s["belopp_avprickade"], None, "prövade och bara i summa"),
+            *([("Belopp prövade mot en not (markeras på notnumret)", s["belopp_notkopplade"], "notkopplad",
+                f"ofärgade; notnumret är grönt på {s['notnummer_garna']} av {s['notnummer_totalt']} rader med not")]
+              if res.get("notmarkering") else []),
             ("Belopp som avviker", s["belopp_avviker"], "avviker", None),
             ("Belopp som inte kunde kontrolleras (helt)", s["belopp_ej_kontrollerade"], "ej_kontrollerad", None)]:
         ws.cell(row=rad, column=1, value=namn)
@@ -464,6 +519,9 @@ def _oversikt(ws, dok, res, plats):
         rad += 1
     for lag in dok.get("lagningar", []):
         ws.cell(row=rad, column=1, value=f"Inläsningen lagade: {lag}")
+        rad += 1
+    if dok.get("avbrott"):
+        ws.cell(row=rad, column=1, value=dok["avbrott"]["text"]).font = Font(bold=True)
         rad += 1
     for anm in res.get("anmarkningar", []):
         ws.cell(row=rad, column=1, value=f"Att notera: {anm}")

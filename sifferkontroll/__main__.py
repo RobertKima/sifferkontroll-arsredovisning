@@ -3,7 +3,7 @@
 Användning:
     python -m sifferkontroll <årsredovisning.pdf|.xlsx|.txt> [--fjolar <fjolårets årsredovisning>]
                              [--rapport rapport.xlsx] [--avlasning <mapp>] [--dokument dokument.json]
-                             [--ut kontroller.json]
+                             [--ut kontroller.json] [--notnummer-gront]
 
 Har en pdf skannade sidor läses de av först (avlasning.py): körningen tar ut sidbilderna, skriver vilka läsningar
 som behövs och slutar med slutkod 5. När läsningarna finns ger samma kommando kontrollen.
@@ -25,6 +25,7 @@ from . import avlasning, kontroller, rapport
 from .belopp import formatera
 from .inlasning import LasFel, las
 from .konvertering import konvertera
+from .konvertering.underskrifter import avbryt
 
 
 def _tal(k, falt):
@@ -47,11 +48,16 @@ def sammanfattning(dok, res):
         rader.append(f"Jämförelsetalen kontrolleras mot {Path(res['fjolar']).name}.")
     if res.get("fjolar_ej_last"):
         rader.append(f"OBS: {res['fjolar_ej_last']}")
+    if dok.get("avbrott"):
+        rader.append(dok["avbrott"]["text"])
     for anm in res.get("anmarkningar", []):
         rader.append(f"Att notera: {anm}.")
     rader.append(f"Belopp: {s['belopp_totalt']}, prövade och stämmer {s['belopp_provade']}, bara i summa "
                  f"{s['belopp_bara_i_summa']} (avprickade tillsammans {s['belopp_avprickade']}), avviker "
                  f"{s['belopp_avviker']}, ej kontrollerade {s['belopp_ej_kontrollerade']}.")
+    if "notnummer_totalt" in s:
+        rader.append(f"PROTOTYP (issue #64): notnumret är grönt på {s['notnummer_garna']} av {s['notnummer_totalt']} "
+                     f"rader med not; {s['belopp_notkopplade']} belopp prövades bara mot en not och är ofärgade.")
     if s.get("belopp_bara_i_summa"):
         rader.append("Bara i summa: beloppet ingår i en summa som stämmer men är inte prövat mot något annat.")
     for k in res["kontroller"]:
@@ -72,7 +78,7 @@ def sammanfattning(dok, res):
 def _dokument(fil, bas, saknas, hoppa_over=None):
     """dokument/1 för filen. Har den skannade sidor utan färdig avläsning läggs de till i saknas och None returneras.
     hoppa_over (en lista): skannad fil som inte ska läsas av; den läggs i listan i stället för i saknas."""
-    inl = las(fil)
+    inl = avbryt(las(fil))  # sidor efter underskrifterna läses och avläses inte
     if not inl.skannade_sidor:
         return konvertera(inl)
     if hoppa_over is not None:
@@ -80,7 +86,7 @@ def _dokument(fil, bas, saknas, hoppa_over=None):
         return None
     mapp = avlasning.mapp_for(fil, bas)
     upp = avlasning.forbered(inl, mapp)
-    kvar = avlasning.saknade(upp, mapp)
+    kvar = avlasning.saknade(upp, mapp, inl)
     if kvar:
         saknas.append((fil, mapp, upp, kvar))
         return None
@@ -95,7 +101,8 @@ def _skannade(saknas):
                      "kontrollen kan köras.")
         rader.append(f"Mapp: {mapp.resolve()}")
         rader.append("Läs av varje sidbild två gånger, oberoende av varandra, enligt \"instruktion\" i uppdrag.json i "
-                     "mappen, och skriv läsningarna till filerna nedan (i samma mapp):")
+                     "mappen, och skriv läsningarna till filerna nedan (i samma mapp). Läs sidorna i ordning och "
+                     "kör kommandot igen när underskrifterna är avlästa: sidorna efter dem behöver inte läsas av.")
         bild = {s["sida"]: s for s in upp["sidor"]}
         for s in sidor:
             b = bild[s]
@@ -121,6 +128,9 @@ def main(argv=None):
     ap.add_argument("--fjolar", help="fjolårets årsredovisning, för kontrollen av jämförelsetalen (S8)")
     ap.add_argument("--avlas-fjolar", action="store_true",
                     help="läs av fjolårets skannade sidor (annars hoppas jämförelsen med fjolåret över)")
+    ap.add_argument("--notnummer-gront", action="store_true",
+                    help="PROTOTYP (issue #64, inte beslutat): notnumret blir grönt när noten stämmer med posten i "
+                         "resultat- eller balansräkningen, i stället för beloppet. Av som standard")
     ap.add_argument("--rapport", help="skriv Excel-rapporten (utkast) hit")
     ap.add_argument("--avlasning", help="mapp för avläsningen av skannade sidor (standard: filens egen mapp)")
     ap.add_argument("--dokument", help="skriv det konverterade dokumentet (dokument/1) hit")
@@ -139,7 +149,7 @@ def main(argv=None):
         print(_skannade(saknas))
         return 5
     skal = _fjolar_ej_last(*hoppad[0]) if hoppad else None
-    res = kontroller.kor(dok, fjolar=fjol, fjolar_skal=skal)
+    res = kontroller.kor(dok, fjolar=fjol, fjolar_skal=skal, notnummer_gront=a.notnummer_gront)
     if a.dokument:
         Path(a.dokument).write_text(json.dumps(dok, ensure_ascii=False, indent=1), encoding="utf-8")
     if a.ut:

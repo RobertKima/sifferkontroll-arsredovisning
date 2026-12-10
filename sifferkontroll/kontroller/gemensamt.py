@@ -10,7 +10,12 @@ from ..belopp import formatera, normalisera_namn
 from ..namn import namnnyckel
 
 FAKTOR = {"kr": 1, "tkr": 1000, "mkr": 1_000_000}
+# Nyckeltal som inte är kronor: procent, antal och kvoter. De jämförs som de står och räknas aldrig om mellan kr och tkr.
 ICKE_BELOPP = re.compile(r"\bantal\b|medelantal|procent|\bandel|soliditet|%|kvot|ränta\b|räntesats")
+# Nyckeltalen i flerårsöversikten står ofta utan procenttecken (issue #62: kassalikviditet, avkastning, marginaler).
+# Orden gäller bara där: "Avkastningsskatt" och "Avkastning på kapitalförsäkring" i en not är kronor.
+ICKE_BELOPP_OVERSIKT = re.compile(r"likviditet|avkastning|marginal|räntabilitet|skuldsättningsgrad|"
+                                  r"räntetäckningsgrad")
 
 
 def faktor(enhet):
@@ -94,12 +99,18 @@ def hitta_namn(dokument, typ, namn, fore=None):
 
 
 def cell(rad, ki):
-    """("tom",) | ("osaker",) | ("varde", tal)."""
+    """("tom",) | ("osaker",) | ("varde", tal).
+
+    En rad med ett belopp som inte gick att placera säkert kan ha det beloppet i vilken kolumn som helst. Kolumnen
+    är då inte tom utan osäker, så att en summa aldrig räknas utan ett belopp som står på raden (pilotfynd: två
+    falska avvikelser i eget kapital-tabellen när raden Årets resultat stod förskjuten)."""
     for c in rad.get("celler", []):
         if c["kolumn"] == ki:
             if c["osaker"] or c["varde"] is None:
                 return ("osaker",)
             return ("varde", c["varde"])
+    if any(c["osaker"] for c in rad.get("celler", [])):
+        return ("osaker",)
     return ("tom",)
 
 
@@ -118,11 +129,13 @@ def tolerans_avrundning(r1, k1, r2, k2):
     return None if d1 == d2 else 0.5 * 10 ** -min(d1, d2)
 
 
-def ar_belopp(namn, *varden):
-    """False när raden inte anger kronor: procent, antal, kvoter. De jämförs som de står, utan omräkning."""
+def ar_belopp(namn, *varden, oversikt=False):
+    """False när raden inte anger kronor: procent, antal, kvoter. De jämförs som de står, utan omräkning.
+    oversikt: raden står i flerårsöversikten, där nyckeltalsorden (likviditet, avkastning, marginal ...) också gäller."""
     if any(isinstance(v, float) and not float(v).is_integer() for v in varden if v is not None):
         return False
-    return not ICKE_BELOPP.search(normalisera_namn(namn or "") + (" %" if "%" in (namn or "") else ""))
+    n = normalisera_namn(namn or "") + (" %" if "%" in (namn or "") else "")
+    return not (ICKE_BELOPP.search(n) or (oversikt and ICKE_BELOPP_OVERSIKT.search(n)))
 
 
 # ---------- jämförelse ----------

@@ -29,6 +29,7 @@ from pathlib import Path
 from .belopp import normalisera_namn
 from .inlasning import sidbilder
 from .konvertering import konvertera
+from .konvertering.underskrifter import avbryt
 
 SCHEMA = "avlasning/1"
 LASNINGAR = ("A", "B")
@@ -85,10 +86,37 @@ def forbered(inlast, mapp):
     return upp
 
 
-def saknade(upp, mapp):
-    """[(sida, läsning, sökväg)] för läsningar som inte är gjorda (filen saknas eller är tom)."""
+def _klara(upp, mapp):
+    """{sida: [rader i läsning A]} för sidor där båda läsningarna finns."""
+    ut = {}
+    for s in upp["sidor"]:
+        p = {x: Path(mapp) / s[x] for x in LASNINGAR}
+        if all(f.is_file() and f.read_text(encoding="utf-8").strip() for f in p.values()):
+            ut[s["sida"]] = p["A"].read_text(encoding="utf-8").splitlines()
+    return ut
+
+
+def avbrott_for(inlast, upp, mapp):
+    """Avbrottet efter underskrifterna (se konvertering/underskrifter.py) när det går att se: textsidorna och de
+    skannade sidor där båda läsningarna finns prövas tillsammans. Skannade sidor utan läsning är okända. None när
+    underskrifterna inte hittats än."""
+    klara = rendera(_klara(upp, mapp), kanter_i_texten(inlast, {s["sida"] for s in upp["sidor"]}))
+    sidor = [(nr, klara.get(nr, rader)) for nr, rader in inlast.sidor]
+    okanda = [s for s in inlast.skannade_sidor if s not in klara]
+    return avbryt(replace(inlast, sidor=sidor, skannade_sidor=okanda, avbrott=None)).avbrott
+
+
+def saknade(upp, mapp, inlast=None):
+    """[(sida, läsning, sökväg)] för läsningar som inte är gjorda (filen saknas eller är tom). Med inlast räknas bara
+    sidorna före avbrottet efter underskrifterna, när det går att se: sidor efter underskrifterna läses inte."""
+    gran = None
+    if inlast is not None:
+        a = avbrott_for(inlast, upp, mapp)
+        gran = a["forsta_avskuren"] if a else None
     ut = []
     for s in upp["sidor"]:
+        if gran is not None and s["sida"] >= gran:
+            continue
         for x in LASNINGAR:
             p = Path(mapp) / s[x]
             if not p.is_file() or not p.read_text(encoding="utf-8").strip():
@@ -170,12 +198,28 @@ def kanter_i_texten(inlast, skannade):
     return [e1, e2] + ([tre[0][0]] if tre else [])
 
 
-def _med_lasning(inlast, mapp, upp, lasning):
-    lasta = {s["sida"]: (Path(mapp) / s[lasning]).read_text(encoding="utf-8").splitlines() for s in upp["sidor"]}
+def _med_lasning(inlast, mapp, upp, lasning, ej_lasta=()):
+    lasta = {s["sida"]: (Path(mapp) / s[lasning]).read_text(encoding="utf-8").splitlines() for s in upp["sidor"]
+             if (Path(mapp) / s[lasning]).is_file()}  # sidor efter underskrifterna behöver ingen läsning
     lasta = rendera(lasta, kanter_i_texten(inlast, set(lasta) | {s["sida"] for s in upp["fel"]}))
     sidor = [(nr, lasta.get(nr, rader)) for nr, rader in inlast.sidor]
-    olasta = [s["sida"] for s in upp["fel"]]
-    return replace(inlast, sidor=sidor, skannade_sidor=olasta)
+    olasta = sorted({s["sida"] for s in upp["fel"]} | set(ej_lasta))  # ej lästa: efter underskrifterna, kapas
+    sidor, lag, huvuden = _rensa_avlasta(sidor, set(lasta))
+    return replace(inlast, sidor=sidor, skannade_sidor=olasta, avbrott=inlast.avbrott, lagningar=list(inlast.lagningar) + lag,
+                   sidhuvuden=list(inlast.sidhuvuden) + [h for h in huvuden if h not in inlast.sidhuvuden])
+
+
+def _rensa_avlasta(sidor, avlasta):
+    """Sidnummer och upprepade sidhuvuden och sidfötter bort på de avlästa sidorna (issue #61). Avläsningen skriver
+    dem som vanliga rader (se INSTRUKTION) och sidorna kom efter inläsningens rensning, så de rensas här. Bara de
+    avlästa sidorna rensas: textsidorna är redan rensade och rensas inte en gång till."""
+    from .inlasning import rensning
+
+    ren = [(nr, rader) for nr, rader in sidor if nr in avlasta]
+    ren, l1 = rensning.utan_sidnummer(ren)
+    ren, l2, huvuden = rensning.utan_sidhuvud_och_texter(ren)
+    ren = dict(ren)
+    return [(nr, ren.get(nr, rader)) for nr, rader in sidor], [f"Skannade sidor: {x}" for x in l1 + l2], huvuden
 
 
 # --- jämförelsen ---------------------------------------------------------------------------------------------
@@ -307,8 +351,17 @@ def jamfor(dok_a, dok_b, lasta_sidor):
 def konvertera_med_avlasning(inlast, mapp):
     """dokument/1 för en pdf med skannade sidor, när båda läsningarna finns i mapp (se forbered och saknade)."""
     upp = json.loads((Path(mapp) / "uppdrag.json").read_text(encoding="utf-8"))
-    dok_a = konvertera(_med_lasning(inlast, mapp, upp, "A"))
-    dok_b = konvertera(_med_lasning(inlast, mapp, upp, "B"))
+    avbrott = avbrott_for(inlast, upp, mapp)
+    klara = _klara(upp, mapp)
+    gran = avbrott["forsta_avskuren"] if avbrott else None
+    # Sidor utan läsning, och sidor efter underskrifterna också när en läsning av dem råkar finnas, läses inte.
+    ej_lasta = [s["sida"] for s in upp["sidor"] if s["sida"] not in klara or (gran is not None and s["sida"] >= gran)]
+    if avbrott:
+        upp = {**upp, "sidor": [s for s in upp["sidor"] if gran is None or s["sida"] < gran],
+               "fel": [f for f in upp["fel"] if gran is None or f["sida"] < gran],
+               "lag_upplosning": [n for n in upp["lag_upplosning"] if gran is None or n < gran]}
+    dok_a = konvertera(_med_lasning(inlast, mapp, upp, "A", ej_lasta))
+    dok_b = konvertera(_med_lasning(inlast, mapp, upp, "B", ej_lasta))
     dok = jamfor(dok_a, dok_b, [s["sida"] for s in upp["sidor"]])
     for f in upp["fel"]:
         dok["varningar"].append({"sida": f["sida"], "text": f"Sidbilden kunde inte tas ut: {f['orsak']}."})

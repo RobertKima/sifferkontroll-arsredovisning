@@ -62,7 +62,22 @@ def _enda_term(k, provade, termer):
     return len(set(termer)) == 1 and len(provade) == 1 and not k.get("jamfort_med")
 
 
-def _provade(kontroller, orsak):
+RAKNINGAR = ("resultatrakning", "balansrakning")
+
+
+def _rakningstabeller(dokument):
+    """Id för tabellerna i resultat- och balansräkningen."""
+    return {t["id"] for a in dokument["avsnitt"] if a["typ"] in RAKNINGAR for t in a["tabeller"]}
+
+
+def _notkoppling(k, rak):
+    """True för en S4-kontroll som stämmer och vars motpart är en post i resultat- eller balansräkningen. Gäller bara
+    när notmarkeringen är på (rak är då inte tom): kontrollen prövar då notkopplingen, och den markeras på notnumret
+    i stället för på beloppet (issue #64, prototyp)."""
+    return bool(rak) and k["kontroll"] == "S4" and k["status"] == "stammer"
+
+
+def _provade(kontroller, orsak, rak=frozenset()):
     """Cellerna som är prövade och stämmer i någon kontroll (issue #43). En summa med en enda term upprepar termen:
     de två beloppen är samma tal, så är det ena prövat på annat sätt (och inte grått) är båda det. En enda del som
     jämförs med en annan plats är motparten och prövad."""
@@ -74,7 +89,8 @@ def _provade(kontroller, orsak):
         if _enda_term(k, p, t):
             par.append((p[0], t[0]))
         else:
-            provade.update(p)
+            # med notmarkeringen på prövar notkopplingen noten, inte posten i räkningen (issue #64)
+            provade.update(x for x in p if not (_notkoppling(k, rak) and x[0] in rak))
             if k.get("jamfort_med") and len(set(t)) == 1:
                 # en enda del jämförd med en annan plats (S10 med en enda anläggningsnot): delen är motparten,
                 # samma tal som det prövade beloppet, och alltså själv prövad (issue #43, #48)
@@ -98,7 +114,7 @@ def _standardskal(avsnittstyp, fjolar, fjolar_skal=None):
     return "ingen kontroll omfattar beloppet"
 
 
-def _avprickning(dokument, kontroller, fjolar=None, fjolar_skal=None):
+def _avprickning(dokument, kontroller, fjolar=None, fjolar_skal=None, rak=frozenset()):
     """Status per belopp: "avviker" när det är beloppet som kontrolleras i en kontroll som avviker; "stammer" när
     beloppet är prövat i en kontroll som stämmer (som summan eller som det som jämförs med en annan plats, se
     _roller) och ingen annan kontroll av det avviker eller inte kunde göras; "bara_i_summa" när beloppet på samma
@@ -106,8 +122,13 @@ def _avprickning(dokument, kontroller, fjolar=None, fjolar_skal=None):
     "ej_kontrollerad" med skälen (orsaker, och orsak som text). Skälen säger bara varför beloppet inte är avprickat;
     vilka kontroller som ändå stämde står i kontrollerna som beloppet pekar på (issue #45). Grönt betyder alltså att
     beloppet självt är prövat och att allt som prövades stämde. Varje belopp får också listan över kontrollerna som
-    rör det (index i kontroller)."""
-    status, index, orsak = {}, {}, {}
+    rör det (index i kontroller).
+
+    rak (bara när notmarkeringen är på, issue #64): id för räkningarnas tabeller. En S4-kontroll som stämmer gör då inte
+    posten i räkningen grön eller prövad; beloppet färgas av övriga kontroller, och är notkopplingen det enda som
+    prövade det får det statusen "notkopplad" (ofärgat). En S4-kontroll som avviker eller inte kunde göras ändrar
+    ingenting."""
+    status, index, orsak, notkopplade = {}, {}, {}, set()
     for i, k in enumerate(kontroller):
         if k.get("tabell") is None:
             continue
@@ -125,11 +146,14 @@ def _avprickning(dokument, kontroller, fjolar=None, fjolar_skal=None):
                                                    "avviker, och det går inte att säga vilket av beloppen som är fel")
         elif k["status"] == "stammer":
             for n in [egen] + delar:
+                if _notkoppling(k, rak) and n[0] in rak:
+                    notkopplade.add(n)
+                    continue
                 status.setdefault(n, "stammer")
         else:
             for n in [egen] + omfattar:
                 orsak.setdefault(n, []).append(k.get("orsak"))
-    provade = _provade(kontroller, orsak)
+    provade = _provade(kontroller, orsak, rak)
     celler = []
     for a in dokument["avsnitt"]:
         if not a.get("kontrolleras"):
@@ -141,7 +165,10 @@ def _avprickning(dokument, kontroller, fjolar=None, fjolar_skal=None):
                         continue
                     n = (t["id"], r["nr"], c["kolumn"])
                     s = status.get(n, "ej_kontrollerad")
-                    if s == "stammer" and orsak.get(n):
+                    if (s == "ej_kontrollerad" and n in notkopplade and not orsak.get(n) and not c.get("orsak")
+                            and not c["osaker"]):
+                        s = "notkopplad"  # bara notkopplingen prövade beloppet (issue #64)
+                    elif s == "stammer" and orsak.get(n):
                         s = "ej_kontrollerad"  # en kontroll stämde, men en annan kunde inte göras eller avviker
                     elif s == "stammer" and n not in provade:
                         s = "bara_i_summa"  # bara term i summor som stämmer (issue #43)
@@ -159,10 +186,44 @@ def _avprickning(dokument, kontroller, fjolar=None, fjolar_skal=None):
     return celler
 
 
-def kor(dokument, valda=None, fjolar=None, fjolar_skal=None):
+def _notmarkering(dokument, kontroller, rak):
+    """Notkopplingen per rad i resultat- och balansräkningen (issue #64, prototyp): för varje rad med ett notnummer och
+    minst en S4-kontroll, status per kolumn (avviker före kan_ej_kontrolleras före stammer) och för raden som helhet.
+    Raden är "stammer" bara när varje kolumn som prövades stämmer: samma regel som för belopp, grönt bara när allt som
+    prövades stämmer. Kolumner utan belopp prövas inte och räknas inte."""
+    rang = {"avviker": 0, "kan_ej_kontrolleras": 1, "stammer": 2}
+    per_rad = {}
+    for i, k in enumerate(kontroller):
+        if k["kontroll"] != "S4" or k.get("tabell") is None:
+            continue
+        egen, delar = _inblandade(k)
+        for n in [egen] + delar + [tuple(c) for c in k.get("omfattar", [])]:
+            if n[0] not in rak:
+                continue
+            kol = per_rad.setdefault((n[0], n[1]), {}).setdefault(n[2], {"status": k["status"], "kontroller": []})
+            if rang[k["status"]] < rang[kol["status"]]:
+                kol["status"] = k["status"]
+            kol["kontroller"].append(i)
+    rader = []
+    for a in dokument["avsnitt"]:
+        for t in a["tabeller"]:
+            for r in t["rader"]:
+                kolumner = per_rad.get((t["id"], r["nr"]))
+                if not kolumner or not r.get("not"):
+                    continue
+                kol = [{"kolumn": n, **v} for n, v in sorted(kolumner.items())]
+                rader.append({"tabell": t["id"], "rad": r["nr"], "text": r["text"], "not": r["not"],
+                              "status": min((x["status"] for x in kol), key=rang.get), "kolumner": kol})
+    return {"schema": "notmarkering/1", "rader": rader}
+
+
+def kor(dokument, valda=None, fjolar=None, fjolar_skal=None, notnummer_gront=False):
     """Kör kontrollerna (alla, eller koderna i valda). fjolar = fjolårets årsredovisning som dokument/1, för S8.
     fjolar_skal = varför fjolåret angavs men inte kunde användas (skannad fil som inte lästs av): S8 redovisas då
-    som kan_ej_kontrolleras med det skälet, och beloppen får samma status som utan fjolår."""
+    som kan_ej_kontrolleras med det skälet, och beloppen får samma status som utan fjolår.
+    notnummer_gront = prototyp för issue #64, av som standard: notkopplingen (S4) mot en post i resultat- eller
+    balansräkningen markeras på notnumret i stället för på beloppet. Resultatet får då nyckeln notmarkering, och
+    beloppen i räkningarna får status notkopplad när bara notkopplingen prövade dem. Av: resultatet är som förut."""
     kontroller = []
     for kod, fn in KONTROLLER.items():
         if valda is not None and kod not in valda:
@@ -173,7 +234,8 @@ def kor(dokument, valda=None, fjolar=None, fjolar_skal=None):
             kontroller.extend(fn(dokument))
     if fjolar_skal and (valda is None or "S8" in valda):
         kontroller.append(jamforelse._overgripande("Jämförelsen med fjolårets årsredovisning", fjolar_skal))
-    celler = _avprickning(dokument, kontroller, fjolar, fjolar_skal)
+    rak = frozenset(_rakningstabeller(dokument)) if notnummer_gront else frozenset()
+    celler = _avprickning(dokument, kontroller, fjolar, fjolar_skal, rak)
     antal = Counter(k["status"] for k in kontroller)
     anmarkningar = []
     if fjolar and (dokument.get("enhet") or "kr") != (fjolar.get("enhet") or "kr"):
@@ -187,7 +249,7 @@ def kor(dokument, valda=None, fjolar=None, fjolar_skal=None):
         anmarkningar.append(f"olika många decimaler i {', '.join(decimaler)}; skillnaden är bara avrundning och "
                             "räknas som stämmer")
     beloppstatus = Counter(c["status"] for c in celler)
-    return {
+    ut = {
         "schema": "kontroller/1",
         "kalla": dokument["kalla"],
         "fjolar": fjolar["kalla"] if fjolar else None,
@@ -208,3 +270,10 @@ def kor(dokument, valda=None, fjolar=None, fjolar_skal=None):
             "belopp_ej_kontrollerade": beloppstatus.get("ej_kontrollerad", 0),
         },
     }
+    if notnummer_gront:
+        notrader = _notmarkering(dokument, kontroller, rak)
+        ut["notmarkering"] = notrader
+        ut["sammanfattning"]["belopp_notkopplade"] = beloppstatus.get("notkopplad", 0)
+        ut["sammanfattning"]["notnummer_garna"] = sum(1 for x in notrader["rader"] if x["status"] == "stammer")
+        ut["sammanfattning"]["notnummer_totalt"] = len(notrader["rader"])
+    return ut

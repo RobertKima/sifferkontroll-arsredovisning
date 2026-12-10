@@ -108,7 +108,7 @@ def test_flerarsoversikten_aret_for_sig_och_aldre_ar_med_jamforelsearet(ws):
     rader = rad[JMF - 1].value.split("\n")
     assert [t.split(":")[0] for t in rader] == ["2025", "2024", "2023"]
     assert all(t.split(": ", 1)[1].startswith("Stämmer: ") for t in rader), rader
-    assert "mot fjolårets årsredovisning" in rader[2]
+    assert "mot samma år i fjolårets flerårsöversikt" in rader[2]
 
 
 def test_eget_kapital_en_rad_per_post(ws):

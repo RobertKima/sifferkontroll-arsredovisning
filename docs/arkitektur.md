@@ -86,7 +86,11 @@ att klustringen ger fler kolumner än tabellen har) får ordningen på raden avg
 varje kolumn ger kolumnernas lägen, och övriga belopp placeras på närmaste läge. Ett belopp som står lika nära två
 kolumner, eller för långt från båda, blir osäkert. Namnger huvudet kolumnerna med text (eget kapital-tabellens
 Aktiekapital, Reservfond ...) räknas rubrikerna i stället för att läggas på läge, eftersom rubrikerna ofta står
-långt till höger om beloppen. Rubriker på två rader slås ihop på läget ("Aktie-" / "kapital"). Är rubrikerna lika
+långt till höger om beloppen. Rubriker på flera rader förs samman på läget, utan antaganden om ord eller antal
+kolumner: fält som överlappar eller nuddar varandra på någon rad bildar ett block, två grannblock med text på olika
+rader slås ihop med den närmaste, och står rubrikerna så tätt att en rad har flera fält i ett block får varje fält
+den rubrik på ankarraden det överlappar mest. En grupprubrik ovanför ("Bundet eget kapital") hör inte till någon
+kolumn, och ett fält som inte går att föra till en enda rubrik ger inga namn hellre än fel namn (issue #63). Är rubrikerna lika
 många som beloppen på de fullständiga raderna får de kolumnerna i ordning; annars får kolumnerna inget namn och
 beloppen kan inte kontrolleras mot balansräkningen.
 
@@ -133,7 +137,8 @@ skillnad på högst två enheter *kan inte kontrolleras* med avrundning som skä
 
 1. Årets resultat i balansräkningen mot resultaträkningen, båda åren.
 2. Tabellen Förändringar i eget kapital: raden Årets resultat mot resultaträkningen; Belopp vid årets utgång per
-   kolumn mot balansräkningen; Belopp vid årets ingång mot balansräkningens jämförelsekolumn.
+   kolumn mot balansräkningen; Belopp vid årets ingång mot balansräkningens jämförelsekolumn Kolumnen Årets
+   resultat på ingångs-, utgångs- och daterade rader jämförs också med resultaträkningen (issue #63).
 3. Vågrätt: Totalt = summan av de andra kolumnerna på varje rad; en rad utan Totalt (Balanseras i ny räkning) ska bli 0.
 
 Kolumnerna paras med balansräkningens rader på namn ("Balanserat" = "Balanserat resultat", "Totalt" = "Summa eget
