@@ -87,12 +87,30 @@ def _revisionsrubrik(ra):
 
 
 def _har_sett_tabell(tolkade, tidigare, rader_fore):
-    """Resultaträkning eller balansräkning som rubrik före kandidaten (sidorna före den och raderna före den)."""
-    def tabell(r):
-        return (not r.tom and bool(r.falt) and r.falt[0].typ in ("text", "period")
-                and avsnittstyp(r.falt[0].text) in ("resultatrakning", "balansrakning"))
-    return any(tabell(r) for nr in tidigare[:-1] if nr in tolkade for r in tolkade[nr]) or any(
-        tabell(r) for r in rader_fore)
+    """Resultaträkning eller balansräkning som rubrik före kandidaten (sidorna före den och raderna före den).
+
+    Innehållsförteckningens rader räknas inte: de har sidnumret som belopp, eller står under rubriken Innehåll."""
+    def rubrik(r):
+        if r.tom or not r.falt or r.falt[0].typ not in ("text", "period"):
+            return False
+        if avsnittstyp(r.falt[0].text) not in ("resultatrakning", "balansrakning"):
+            return False
+        # Kolumnrubriker som år är tillåtna efter rubriken; ett annat belopp är ett sidnummer.
+        return all(re.fullmatch(r"(19|20)\d\d", f.text) for f in r.beloppsfalt)
+
+    def tabell(rader):
+        i_forteckning = False
+        for r in rader:
+            if not r.tom and r.falt and r.falt[0].typ == "text" and avsnittstyp(r.falt[0].text) == "innehall":
+                i_forteckning = True
+            elif i_forteckning and not r.tom and r.falt and avsnittstyp(r.falt[0].text) is None:
+                i_forteckning = False
+            if not i_forteckning and rubrik(r):
+                return True
+        return False
+
+    rader = [r for nr in tidigare[:-1] if nr in tolkade for r in tolkade[nr]] + list(rader_fore)
+    return tabell(rader)
 
 
 def hitta(sidor, okanda=frozenset()):

@@ -69,3 +69,19 @@ def test_orgnr_ur_sidhuvudet_nar_det_inte_star_pa_sidorna():
     sidor = [(1, ["Årsredovisning", "Exempel AB"]), (2, ["Förvaltningsberättelse, moderbolag 111111-2222"])]
     assert _metadata(sidor, ["Exempel AB", "556677-8899"])["orgnr"] == "556677-8899"
     assert _metadata(sidor, [])["orgnr"] == "111111-2222"
+
+
+def test_innehallsforteckning_raknas_inte_som_sedd_tabell():
+    sidor = [(1, ["Innehåll", "Resultaträkning          4", "Balansräkning          5"]),
+             (2, ["Fastställelseintyg", "Stockholm den 21 april 2027"]), (3, []), (4, [])]
+    assert underskrifter.hitta(sidor, okanda={3, 4}) is None
+    # utan sidnummer, under rubriken Innehåll
+    sidor = [(1, ["Innehåll", "Resultaträkning", "Balansräkning"]),
+             (2, ["Stockholm den 21 april 2027"]), (3, [])]
+    assert underskrifter.hitta(sidor, okanda={3}) is None
+
+
+def test_rubrik_med_ar_raknas_som_sedd_tabell():
+    sidor = [(1, ["Resultaträkning   2026   2025", "Nettoomsättning   100   90"]),
+             (2, ["Stockholm den 21 april 2027", "Anna Exempel"]), (3, [])]
+    assert underskrifter.hitta(sidor, okanda={3})["avskurna_sidor"] == [3]
