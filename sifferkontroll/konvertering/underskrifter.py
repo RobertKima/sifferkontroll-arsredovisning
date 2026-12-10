@@ -86,6 +86,9 @@ def _revisionsrubrik(ra):
     return avsnittstyp(_etikett(ra)) == "revisionsberattelse"
 
 
+_KOLUMNRUBRIK = r"(19|20)\d\d|[-−–—]|noter?|(belopp i )?(t|m)?(kr|sek)|(t|m)?kronor"
+
+
 def _har_sett_tabell(tolkade, tidigare, rader_fore):
     """Resultaträkning eller balansräkning som rubrik före kandidaten (sidorna före den och raderna före den).
 
@@ -95,8 +98,10 @@ def _har_sett_tabell(tolkade, tidigare, rader_fore):
             return False
         if avsnittstyp(r.falt[0].text) not in ("resultatrakning", "balansrakning"):
             return False
-        # Kolumnrubriker som år är tillåtna efter rubriken; ett annat belopp är ett sidnummer.
-        return all(re.fullmatch(r"(19|20)\d\d", f.text) for f in r.beloppsfalt)
+        # Efter rubriken får bara kolumnrubriker stå: år, period, streck, Not eller enhet. Allt annat (sidnummer,
+        # "5-6", "s. 4") är en innehållsförteckning.
+        return all(f.typ == "period" or re.fullmatch(_KOLUMNRUBRIK, f.text.strip(), re.IGNORECASE)
+                   for f in r.falt[1:])
 
     def tabell(rader):
         i_forteckning = False

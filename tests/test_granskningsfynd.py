@@ -85,3 +85,15 @@ def test_rubrik_med_ar_raknas_som_sedd_tabell():
     sidor = [(1, ["Resultaträkning   2026   2025", "Nettoomsättning   100   90"]),
              (2, ["Stockholm den 21 april 2027", "Anna Exempel"]), (3, [])]
     assert underskrifter.hitta(sidor, okanda={3})["avskurna_sidor"] == [3]
+
+
+def test_innehallsrad_med_sidintervall_raknas_inte_som_sedd_tabell():
+    for rad in ("Balansräkning   5-6", "Balansräkning   5–6", "Balansräkning   s. 4", "Balansräkning   sid 4"):
+        sidor = [(1, ["Förvaltningsberättelse   3", rad]), (2, ["Stockholm den 21 april 2027"]), (3, [])]
+        assert underskrifter.hitta(sidor, okanda={3}) is None, rad
+
+
+def test_rubrik_med_not_och_enhet_raknas_som_sedd_tabell():
+    sidor = [(1, ["Balansräkning   Not   2026   2025   Belopp i kr", "Summa tillgångar   100   90"]),
+             (2, ["Stockholm den 21 april 2027", "Anna Exempel"]), (3, [])]
+    assert underskrifter.hitta(sidor, okanda={3})["avskurna_sidor"] == [3]
