@@ -10,7 +10,10 @@ from ..belopp import formatera, normalisera_namn
 from ..namn import namnnyckel
 
 FAKTOR = {"kr": 1, "tkr": 1000, "mkr": 1_000_000}
-ICKE_BELOPP = re.compile(r"\bantal\b|medelantal|procent|\bandel|soliditet|%|kvot|ränta\b|räntesats")
+# Nyckeltal som inte är kronor: procent, antal och kvoter. De jämförs som de står och räknas aldrig om mellan kr och tkr
+# (issue #62: kassalikviditet, avkastning och marginaler står ofta utan procenttecken i flerårsöversikten).
+ICKE_BELOPP = re.compile(r"\bantal\b|medelantal|procent|\bandel|soliditet|%|kvot|ränta\b|räntesats|likviditet|"
+                         r"avkastning|marginal|räntabilitet|skuldsättningsgrad|räntetäckningsgrad")
 
 
 def faktor(enhet):

@@ -148,6 +148,8 @@ def _vad(k, nyckel):
     i_rader = nyckel[0] == k.get("tabell") and nyckel[1] in (k.get("rader") or [])
     notnr = re.match(r"Not (\S+?):", text)
     if kod == "S8":
+        if k.get("avsnittstyp") == "flerarsoversikt":
+            return "mot samma år i fjolårets flerårsöversikt"  # issue #62
         return "mot fjolårets årsredovisning"
     if kod == "S2":
         return "balansräkningen går ihop"
