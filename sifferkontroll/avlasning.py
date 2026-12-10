@@ -175,7 +175,22 @@ def _med_lasning(inlast, mapp, upp, lasning):
     lasta = rendera(lasta, kanter_i_texten(inlast, set(lasta) | {s["sida"] for s in upp["fel"]}))
     sidor = [(nr, lasta.get(nr, rader)) for nr, rader in inlast.sidor]
     olasta = [s["sida"] for s in upp["fel"]]
-    return replace(inlast, sidor=sidor, skannade_sidor=olasta)
+    sidor, lag, huvuden = _rensa_avlasta(sidor, set(lasta))
+    return replace(inlast, sidor=sidor, skannade_sidor=olasta, lagningar=list(inlast.lagningar) + lag,
+                   sidhuvuden=list(inlast.sidhuvuden) + [h for h in huvuden if h not in inlast.sidhuvuden])
+
+
+def _rensa_avlasta(sidor, avlasta):
+    """Sidnummer och upprepade sidhuvuden och sidfötter bort på de avlästa sidorna (issue #61). Avläsningen skriver
+    dem som vanliga rader (se INSTRUKTION) och sidorna kom efter inläsningens rensning, så de rensas här. Bara de
+    avlästa sidorna rensas: textsidorna är redan rensade och rensas inte en gång till."""
+    from .inlasning import rensning
+
+    ren = [(nr, rader) for nr, rader in sidor if nr in avlasta]
+    ren, l1 = rensning.utan_sidnummer(ren)
+    ren, l2, huvuden = rensning.utan_sidhuvud_och_texter(ren)
+    ren = dict(ren)
+    return [(nr, ren.get(nr, rader)) for nr, rader in sidor], [f"Skannade sidor: {x}" for x in l1 + l2], huvuden
 
 
 # --- jämförelsen ---------------------------------------------------------------------------------------------
