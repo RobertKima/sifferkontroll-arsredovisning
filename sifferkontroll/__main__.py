@@ -71,6 +71,9 @@ def sammanfattning(dok, res):
     for k in res["kontroller"]:
         if k["status"] == "avviker":
             kol = k.get("kolumnnamn") or ("kolumn " + str(k["kolumn"] + 1) if k.get("kolumn") is not None else "")
+            if k.get("beraknat") is None and k.get("orsak"):  # till exempel en not som saknas
+                rader.append(f"  AVVIKER {k['kontroll']} {_var(k)}: {k['text']} ({kol}): {k['orsak']}")
+                continue
             rader.append(f"  AVVIKER {k['kontroll']} {_var(k)}: {k['text']} ({kol})"
                          f" står {_tal(k, 'angivet')}, beräknat {_tal(k, 'beraknat')}"
                          f" (differens {_tal(k, 'differens')})")

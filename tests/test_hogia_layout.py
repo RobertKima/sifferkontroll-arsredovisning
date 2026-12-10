@@ -103,6 +103,13 @@ def _avlast(tmp_path, a, b):
     return avlasning.konvertera_med_avlasning(inl, mapp)
 
 
+
+def _avvikelser_utom_noter(res):
+    """Avvikelserna utom hänvisningarna till noter: sidan är ett utdrag utan noter, och en hänvisning till en not som
+    saknas avviker (beslut 2026-12-10). Testerna gäller summorna."""
+    return [k for k in res["kontroller"] if k["status"] == "avviker"
+            and not (k["kontroll"] == "S4" and "den noten finns inte" in (k.get("orsak") or ""))]
+
 def test_texten_ger_alla_summor_utan_namn(tmp_path):
     """Motorn hittar summaraderna utan namn och utan linjer i layouttexten: varje summa stämmer, båda åren."""
     p = tmp_path / "hogia.txt"
@@ -110,7 +117,7 @@ def test_texten_ger_alla_summor_utan_namn(tmp_path):
     res = kontroller.kor(konvertera(las_text(p)))
     s1 = _s1(res)
     assert {t for t, _, _ in s1} == SUMMOR and len(s1) == 14 and all(st == "stammer" for _, _, st in s1)
-    assert res["sammanfattning"]["avvikelser"] == 0 and res["sammanfattning"]["belopp_totalt"] == 34
+    assert _avvikelser_utom_noter(res) == [] and res["sammanfattning"]["belopp_totalt"] == 34
 
 
 @pytest.mark.parametrize("b", [LASNING, UTAN_NOTFALT], ids=["samma format", "utan tomma notfält"])
@@ -134,7 +141,7 @@ def test_fellast_belopp_ger_ingen_avvikelse_utan_en_osaker_summa(tmp_path):
     dok = _avlast(tmp_path, LASNING, LASNING.replace("-1 688 900", "-1 668 900"))
     res = kontroller.kor(dok)
     assert dok["avlasning"]["osakra"] == 1
-    assert res["sammanfattning"]["avvikelser"] == 0
+    assert _avvikelser_utom_noter(res) == []
     assert ("", 0, "kan_ej_kontrolleras") in _s1(res)
     person = [b for b in res["belopp"] if b["text"] == "Personalkostnader" and b["kolumn"] == 0]
     assert person and "läsning A: -1 688 900" in person[0]["orsak"] and "läsning B: -1 668 900" in person[0]["orsak"]
@@ -144,3 +151,23 @@ def test_identiska_lasningar_av_hogiasidan_noteras(tmp_path):
     dok = _avlast(tmp_path, LASNING, LASNING)
     assert dok["avlasning"]["identiska"] == [1]
     assert any(v["sida"] == 1 and "lika i varje tecken" in v["text"] for v in dok["varningar"])
+
+
+def test_osakert_belopp_som_avviker_sager_aldrig_samma_lasning(tmp_path):
+    """Personalkostnader hänvisar till en not som saknas och avviker därför, men läsningarna av beloppet skilde sig.
+    Rapporten säger då att beloppet inte kunde läsas säkert, aldrig att två läsningar gav samma belopp."""
+    from sifferkontroll import rapport
+    dok = _avlast(tmp_path, LASNING, LASNING.replace("-1 688 900", "-1 668 900"))
+    res = kontroller.kor(dok)
+    person = next(b for b in res["belopp"] if b["text"] == "Personalkostnader" and b["kolumn"] == 0)
+    assert person["status"] == "avviker" and person["osaker"]
+    ut = tmp_path / "r.xlsx"
+    rapport.skriv(dok, res, ut)
+    from openpyxl import load_workbook
+    ws = load_workbook(ut)["Årsredovisning"]
+    rad = next(r for r in ws.iter_rows(min_row=4) if r[1].value == "Personalkostnader")
+    cell = next(c for c in rad if c.comment and "not 3" in c.comment.text)
+    assert "gav samma belopp" not in cell.comment.text and "kunde inte läsas säkert" in cell.comment.text
+    # Kontrollkolumnen för året; fjolårets kolumn lästes lika i båda läsningarna och säger det.
+    arets = [c.value for c in rad if isinstance(c.value, str) and "läsning A: -1 688 900" in c.value]
+    assert len(arets) == 1 and "gav samma belopp" not in arets[0], arets

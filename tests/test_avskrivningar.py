@@ -462,7 +462,10 @@ NOT7_UPPSKR = _not(7, "Byggnader och mark", [
     ("Ingående anskaffningsvärden", "500 000", "500 000"),
     ("Utgående anskaffningsvärden", "500 000", "500 000"),
     "",
-    ("Ingående avskrivningar", "-10 000", "-9 900"),
+    # Årets ingående avskrivningar är fjolårets utgående (S11); en utrangering återför avskrivningar, som S10
+    # aldrig räknar.
+    ("Ingående avskrivningar", "-99 900", "-9 900"),
+    ("Återförda avskrivningar på utrangeringar", "89 900", "0"),
     ("Årets avskrivningar", "-80 000", "-90 000"),
     ("Utgående ackumulerade avskrivningar", "-90 000", "-99 900"),
     ("Årets avskrivningar på uppskrivet belopp", "-40 000", "-40 000"),

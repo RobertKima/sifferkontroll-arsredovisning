@@ -180,6 +180,13 @@ def _avprickning(dokument, kontroller, fjolar=None, fjolar_skal=None, rak=frozen
                           "status": s, "kontroller": index.get(n, [])}
                     if c.get("avlast"):
                         cl["avlast"] = True
+                    if s != "ej_kontrollerad" and c["osaker"]:
+                        # Ett belopp som inte kunde läsas säkert men ändå avviker (till exempel mot en not som
+                        # saknas, vilket inte beror på beloppet) behåller skälet, så att rapporten aldrig säger att
+                        # läsningarna gav samma belopp.
+                        cl["osaker"] = True
+                        cl["orsaker"] = [c.get("orsak") or "beloppet kunde inte läsas säkert"]
+                        cl["orsak"] = cl["orsaker"][0]
                     if s == "ej_kontrollerad":
                         skal = list(dict.fromkeys(x for x in [c.get("orsak")] + orsak.get(n, []) if x))
                         cl["orsaker"] = skal or ["beloppet kunde inte läsas säkert" if c["osaker"]

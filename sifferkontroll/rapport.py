@@ -262,7 +262,9 @@ def _kontrolltext(b, berorda, nyckel):
         text = " ".join(delar + [_det_som_stamde(berorda, nyckel)]).strip()
     else:
         text = _ej_kontrollerat(b, berorda, nyckel, mellan=" ")
-    if b.get("avlast") and b["status"] != "ej_kontrollerad":
+    if b.get("osaker") and b["status"] != "ej_kontrollerad":
+        text += f" Beloppet kunde inte läsas säkert: {_utan_koder(b['orsak'])}."
+    elif b.get("avlast") and b["status"] != "ej_kontrollerad":
         text += " Avläst från en skannad sida: två läsningar gav samma belopp."
     return text
 
@@ -436,7 +438,10 @@ def _arsredovisning(wb, dok, res):
                         _kommentar(x, _ej_kontrollerat(b, berorda, nyckel))
                     if notsvans and x.comment:
                         _kommentar(x, x.comment.text + "\n\n" + notsvans)
-                    if b.get("avlast") and b["status"] != "ej_kontrollerad":
+                    if b.get("osaker") and b["status"] != "ej_kontrollerad":
+                        tillagg = f"Beloppet kunde inte läsas säkert: {_utan_koder(b['orsak'])}."
+                        _kommentar(x, (x.comment.text + "\n\n" if x.comment else "") + tillagg)
+                    elif b.get("avlast") and b["status"] != "ej_kontrollerad":
                         tillagg = "Avläst från en skannad sida: två oberoende läsningar gav samma belopp."
                         _kommentar(x, (x.comment.text + "\n\n" if x.comment else "") + tillagg)
                 for n, rader in enumerate(texter):

@@ -123,3 +123,14 @@ def test_inga_koder_eller_tankstreck_i_gra_kommentarer(testpaket):
                 assert t.startswith(("Ej kontrollerat: ", "Ej helt kontrollerat: ")), t
                 sett += 1
     assert sett
+
+
+def test_utskriften_ger_skalet_for_en_not_som_saknas(testpaket):
+    """Terminalutskriften skriver skälet, inte ett tomt beräknat belopp, när en rad hänvisar till en not som saknas."""
+    from sifferkontroll.__main__ import sammanfattning
+    res, _ = testpaket
+    text = sammanfattning({"kalla": "ar.txt"}, res)
+    text = text if isinstance(text, str) else "\n".join(text)
+    rad = next(r for r in text.splitlines() if "Personalkostnader mot not 2" in r)
+    assert rad.endswith("raden hänvisar till not 2, men den noten finns inte i årsredovisningen"), rad
+    assert "beräknat" not in rad
