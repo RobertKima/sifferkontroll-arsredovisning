@@ -9,8 +9,13 @@ med en dubbelskriven text på minst sex tecken), så att ett vanligt dokument al
 minst tre tecken, börja på ett ord, varken börja eller sluta med blanksteg och inte bara vara siffror ("166 821"
 duger, "123" inte), så att ett belopp som "1 000 000" aldrig kortas.
 
-**Sidnummer.** "2 (7)", "Sida 2 av 7", "3/7" och "- 3 -" i sidans tre första eller tre sista rader blir
-blanksteg, så att de inte läses som belopp. Ett ensamt tal på en egen rad bland de två sista raderna räknas också.
+**Sidnummer.** "2 (7)", "2(7)", "Sida 2 av 7", "Sid 2", "s. 2", "Page 2 of 7", "3/7" och "- 3 -" (också med
+tankstreck och punkter) i sidans tre första eller tre sista rader blir blanksteg, så att de inte läses som belopp.
+Står sidnumret sist på samma rad som en text ("Exempel AB Sida 2 av 7") tas bara sidnumret bort. En rad som bara
+är ett sådant sidnummer tas bort var på sidan den än står (skannade sidor, där raden kan hamna mitt på sidan).
+Ett ensamt tal på en egen rad bland de två första eller två sista raderna ("2") kan vara ett belopp och tas bara
+bort när det följer sidornas numrering: samma tal som sidans nummer, eller med samma förskjutning på minst två
+sidor (försättsbladet är onumrerat). Ett ensamt tal mitt på sidan rörs aldrig.
 
 **Sidhuvud och sidfot.** En rad bland sidans tre första (eller tre sista) rader som står på minst hälften av sidorna
 och minst två sidor, med samma text bortsett från siffror och blanksteg ("sida 3", datum), är sidhuvud eller sidfot:
@@ -28,7 +33,16 @@ import re
 from ..belopp import MELLANSLAG, MINUS, ar_taltoken, utan_tusentalspunkt
 
 DUBBEL_MINST = 3
-_SIDNUMMER = re.compile(r"^(?:sida\s+)?\d{1,3}\s*(?:\(\s*\d{1,3}\s*\)|(?:av|/)\s*\d{1,3})$|^[-–]\s*\d{1,3}\s*[-–]$", re.I)
+_ORD = r"(?:sida|sidan|sid|sidnr|s|page|p)"
+_STRECK = "-–—‐‑−"
+_SIDNUMMER = re.compile(
+    rf"^(?:{_ORD}\.?:?\s*)?\d{{1,3}}\s*(?:\(\s*\d{{1,3}}\s*\)|(?:av|of|/)\s*\d{{1,3}})$"
+    rf"|^{_ORD}\.?:?\s*\d{{1,3}}$"
+    rf"|^[{_STRECK}·•]\s*\d{{1,3}}\s*[{_STRECK}·•]$", re.I)
+# sidnumret sist på en rad med text före ("Exempel AB Sida 2 av 7"): bara former som inte kan vara ett belopp
+_SIDNUMMER_SLUT = re.compile(
+    rf"(?:(?<=\s)|^){_ORD}\.?:?\s*\d{{1,3}}(?:\s*(?:av|of|/)\s*\d{{1,3}}|\s*\(\s*\d{{1,3}}\s*\))?$"
+    r"|(?<=\s)\d{1,3}\s*(?:\(\s*\d{1,3}\s*\)|(?:av|of)\s*\d{1,3})$", re.I)
 _FALT = re.compile(r"\S+(?: \S+)*")
 
 
@@ -84,16 +98,42 @@ def utan_dubbeltext(sidor):
     return ut, ["dubbelskriven text (fejkad fetstil) lästes en gång"]
 
 
+def _sidnummer(falt):
+    """Sidnumrets tal om fältet är ett sidnummer ("2 (9)", "Sida 2 av 9", "- 2 -", "Sid 2"), annars None."""
+    if not _SIDNUMMER.match(falt):
+        return None
+    return int(re.search(r"\d+", falt).group())
+
+
 def _utan_sidnummer_pa_raden(r):
     for m in _FALT.finditer(r):
         if _SIDNUMMER.match(m.group()):
             r = r[:m.start()] + " " * (m.end() - m.start()) + r[m.end():]
+    m = _SIDNUMMER_SLUT.search(r.rstrip())
+    if m and r[:m.start()].strip():
+        r = r[:m.start()] + " " * (len(r.rstrip()) - m.start())
     return r.rstrip()
+
+
+def _bara_sidnummer(r):
+    """True när raden inte har något annat än ett sidnummer ("Sida 2 av 9", "2 (9)", "- 2 -"; inte ett bart tal)."""
+    t = r.strip()
+    return bool(t) and not t.isdigit() and _sidnummer(t) is not None
+
+
+def _foljer_numreringen(sidor, kandidater):
+    """Mängden (sida, radindex) av de ensamma talen i kandidater [(sida, index, tal)] som följer sidornas numrering:
+    talet är sidans nummer, eller har samma förskjutning från sidnumret på minst två sidor."""
+    forskjutning = {}
+    for nr, _, tal in kandidater:
+        forskjutning.setdefault(tal - nr, set()).add(nr)
+    godkanda = {d for d, nrs in forskjutning.items() if d == 0 or len(nrs) >= 2}
+    return {(nr, i) for nr, i, tal in kandidater if tal - nr in godkanda}
 
 
 def utan_sidnummer(sidor):
     """(sidor, lagningar) utan sidnummer i sidhuvud och sidfot."""
-    ut, antal = [], 0
+    ut, antal, kandidater = [], 0, []
     for nr, rader in sidor:
         rader = list(rader)
         icketomma = [i for i, r in enumerate(rader) if r.strip()]
@@ -102,11 +142,19 @@ def utan_sidnummer(sidor):
             if ny != rader[i].rstrip():
                 rader[i] = ny
                 antal += 1
-        for i in icketomma[-2:]:
-            if re.fullmatch(r"\s*\d{1,3}\s*", rader[i]) and i not in icketomma[:3]:
+        for i in icketomma:  # en rad som bara är ett sidnummer, också mitt på sidan
+            if _bara_sidnummer(rader[i]):
                 rader[i] = ""
                 antal += 1
+        sista = [i for i in icketomma[-2:] if i not in icketomma[:3]]
+        forsta = icketomma[:2] if len(icketomma) > 3 else []
+        for i in forsta + sista:
+            if re.fullmatch(r"\s*\d{1,3}\s*", rader[i]):
+                kandidater.append((nr, i, int(rader[i])))
         ut.append((nr, rader))
+    stryk = _foljer_numreringen(sidor, kandidater)
+    ut = [(nr, ["" if (nr, i) in stryk else r for i, r in enumerate(rader)]) for nr, rader in ut]
+    antal += len(stryk)
     return ut, ([f"sidnummer togs bort ({antal} st)"] if antal else [])
 
 
