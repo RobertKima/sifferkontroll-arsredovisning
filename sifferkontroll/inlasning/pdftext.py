@@ -254,11 +254,34 @@ NAMNOPERANDER = {b"Tf": ("/Font", 0), b"Do": ("/XObject", 0), b"gs": ("/ExtGStat
 MAX_DJUP = 8
 
 
+def nyckel(obj):
+    """Nyckeln för en ström i filen (objektnummer och generation), eller None när strömmen inte är ett eget objekt
+    (till exempel en lista med strömmar, eller en ström som en lagning har skrivit om)."""
+    from pypdf.generic import IndirectObject
+
+    ref = obj if isinstance(obj, IndirectObject) else getattr(obj, "indirect_reference", None)
+    return (ref.idnum, ref.generation) if ref is not None else None
+
+
+def tolka(strom, tolkade=None):
+    """Strömmens operationer. Med tolkade (en dict) tolkas varje ström i filen bara en gång (issue #73): oppna() och
+    sidklassningen delar tolkningarna. Bara strömmar som de står i filen sparas, aldrig en omskriven sida."""
+    from pypdf.generic import ContentStream
+
+    k = nyckel(strom) if tolkade is not None else None
+    if k is not None and k in tolkade:
+        return tolkade[k]
+    ops = ContentStream(strom.get_object(), None).operations
+    if k is not None:
+        tolkade[k] = ops
+    return ops
+
+
 def _ar_formular(x):
     return x.get("/Subtype") == "/Form"
 
 
-def _expandera(ops, res, prefix, ut_res, djup):
+def _expandera(ops, res, prefix, ut_res, djup, tolkade=None):
     """Operationerna med formulärobjekt inlagda (rekursivt) och resursnamn med prefix, så att namn från olika
     formulär inte krockar. Resurserna samlas i ut_res."""
     from pypdf.generic import ContentStream, DictionaryObject, FloatObject, NameObject
@@ -282,10 +305,10 @@ def _expandera(ops, res, prefix, ut_res, djup):
                 nr += 1
                 fres = x.get("/Resources")
                 fres = fres.get_object() if fres is not None else res  # utan egna resurser ärvs förälderns
-                inre = ContentStream(x, None).operations
+                inre = tolka(xo.raw_get(operander[0]), tolkade)
                 ut.append(([], b"q"))
                 ut.append(([FloatObject(float(v)) for v in x.get("/Matrix", [1, 0, 0, 1, 0, 0])], b"cm"))
-                ut.extend(_expandera(inre, fres, f"{prefix}_{nr}", ut_res, djup + 1))
+                ut.extend(_expandera(inre, fres, f"{prefix}_{nr}", ut_res, djup + 1, tolkade))
                 ut.append(([], b"Q"))
                 continue
         if op in NAMNOPERANDER and operander:
@@ -297,7 +320,7 @@ def _expandera(ops, res, prefix, ut_res, djup):
     return ut
 
 
-def _platta_formular(sida):
+def _platta_formular(sida, tolkade=None):
     """Lägger sidans formulärobjekt direkt på sidan, även formulär i formulär (0.6.43, pilotfynd:
     OpenPDF + iText, sidan -> /Xf3 -> /IF0 och en stämpel /Xf4 bredvid). True om sidan ändrades.
     0.6.50 (pilotfynd, signerad i GetAccept/pdf-lib): även sidor med egna typsnitt, när
@@ -313,15 +336,11 @@ def _platta_formular(sida):
     xobj = xobj.get_object() if xobj is not None else {}
     if not any(_ar_formular(v.get_object()) for v in xobj.values()):
         return False
-    innehall = sida.get_contents()
-    if innehall is None:
-        return False
-    try:
-        ops = ContentStream(innehall, None).operations
-    except Exception:
+    ops = _operationer(sida, tolkade)
+    if ops is None:
         return False
     ut_res = DictionaryObject()
-    nya = _expandera(ops, res, "p", ut_res, 0)
+    nya = _expandera(ops, res, "p", ut_res, 0, tolkade)
     if sum(op == b"Tf" for _, op in nya) <= sum(op == b"Tf" for _, op in ops):
         return False  # ingen text i formulären: lämna sidan orörd
     ny =ContentStream(None, None)
@@ -347,14 +366,20 @@ def _textmatrisens_skala(operander):
     return a
 
 
-def _operationer(sida):
+def _operationer(sida, tolkade=None):
     """Sidans innehåll som pypdf-operationer, eller None (inget innehåll, eller trasig ström). Har sidan redan skrivits
-    om av en lagning (ett ContentStream-objekt med färdiga operationer) tolkas den inte en gång till (issue #73)."""
-    from pypdf.generic import ContentStream
+    om av en lagning (ett ContentStream-objekt med färdiga operationer) tolkas den inte en gång till, och med tolkade
+    tolkas en ström i filen bara en gång (issue #73)."""
+    from pypdf.generic import ContentStream, IndirectObject
 
     c = sida.get("/Contents")
     if isinstance(c, ContentStream) and getattr(c, "_operations", None):
         return c.operations
+    if isinstance(c, IndirectObject) and tolkade is not None:
+        try:
+            return tolka(c, tolkade)
+        except Exception:
+            return None
     innehall = sida.get_contents()
     if innehall is None:
         return None
@@ -364,13 +389,17 @@ def _operationer(sida):
         return None
 
 
-def _upprat(sida, ops):
+def _upprat(sida, ops, tolkade=None, djup=0):
     """True när all text på sidan säkert står upprätt: sidan har ingen /Rotate, ingen textmatris, CTM eller
     teckenstorlek vrider eller speglar och inga formulärobjekt ritas (de kan ha en egen matris). Då kan pypdf:s
     layoutläge inte tappa text för att den är vriden, och _ratta_vriden_text behöver inte läsa sidan i vanligt läge
-    för att jämföra (issue #73). False när något är osäkert: sidan prövas då som förut."""
+    för att jämföra (issue #73). False när något är osäkert: sidan prövas då som förut.
+
+    Ett formulärobjekt prövas på samma sätt (egen /Matrix och eget innehåll) när dess ström redan är tolkad i
+    tolkade; annars räknas det som osäkert. Så slipper en skannad sida, där sidbilden ligger i ett formulär, den
+    extra tolkningen i vanligt läge."""
     try:
-        if int(sida.get("/Rotate", 0) or 0) % 360:
+        if djup == 0 and int(sida.get("/Rotate", 0) or 0) % 360:
             return False
         res = sida.get("/Resources")
         res = res.get_object() if res is not None else {}
@@ -388,7 +417,20 @@ def _upprat(sida, ops):
                     return False
             elif op == b"Do":
                 obj = xobj.get(operander[0]) if operander else None
-                if obj is None or obj.get_object().get("/Subtype") != "/Image":
+                if obj is None:
+                    return False
+                x = obj.get_object()
+                if x.get("/Subtype") == "/Image":
+                    continue
+                if x.get("/Subtype") != "/Form" or djup >= MAX_DJUP or tolkade is None:
+                    return False
+                k = nyckel(xobj.raw_get(operander[0]))
+                if k is None or k not in tolkade:
+                    return False
+                m = [float(v) for v in x.get("/Matrix", [1, 0, 0, 1, 0, 0])]
+                if len(m) != 6 or m[1] != 0 or m[2] != 0 or m[0] <= 0 or m[3] <= 0:
+                    return False
+                if not _upprat(x, tolkade[k], tolkade, djup + 1):
                     return False
             elif op == b"INLINE IMAGE":
                 continue
@@ -818,9 +860,10 @@ def oppna(path):
     "vridna": [sidor], "uppslag": [sidor]}. En pdf som inte går att öppna ger PdfFel."""
     reader = las_pdf(path)
     lag = {"formular": [], "typsnitt": 0, "vridna": [], "uppslag": []}
+    tolkade = {}  # (objektnummer, generation) -> operationer, för strömmar som de står i filen (issue #73)
     for nr, sida in enumerate(reader.pages, start=1):
         try:
-            if _platta_formular(sida):
+            if _platta_formular(sida, tolkade):
                 lag["formular"].append(nr)
         except Exception:
             continue
@@ -828,7 +871,10 @@ def oppna(path):
     # lagning sidan på nytt. Skrev en lagning om sidan läser _operationer den omskrivna sidans operationer utan ny
     # tolkning.
     for nr, sida in enumerate(reader.pages, start=1):
-        ops = _operationer(sida)
+        try:
+            ops = _operationer(sida, tolkade)
+        except Exception:
+            ops = None
         if ops is None:
             continue
         try:
@@ -843,7 +889,7 @@ def oppna(path):
                 ops = _operationer(sida)
         except Exception:
             pass
-        sida._gs_upprat = ops is not None and _upprat(sida, ops)
+        sida._gs_upprat = ops is not None and _upprat(sida, ops, tolkade)
     fonts, sett = [], set()
     for sida in reader.pages:
         res = sida.get("/Resources")
@@ -878,6 +924,7 @@ def oppna(path):
             if getattr(sida, "_gs_layout", None) is not None:
                 sida._gs_layout = utan_stamplar(sida._gs_layout, stampel)
     reader.lagningar = lag
+    reader.tolkade = tolkade  # sidklass.klassa återanvänder tolkningarna
     return reader
 
 

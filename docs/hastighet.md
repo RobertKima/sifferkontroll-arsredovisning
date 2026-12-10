@@ -57,22 +57,31 @@ ger en körtid i nivå med de riktiga filerna (2 till 8 sekunder).
 |---|---|---|---|
 | KON-REN, text-pdf | 6 | 0,72 s | 0,65 s |
 | HOL-REN, text-pdf | 7 | 0,79 s | 0,69 s |
-| KON-REN, tung pdf | 18 | 3,14 s | 2,27 s |
-| HOL-REN, tung pdf | 21 | 3,46 s | 2,62 s |
+| KON-REN, tung pdf | 18 | 3,14 s | 1,93 s |
+| HOL-REN, tung pdf | 21 | 3,46 s | 2,20 s |
+| HOL-REN text-pdf + fjolår skannat i formulärobjekt (JPEG) | 7 + 7 | 0,84 s | 0,69 s |
 | HOL-REN, skannad, första körningen (sidbilderna tas ut, 150 dpi) | 7 | 0,77 s | oförändrad |
 
-Utskriften är tecken för tecken densamma före och efter för alla fyra paren.
+Inläsningen, sidklassningen och lagningarna är identiska före och efter för 16 syntetiska filer (text, tung,
+skannad, skannad i formulärobjekt, vriden sida, 300 dpi), och utskriften är tecken för tecken densamma för paren.
 
-Profileringen (cProfile) visade att pypdf tolkade varje sidas innehållsström fem gånger: lagningen av textmatrisen,
-borttagningen av text utanför sidan, layoutläget, vanligt läge (bara för att pröva om texten var vriden) och
-sidklassningen. Tolkningen var drygt hälften av tiden på de tunga filerna. Nu delar de två lagningarna en tolkning,
-och en sida där all text står upprätt (ingen `/Rotate`, ingen vriden eller speglad matris, inga formulärobjekt)
-läses inte i vanligt läge. Vridna sidor prövas som förut. Det blir tre tolkningar per sida (mätt: 35 → 21 för HOL-REN,
-7 sidor), och `tests/test_hastighet.py` håller fast det.
+Profileringen (cProfile) visade att pypdf tolkade varje sidas innehållsström flera gånger. En textsida tolkades fem
+gånger: lagningen av textmatrisen, borttagningen av text utanför sidan, layoutläget, vanligt läge (bara för att pröva
+om texten var vriden) och sidklassningen. På tre riktiga par (mätt i kommentaren på issue #73, 2,0 till 7,4 s) var
+det dyra de skannade sidorna där sidbilden ligger i ett formulärobjekt: formuläret tolkades när formulären plattades,
+i vanligt läge och i sidklassningen.
+
+Nu tolkas varje ström i filen en gång (`pdftext.tolka`, en cache per objektnummer i `oppna`), och sidklassningen får
+samma tolkningar (`reader.tolkade`). Bara strömmar som de står i filen sparas, aldrig en sida som en lagning har
+skrivit om. En sida där all text står upprätt (ingen `/Rotate`, ingen vriden eller speglad matris, och formulärobjekt
+som själva står upprätt) läses inte i vanligt läge. Vridna sidor prövas som förut. Mätt: 35 → 14 tolkningar för
+HOL-REN som text-pdf (7 sidor), 35 → 21 för samma bolag skannat i formulärobjekt (sidan, formuläret och layoutläget
+en gång var). `tests/test_hastighet.py` håller fast antalen och att sidklassningen blir densamma.
 
 Kvar och inte åtgärdat, eftersom det är litet: Excel-rapporten tar 0,2 s, importen av pypdf och openpyxl 0,4 s, och
-sidklassningen öppnar pdf:en en andra gång (den läser sidorna som de är, före lagningarna, och ska fortsätta göra
-det). Uttaget av sidbilder tar 0,2 s per sida i 300 dpi.
+sidklassningen öppnar pdf:en en andra gång (den läser sidorna som de är, före lagningarna; tolkningarna delas nu).
+Layoutläget tolkar sidan på egen hand inne i pypdf och går inte att dela utan att ändra i pypdf. Uttaget av
+sidbilder tar 0,2 s per sida i 300 dpi.
 
 ## Sidbildernas storlek (mätt, underlag för förslag)
 
