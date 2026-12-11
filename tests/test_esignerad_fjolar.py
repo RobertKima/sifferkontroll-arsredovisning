@@ -84,6 +84,8 @@ def test_kolumnerna_klistrades_ihop_utan_lagningen(tmp_path, monkeypatch):
     from sifferkontroll.inlasning import pdftext
 
     monkeypatch.setattr(pdftext, "_normalisera_ctm", lambda sida, ops=None: False)
+    # Uppdelningen per fält (issue #80) lagar också en del av felet; den stängs av så att spärren visar det.
+    monkeypatch.setattr(pdftext, "_dela_textobjekt", lambda sida, ops=None: False)
     _, e = _fjolar("KON-REN", tmp_path)
     sidor = [layouttext(s) for s in oppna(e).pages]
     assert any(re.search(r"Not\s?2025-12-31 2024-12-31", s) for s in sidor)
@@ -230,6 +232,8 @@ def test_utan_lagningen_avviker_inget_mot_fjolaret(tmp_path, monkeypatch):
     from sifferkontroll.inlasning import pdftext
 
     monkeypatch.setattr(pdftext, "_normalisera_ctm", lambda sida, ops=None: False)
+    # Uppdelningen per fält (issue #80) lagar också en del av felet; den stängs av så att spärren visar det.
+    monkeypatch.setattr(pdftext, "_dela_textobjekt", lambda sida, ops=None: False)
     _, e = _fjolar("KON-REN", tmp_path)
     res = kontroller.kor(_ar("KON-REN", tmp_path), fjolar=konvertera(las(e)))
     assert not [(k["kontroll"], k["text"]) for k in res["kontroller"]
