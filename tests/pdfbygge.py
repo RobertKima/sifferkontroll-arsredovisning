@@ -203,3 +203,64 @@ def esignerad(sokvag, mal, stampel="ID: 7F3C9A2E41B05D68 Status: Signerat av all
     with open(str(mal), "wb") as fh:
         w.write(fh)
     return mal
+
+
+WK_SKALA = 0.24
+WK_FORSKJUTNING = (28.32, 813.68)
+
+
+def wkhtmltopdf_lik(sokvag, mal, fetstil=True):
+    """Skriver om pdf:en som wkhtmltopdf 0.12 (Qt 4.8) skriver sina sidor (issue #77, uppföljning): sidan skalar 0,24
+    och speglar y ("0.24 0 0 -0.24 28.32 813.68 cm"), och varje textbit skrivs tecken för tecken i ett BT med
+    teckenstorlek runt 35 till 50: "BT /F1 35.4 Tf 1 0 0 -1 0 0 Tm x y Td (N) Tj 28.27 0 Td (e) Tj ... ET".
+    Mellanslag skrivs inte; nästa tecken flyttas bara längre. Med fetstil skrivs rubrikerna (en rad med ett enda fält)
+    två gånger med en liten förskjutning, som Qt fejkar fetstil. Sidan ser likadan ut; bara sättet att skriva den
+    skiljer."""
+    import pypdf
+    from pypdf.generic import ContentStream, FloatObject, NameObject, NumberObject, TextStringObject
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+    def tal(v):
+        return FloatObject(round(v, 4))
+
+    k, (e, f) = WK_SKALA, WK_FORSKJUTNING
+    r = pypdf.PdfReader(str(sokvag))
+    w = pypdf.PdfWriter()
+    for sida in r.pages:
+        ny = w.add_page(sida)
+        bitar, typsnitt, storlek, tm = [], None, None, None
+        for operander, op in ContentStream(ny.get_contents(), None).operations:
+            if op == b"Tf" and len(operander) == 2:
+                typsnitt, storlek = operander[0], float(operander[1])
+            elif op == b"Tm" and len(operander) == 6:
+                tm = (float(operander[4]), float(operander[5]))
+            elif op == b"Tj" and tm is not None:
+                bitar.append((typsnitt, storlek, tm[0], tm[1], str(operander[0])))
+        per_rad = {}
+        for b in bitar:
+            per_rad.setdefault(b[3], []).append(b)
+        ops = [([], b"q"), ([tal(k), tal(0), tal(0), tal(-k), tal(e), tal(f)], b"cm")]
+        for b in bitar:
+            namn, grad, x, y, txt = b
+            tf = grad / k
+            ganger = [(0.0, 0.0)]
+            if fetstil and len(per_rad[y]) == 1 and not any(c.isdigit() for c in txt):
+                ganger.append((0.3 / k, 0.0))  # fejkad fetstil: samma text en gång till, förskjuten
+            for dx, dy in ganger:
+                ops += [([], b"BT"), ([namn, tal(tf)], b"Tf"),
+                        ([NumberObject(1), NumberObject(0), NumberObject(0), NumberObject(-1), NumberObject(0),
+                          NumberObject(0)], b"Tm"),
+                        ([tal((x - e) / k + dx), tal(-((f - y) / k + dy))], b"Td")]
+                for i, c in enumerate(txt):
+                    if i:
+                        ops.append(([tal(stringWidth(txt[i - 1], "Helvetica", tf)), tal(0)], b"Td"))
+                    ops.append(([TextStringObject(c)], b"Tj"))
+                ops.append(([], b"ET"))
+        ops.append(([], b"Q"))
+        innehall = ContentStream(None, None)
+        innehall.operations = ops
+        ny[NameObject("/Contents")] = w._add_object(innehall)
+    w.add_metadata({"/Producer": "Qt 4.8.7", "/Creator": "wkhtmltopdf 0.12.6.1"})
+    with open(str(mal), "wb") as fh:
+        w.write(fh)
+    return mal

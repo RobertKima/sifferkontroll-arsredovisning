@@ -524,6 +524,7 @@ CTM_TOLERANS = 1e-3  # relativ skillnad mellan CTM:ens x- och y-skala som ändå
 _ATERSTALLS_AV_Q = {b"Tf", b"Tc", b"Tw", b"Tz", b"TL", b"Ts", b"Tr", b"gs", b"w", b"J", b"j", b"M", b"d", b"ri",
                     b"i", b"CS", b"cs", b"SC", b"SCN", b"sc", b"scn", b"G", b"g", b"RG", b"rg", b"K", b"k"}
 _TEXTLAGE = {b"Tf", b"Tc", b"Tw", b"Tz", b"TL", b"Ts", b"Tr"}
+_RELATIV_POSITION = {b"Td", b"TD", b"T*", b"'", b'"'}
 _INTE_I_BT = {b"q", b"Q", b"cm", b"Do", b"BT", b"BI", b"INLINE IMAGE"}
 
 
@@ -554,6 +555,10 @@ def _normalisera_ctm(sida, ops=None):
     avstånd (TL, Tc, Tw, Ts) gånger c. Textmatrisens lutning och spegling står kvar. Geometrin är oförändrad; CTM:en
     inne i blocket skalar 1 och textrymden blir sidans enheter. Efter Q sätts textläget som blocket satte igen,
     eftersom Q återställer det. Linjer och bilder utanför textblocken rörs inte.
+
+    Bara block som placerar varje textbit med Tm räknas om, som e-signeringstjänstens. Ett block som flyttar med Td,
+    TD, T*, ' eller " lämnas orört: wkhtmltopdf skalar också CTM:en (0,24, teckenstorlek 42–50) men skriver tecken för
+    tecken med Td, och den texten läser pypdf redan rätt (uppföljning av issue #77).
 
     Sidan skrivs om bara när varje block som behöver det går att räkna om säkert: inget q, Q, cm eller Do inne i BT
     och ett typsnitt är satt. True om sidan ändrades. ops: sidans operationer om de redan är tolkade."""
@@ -598,7 +603,11 @@ def _normalisera_ctm(sida, ops=None):
                     grader = [float(fore[b"Tf"][1])]
                 grader = [g for g in grader if g > 0]
                 c = _ctm_skala(ctm)
-                if (c is not None and (c < 1 / MINSTA_MATRISSKALA or c > MINSTA_MATRISSKALA) and grader
+                # Bara e-signeringsmönstret: varje textbit placeras med Tm. wkhtmltopdf (Qt 4.8) skalar också CTM:en
+                # (0,24) med teckenstorlek 42–50, men skriver tecken för tecken med Td i samma BT; där läser pypdf
+                # redan rätt, och omräkningen tappade 16 avprickade belopp i en verklig fil.
+                bara_tm = not any(x in _RELATIV_POSITION for _, x in ops[i + 1:j])
+                if (c is not None and bara_tm and (c < 1 / MINSTA_MATRISSKALA or c > MINSTA_MATRISSKALA) and grader
                         and not all(MINSTA_RIMLIGA_GRAD <= g <= STORSTA_RIMLIGA_GRAD for g in grader)):
                     # Teckenstorleken är orimlig utan CTM:ens skala; med den ska varje storlek bli rimlig.
                     if not all(MINSTA_RIMLIGA_GRAD <= g * c <= STORSTA_RIMLIGA_GRAD for g in grader):

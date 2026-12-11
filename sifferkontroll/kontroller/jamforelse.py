@@ -38,9 +38,9 @@ from ..belopp import formatera, normalisera_namn
 from ..namn import namnnyckel, samma_namn
 from .eget_kapital import INGANG, UTGANG, balansar
 from .enheter import obestamd, tabellernas_enheter, varifran
-from .gemensamt import (annan_enhet_an_tabellen, ar_belopp, cell, dokumentets_ar, faktor, hopklistrad,
-                        hopklistrad_rubrik, jamfor, kolumn_for_ar, kolumnens_ar, omraknat, post,
-                        radens_belopp_ar_kronor, ref, rubrikens_ar, tolerans_avrundning)
+from .gemensamt import (annan_enhet_an_tabellen, ar_belopp, belopp_per_rad, cell, dokumentets_ar, faktor,
+                        hopklistrad, hopklistrad_rubrik, jamfor, kolumn_for_ar, kolumnens_ar, omraknat, post,
+                        radens_belopp_ar_kronor, ref, rubrikens_antal_ar, rubrikens_ar, tolerans_avrundning)
 from .noter import _ar_del
 
 DELAR = {"resultatrakning": "resultaträkning", "balansrakning": "balansräkning"}
@@ -223,7 +223,8 @@ def _hopklistrad(a, t):
     """Kolumnrubriken med flera år i ett fält för tabellen t i avsnittet a, annars None (issue #77). Det är en
     kolumnrubrik (hopklistrad_rubrik), eller, när ingen kolumn har ett år, närmaste rubrikrad ovanför tabellen i
     avsnittets text: blev rubrikraden ingen kolumnrubrik ("Belopp i tkr Not2025-12-31 2024-12-31"), fick tabellen
-    en kolumn utan namn som annars lästes efter läge."""
+    en kolumn utan namn som annars lästes efter läge. I båda fallen bara när raderna typiskt har färre belopp än
+    rubriken har år (belopp_per_rad); har de ett belopp per år skiljdes kolumnerna åt, och läget avgör som förut."""
     namn = hopklistrad_rubrik(t)
     if namn or any(kolumnens_ar(k["namn"]) for k in t["kolumner"]):
         return namn
@@ -233,8 +234,8 @@ def _hopklistrad(a, t):
     for sida, radnr in forsta.items():
         ovanfor = [x["text"] for x in a.get("text", []) if x["sida"] == sida and x["radnr"] < radnr
                    and rubrikens_ar(x["text"]) and not _KOLUMNRAD_ORD.sub("", x["text"])]
-        if ovanfor and hopklistrad(ovanfor[-1]):
-            return ovanfor[-1]
+        if ovanfor and hopklistrad(ovanfor[-1]) and rubrikens_antal_ar(ovanfor[-1]) > belopp_per_rad(t):
+            return ovanfor[-1]  # raderna har typiskt färre belopp än år: kolumnerna gick inte att skilja åt
     return None
 
 
