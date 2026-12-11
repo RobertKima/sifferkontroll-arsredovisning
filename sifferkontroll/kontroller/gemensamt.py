@@ -271,7 +271,8 @@ def jamfor_celler(kontroll, a1, t1, r1, k1, a2, t2, r2, k2, text=None, tecken_fr
 # kronor utan egen enhetsrubrik, och då har konverteringen gett tabellen dokumentets enhet (enhet_kalla "dokument").
 # En sådan tabells enhet tas i den här ordningen (issue #23, #25, #26, #33):
 #
-# 1. Enheten som står vid tabellen (enhet_kalla "tabell", "avsnitt" eller "rader").
+# 1. Enheten som står vid tabellen (enhet_kalla "tabell", "avsnitt" eller "rader"), eller för en not den som
+#    närmast föregående enhetsangivelse i notavsnittet anger (enhet_kalla "tidigare", issue #79).
 # 2. Enheten som delens text anger ("vinstmedel (kr):", "belopp i tkr"). Anger texten flera enheter går den inte att
 #    fastställa.
 # 3. Står hela årsredovisningen i kronor är tabellen i kronor.
@@ -284,7 +285,8 @@ ENHET_I_TEXT = [re.compile(rf"\({_ENHET}\)", re.I), re.compile(rf"\bbelopp i {_E
                 re.compile(rf"(?<![a-zåäö]){_ENHET}\s*:\s*$", re.I)]
 ENHETSORD = {"tkr": "tkr", "ksek": "tkr", "tusen kronor": "tkr", "tusentals kronor": "tkr",
              "mkr": "mkr", "msek": "mkr", "miljoner kronor": "mkr"}
-_KALLA = {"tabell": "tabellens rubrik", "avsnitt": "delens rubrik", "rader": "radernas enhetsfält"}
+_KALLA = {"tabell": "tabellens rubrik", "avsnitt": "delens rubrik", "rader": "radernas enhetsfält",
+          "tidigare": "närmast föregående enhetsangivelse i notavsnittet"}
 
 
 def enhetens_kalla(dokument, t):
