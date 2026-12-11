@@ -21,6 +21,10 @@ from ..belopp import normalisera_namn
 # upplupna kostnader är balansposter och inga kostnader (issue #74), och sättet "namn" prövas bara där kostnader står
 # som rader: i resultaträkningen och noterna (NAMN_AVSNITT).
 SATT = ("plus", "absolut", "minus", "namn")
+# I balansräkningen är Årets resultat alltid en post under Fritt eget kapital, aldrig en summa av raden ovanför.
+# Räknades den som summa (Balanserat resultat lika stort som Årets resultat, eller med motsatt tecken) togs
+# Balanserat resultat bort ur stacken och Summa fritt eget kapital prövades mot Årets resultat ensamt (issue #81).
+ARETS_RESULTAT = re.compile(r"^(?:årets|periodens) resultat$")
 KOSTNAD = re.compile(r"(?<!förutbetalda )(?<!upplupna )kostnad|skatt på|skatt\b|avskrivning|nedskrivning|förlust")
 NAMN_AVSNITT = ("resultatrakning", "noter")
 
@@ -135,6 +139,9 @@ def kontrollera_tabell(avsnitt, tabell, kontroll="S1", enradig=False):
             rubriker.append((normalisera_namn(r["text"]), len(stack)))
             continue
         if not r.get("summaord"):
+            stack.append(ri)
+            continue
+        if avsnitt["typ"] == "balansrakning" and ARETS_RESULTAT.match(normalisera_namn(r["text"])):
             stack.append(ri)
             continue
         ankare = _ankare(rubriker, r["text"], len(stack)) if r["summaord"] == "stark" else None
