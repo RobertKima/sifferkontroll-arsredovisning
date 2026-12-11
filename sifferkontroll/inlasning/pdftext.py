@@ -785,7 +785,7 @@ def _ta_bort_text_utanfor_sidan(sida, ops=None):
 
 
 TEXTVISNING = (b"Tj", b"TJ", b"'", b'"')
-TECKENVIS_ANDEL = 0.5  # andel textvisningar med högst ett tecken då sidan skrivs tecken för tecken
+TECKENVIS_ANDEL = 0.9  # wkhtmltopdf: alla; llPDFLib (pilotens format) har runt hälften, mest mellanslag, och ska delas
 TECKENVIS_BYTE = 2
 
 
@@ -822,7 +822,7 @@ def _dela_textobjekt(sida, ops=None):
     är varje placering ett tecken och inte ett fält, och uppdelningen skulle göra varje tecken till en egen textbit.
     Då slås den fejkade fetstilen (texten skriven två gånger med liten förskjutning) ihop tecken för tecken
     ("RREESSUULLTTAATT") i stället för text efter text, och rensningen av dubbelskriven text känner inte igen den.
-    En sida räknas som teckenvis när minst hälften av textvisningarna har högst ett tecken (TECKENVIS_ANDEL)."""
+    En sida räknas som teckenvis när minst nio av tio textvisningar har högst ett tecken (TECKENVIS_ANDEL)."""
     from pypdf.generic import ContentStream, FloatObject, NameObject, NumberObject
 
     ops = _operationer(sida) if ops is None else ops

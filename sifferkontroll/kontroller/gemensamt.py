@@ -100,13 +100,28 @@ def dokumentets_ar(dokument):
     return max((x for x in ar if x), default=None)
 
 
+def kolumnernas_ar(tabell):
+    """{kolumnindex: år} för tabellens kolumner. En rubrik över två rader kan läsas så att den andra kolumnen får
+    båda slutdatumen ("2025-01-01" och "2024-01-01 -2025-12-31 -2024-12-31", pilotfiler 2026-12-11) fast beloppen
+    står i två tydliga kolumner. Då är kolumnens år det av rubrikens år som ingen annan kolumn har. Går det inte att
+    avgöra så blir året None, som i kolumnens_ar."""
+    kol = tabell["kolumner"]
+    ar = {k["index"]: kolumnens_ar(k["namn"]) for k in kol}
+    oklara = [k for k in kol if ar[k["index"]] is None and hopklistrad(k["namn"])]
+    if len(oklara) == 1 and len(kol) > 1 and all(ar[k["index"]] for k in kol if k is not oklara[0]):
+        kvar = {slut for _, slut in rubrikens_ar(oklara[0]["namn"])} - set(ar.values())
+        if len(kvar) == 1:
+            ar[oklara[0]["index"]] = kvar.pop()
+    return ar
+
+
 def kolumn_for_ar(tabell, ar, lage):
     """Kolumnindex för året. Har tabellen årsrubriker gäller de; annars läget (0 = årets, 1 = jämförelseåret).
     None när året inte finns i tabellen, och när en kolumnrubrik är flera hopklistrade år (hopklistrad_rubrik)."""
     kol = tabell["kolumner"]
     if hopklistrad_rubrik(tabell):
         return None  # kolumnerna gick inte att skilja åt (issue #77): ingen kolumn kan knytas till ett år
-    arsrubriker = {k["index"]: kolumnens_ar(k["namn"]) for k in kol}
+    arsrubriker = kolumnernas_ar(tabell)
     if any(arsrubriker.values()):
         traff = [i for i, a in arsrubriker.items() if a == ar]
         return traff[0] if len(traff) == 1 else None

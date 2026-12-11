@@ -599,3 +599,32 @@ def test_uppskrivet_belopp_i_ett_block_for_uppskrivningar_ger_ingen_varning(tmp_
     _, res = _kor(tmp_path, _rr(_med_not(HAN, not7), -266_000, -262_000))
     assert all("utanför" not in (k.get("orsak") or "") and "inte i ett block" not in (k.get("orsak") or "")
                for k in _s10(res)), _s10(res)
+
+
+NOT7_UPPSKRIVNINGSBLOCK = _not(7, "Byggnader och mark", [
+    ("Ingående anskaffningsvärden", "500 000", "500 000"),
+    ("Utgående ackumulerade anskaffningsvärden", "500 000", "500 000"),
+    "",
+    ("Ingående avskrivningar", "-99 900", "-9 900"),
+    ("Årets avskrivningar", "-80 000", "-90 000"),
+    ("Utgående ackumulerade avskrivningar", "-179 900", "-99 900"),
+    "",
+    ("Ingående uppskrivningar", "400 000", "440 000"),
+    ("Årets avskrivningar på uppskrivet belopp", "-40 000", "-40 000"),
+    ("Utgående ackumulerade uppskrivningar", "360 000", "400 000"),
+    "",
+    ("Utgående redovisat värde", "680 100", "800 100"),
+])
+
+
+def test_avskrivning_i_uppskrivningsblock_raknas_med(tmp_path):
+    """Pilotfil 2026-12-11: avskrivningen på uppskrivet belopp står mellan Ingående och Utgående uppskrivningar, och
+    resultaträkningens rad är summan av den och årets avskrivningar i noterna. Raden hoppades över en tid, och då
+    avvek S10 med just det beloppet."""
+    _, res = _kor(tmp_path, _rr(_med_not(HAN, NOT7_UPPSKRIVNINGSBLOCK), -306_000, -302_000))
+    assert [k["status"] for k in _s10(res)] == ["stammer", "stammer"], _s10(res)
+
+
+def test_avskrivning_i_uppskrivningsblock_som_saknas_i_resultatrakningen_avviker(tmp_path):
+    _, res = _kor(tmp_path, _rr(_med_not(HAN, NOT7_UPPSKRIVNINGSBLOCK), -266_000, -262_000))
+    assert [k["status"] for k in _s10(res)] == ["avviker", "avviker"], _s10(res)

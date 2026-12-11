@@ -28,7 +28,7 @@ from openpyxl.utils import get_column_letter
 
 from . import __version__
 from .belopp import formatera
-from .kontroller.gemensamt import dokumentets_ar, kolumnens_ar
+from .kontroller.gemensamt import dokumentets_ar, kolumnens_ar, kolumnernas_ar
 
 UTKAST = ("UTKAST. Underlag för den ansvariga medarbetarens granskning. Rapporten intygar inte att årsredovisningen "
           "är korrekt och bildar ingen revisionsuppfattning.")
@@ -312,7 +312,7 @@ def _kontrollkolumner(t, ar):
       kolumnen. Allt i den första kontrollkolumnen, en rad per kolumn med kolumnens namn först. Vilket år en rad gäller
       gissas inte."""
     kol = t["kolumner"]
-    arsrubrik = {k["index"]: kolumnens_ar(k["namn"]) for k in kol}
+    arsrubrik = kolumnernas_ar(t)
     if any(arsrubrik.values()):
         arets = ar if ar in arsrubrik.values() else max(a for a in arsrubrik.values() if a)
         till = {i: (0 if a == arets else 1) for i, a in arsrubrik.items() if a and a <= arets}

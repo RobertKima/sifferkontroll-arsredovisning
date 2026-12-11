@@ -172,7 +172,9 @@ def _notens_rader(rader):
                 # "Årets avskrivningar på uppskrivet belopp" står ofta under utgående ackumulerade avskrivningar
                 i_block.append((*x, "av"))
             elif ARETS_AV_UPPSKRIVET.match(n) and start and UPPSKRIVNINGSBLOCK.match(start):
-                continue  # rad i ett block för uppskrivningar: ingen avskrivning av anskaffningsvärdet, som före issue #75
+                # Rad i ett block för uppskrivningar (Ingående uppskrivningar ... Utgående uppskrivningar): avskrivningen
+                # på det uppskrivna beloppet är en kostnad i resultaträkningen och räknas med (issue #75, pilotfil).
+                i_block.append((*x, "av"))
             elif ARETS_AV.match(n) or ARETS_NED.match(n) or ARETS_AVNED.match(n):
                 utanfor.append(x)
 

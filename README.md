@@ -124,6 +124,20 @@ kommer som en fil att ladda ner. I Claude-appen körs kontrollen i Claudes körm
 egna datorn; den miljön ska enligt Accrus inställning vara godkänd för konfidentiella data. Prova först med
 testpaketet i `tests/testkorpus/k2-testpaket/`.
 
+
+## Regressionsspärr på verkliga filer
+
+Testsviten bygger på påhittade bolag. Före varje ihopslagning körs dessutom en testbank med verkliga
+årsredovisningar, som ligger utanför repot, mot ett facit:
+
+```
+python verktyg/regress.py <mapp med testbanken>
+```
+
+Testbanken har filer som heter `<namn>.ar.pdf` och `<namn>.fg.pdf` och ett `facit-<version>.json`. En fil som
+prickar av färre belopp, eller får andra avvikelser än i facit, stoppar ihopslagningen tills skillnaden är granskad.
+Nytt facit skrivs med `--skriv-facit` när utfallet är granskat.
+
 ## Kedjan
 
 Hur kedjan, konverteringen och kontrollerna fungerar, med diagram: [Så fungerar sifferkontrollen](docs/arkitektur.md).
