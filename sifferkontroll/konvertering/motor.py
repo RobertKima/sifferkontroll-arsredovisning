@@ -619,11 +619,13 @@ def _kolumner_med_textrubriker(rader, grupper, notgrupp, beloppsgrupper, lagen, 
     """
     hela = max((len([f for f in r.beloppsfalt if id(f) not in notade]) for r in rader), default=0)
     if len(beloppsgrupper) == hela and len(rubriker) == hela:
-        return _klustrade_kolumner(grupper, notgrupp, beloppsgrupper, lagen, rubriker)
+        return _mellan_kolumner(rader, notade, hela, notlage, beloppsgrupper,
+                                _klustrade_kolumner(grupper, notgrupp, beloppsgrupper, lagen, rubriker))
     if len(rubriker) != hela and len(beloppsgrupper) == len(rubriker):
         # Raderna har fler eller färre belopp än huvudet har rubriker, men klustringen ger lika många kolumner som
         # rubrikerna: då står varje rubrik över sin kolumn.
-        return _klustrade_kolumner(grupper, notgrupp, beloppsgrupper, lagen, rubriker)
+        return _mellan_kolumner(rader, notade, hela, notlage, beloppsgrupper,
+                                _klustrade_kolumner(grupper, notgrupp, beloppsgrupper, lagen, rubriker))
     # Lika många rubriker som belopp på de fullständiga raderna: rubrikerna tar kolumnerna i ordning. Annars går det
     # inte att avgöra vilken rubrik som hör till vilket belopp, och kolumnerna får inga namn.
     namn = rubriker if len(rubriker) == hela else [None] * hela
@@ -637,6 +639,34 @@ def _kolumner_med_textrubriker(rader, grupper, notgrupp, beloppsgrupper, lagen, 
         placering[f_id] = "not"
     kolumner = [{"index": i, "namn": n, "hoger": float(referenser[i])} for i, n in enumerate(namn)]
     return kolumner, placering, notgrupp is not None
+
+
+def _mellan_kolumner(rader, notade, hela, notlage, beloppsgrupper, klustrat):
+    """Klustringens kolumner, men ett belopp som står mellan två kolumner blir osäkert i stället för att föras till
+    den ena (issue #80). Klustringen slår ihop ett ensamt läge med närmaste grannkolumn när de aldrig står på samma
+    rad, också när läget står nästan mitt emellan: då gissar den. Lägena som de fullständiga raderna ger
+    (_ordna_mot_arsrubriker) avgör i stället: ligger ett belopp för långt från dem för att gå att skilja från
+    grannkolumnen kan det inte kontrolleras. Beloppen står kvar i klustringens kolumner; inget flyttas.
+
+    Lägena gäller efter klustringens index: kolumnerna är lika många (len(beloppsgrupper) == hela) och båda
+    ordnar dem från vänster."""
+    if len(beloppsgrupper) != hela or hela < 2:
+        return klustrat
+    ordnad = _ordna_mot_arsrubriker(rader, notade, hela, notlage)
+    if ordnad is None:
+        return klustrat
+    placering, _, osakra = ordnad
+    for f in osakra:
+        f.osaker = True
+    for r in rader:
+        for f in r.beloppsfalt:
+            if getattr(f, "forskjuten", False):
+                # Förskjutningen avgjordes mot de fullständiga raderna, men klustringens kolumner gäller. Är de
+                # inte samma kolumner går raden inte att placera säkert.
+                f.forskjuten = False
+                if placering.get(id(f)) != klustrat[1].get(id(f)):
+                    f.osaker = True
+    return klustrat
 
 
 OKLAR = []  # huvudet har textrubriker, men de går inte att föra samman till kolumner säkert

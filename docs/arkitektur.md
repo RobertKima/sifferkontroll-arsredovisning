@@ -32,8 +32,9 @@ siffror: kontrollerna vet inte om dokumentet kom som pdf, Excel eller text.
 `las()` väljer läsare på filändelsen.
 
 - **Pdf** (`pdftext.py`) tar ut textlagret i layoutläge, så att varje rad behåller sina mellanrum. Kända pdf-fel lagas
-  på vägen: formulärsidor plattas till, felkodade å/ä/ö rättas, vriden text vrids tillbaka, uppslag delas och
-  signeringsstämplar tas bort. Vad som lagades skrivs i `lagningar`.
+  på vägen: formulärsidor plattas till, en skalad textmatris räknas om, ett textobjekt med flera placerade fält
+  delas upp per fält (annars mäter layoutläget avstånden i mellanslag och delraderna hamnar i fel kolumn, issue
+  #80), felkodade å/ä/ö rättas, vriden text vrids tillbaka, uppslag delas och signeringsstämplar tas bort. Vad som lagades skrivs i `lagningar`.
 - **Excel** läses blad för blad. Varje kolumn får en fast bredd, text vänsterställd och tal högerställda, så att
   beloppen hamnar under varandra precis som i en pdf.
 - **Text** är layouttext med `=== SIDA n ===` mellan sidorna (testkorpusen).

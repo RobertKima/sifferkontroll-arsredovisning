@@ -775,6 +775,77 @@ def _ta_bort_text_utanfor_sidan(sida, ops=None):
     return True
 
 
+TEXTVISNING = (b"Tj", b"TJ", b"'", b'"')
+
+
+def _dela_textobjekt(sida, ops=None):
+    """Delar ett textobjekt (BT ... ET) där textbitarna placeras var för sig, så att varje placering börjar ett eget
+    textobjekt (issue #80, pilotfynd i eget kapital-tabellen).
+
+    En del bokslutsprogram skriver en hel rad, eller hela sidan, i ett textobjekt och flyttar till varje fält med
+    Tm eller Td. pypdf:s layoutläge slår då ihop textbitarna i objektet till en enda och mäter avståndet mellan
+    dem i mellanslag (space_tx), inte i sidans gemensamma teckenbredd. Ett mellanslag är ungefär hälften så brett
+    som ett tecken, så varje fält hamnar längre åt höger ju kortare etiketten är och ju fler tomma kolumner som
+    står före det. Raderna med belopp i alla kolumner stämmer med varandra, men delraderna (Utdelning, Balanseras i
+    ny räkning, Årets resultat) får sina belopp i fel kolumn eller mellan två kolumner.
+
+    Står en ny placering (Tm, Td eller TD) i ett textobjekt där text redan har visats, avslutas objektet och ett
+    nytt börjar med en Tm som sätter samma läge. Teckenstorlek, typsnitt och avstånd hör till grafiktillståndet och
+    gäller vidare i det nya objektet; bara textmatrisen börjar om, och den sätts uttryckligen. Geometrin är alltså
+    oförändrad. True om sidan ändrades. ops: sidans operationer om de redan är tolkade (_operationer)."""
+    from pypdf.generic import ContentStream, FloatObject, NameObject, NumberObject
+
+    ops = _operationer(sida) if ops is None else ops
+    if ops is None:
+        return False
+
+    def tal(v):
+        v = float(v)
+        return NumberObject(int(v)) if v.is_integer() else FloatObject(round(v, 6))
+
+    ut, andrad = [], False
+    i_bt, visat, leading = False, False, 0.0
+    tlm = [1, 0, 0, 1, 0, 0]
+    for operander, op in ops:
+        try:
+            if op == b"BT":
+                i_bt, visat, tlm = True, False, [1, 0, 0, 1, 0, 0]
+            elif op == b"ET":
+                i_bt = False
+            elif i_bt and op == b"Tm" and len(operander) == 6:
+                tlm = [float(v) for v in operander]
+                if visat:
+                    ut.extend([([], b"ET"), ([], b"BT")])
+                    visat, andrad = False, True
+            elif i_bt and op in (b"Td", b"TD") and len(operander) == 2:
+                tlm = _mult6([1, 0, 0, 1, float(operander[0]), float(operander[1])], tlm)
+                if op == b"TD":
+                    leading = -float(operander[1])
+                if visat:
+                    ut.extend([([], b"ET"), ([], b"BT")])
+                    if op == b"TD":  # TD sätter också radavståndet
+                        ut.append(([tal(leading)], b"TL"))
+                    ut.append(([tal(v) for v in tlm], b"Tm"))
+                    visat, andrad = False, True
+                    continue
+            elif op == b"TL" and operander:
+                leading = float(operander[0])
+            elif i_bt and op in (b"T*", b"'", b'"'):
+                tlm = _mult6([1, 0, 0, 1, 0, -leading], tlm)  # ny rad: följs för att Td räknas från den
+                visat = visat or op != b"T*"
+            elif op in TEXTVISNING:
+                visat = True
+        except (TypeError, ValueError):
+            pass
+        ut.append((operander, op))
+    if not andrad:
+        return False
+    ny = ContentStream(None, None)
+    ny.operations = ut
+    sida[NameObject("/Contents")] = ny
+    return True
+
+
 class PdfFel(ValueError):
     """En pdf som inte går att öppna alls (0.6.46: lösenord, AES utan paketet cryptography, trasig fil).
     kod och text används på FRÅGA-raden: FRÅGA (<kod>): <text>."""
@@ -1060,6 +1131,12 @@ def oppna(path):
         except Exception:
             pass
         try:
+            if _dela_textobjekt(sida, ops):
+                lag.setdefault("textobjekt", []).append(nr)
+                ops = _operationer(sida)
+        except Exception:
+            pass
+        try:
             if ops is not None and _ta_bort_text_utanfor_sidan(sida, ops):
                 lag.setdefault("utanfor", []).append(nr)
                 ops = _operationer(sida)
@@ -1118,6 +1195,8 @@ def beskrivning(reader):
         delar.append(f"{len(lag['textmatris'])} sidor med skalad textmatris räknades om till teckenstorlek")
     if lag.get("ctm"):
         delar.append(f"{len(lag['ctm'])} sidor med skalad CTM och stor teckenstorlek räknades om till teckenstorlek")
+    if lag.get("textobjekt"):
+        delar.append(f"{len(lag['textobjekt'])} sidor med flera fält i samma textobjekt delades upp per fält")
     if lag["typsnitt"]:
         delar.append(f"{lag['typsnitt']} felkodade bokstäver (å, ä, ö) lagades")
     if lag.get("vridna"):

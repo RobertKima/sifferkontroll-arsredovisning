@@ -203,3 +203,39 @@ def esignerad(sokvag, mal, stampel="ID: 7F3C9A2E41B05D68 Status: Signerat av all
     with open(str(mal), "wb") as fh:
         w.write(fh)
     return mal
+
+def ett_textobjekt(sokvag, mal, flytt="Tm"):
+    """Skriver om pdf:en så att all text på en sida står i ett enda textobjekt (BT ... ET), som en del
+    bokslutsprogram skriver sina sidor (issue #80). reportlab sätter varje textbit i ett eget textobjekt.
+
+    flytt="Tm": varje textbit placeras med en egen Tm, som förut. flytt="Td": textbitarna efter den första flyttas
+    med Td i förhållande till den förra placeringen, när skalan är densamma (annars står Tm kvar). Geometrin är
+    densamma i båda fallen."""
+    import pypdf
+    from pypdf.generic import ContentStream, FloatObject, NameObject
+
+    r = pypdf.PdfReader(str(sokvag))
+    w = pypdf.PdfWriter()
+    for sida in r.pages:
+        ops = ContentStream(sida.get_contents(), None).operations
+        fore = [o for o in ops if o[1] == b"cm"]
+        text, forra = [], None
+        for operander, op in ops:
+            if op in (b"BT", b"ET", b"cm") or op == b"T*":
+                continue  # T* efter varje textbit flyttar bara till nästa rad, som nästa placering sätter ändå
+            if op == b"Tm" and flytt == "Td":
+                m = [float(v) for v in operander]
+                if forra is not None and m[:4] == forra[:4]:
+                    text.append(([FloatObject((m[4] - forra[4]) / m[0]), FloatObject((m[5] - forra[5]) / m[3])],
+                                 b"Td"))
+                    forra = m
+                    continue
+                forra = m
+            text.append((operander, op))
+        ny = ContentStream(None, None)
+        ny.operations = fore + [([], b"BT")] + text + [([], b"ET")]
+        sida[NameObject("/Contents")] = ny
+        w.add_page(sida)
+    with open(str(mal), "wb") as fh:
+        w.write(fh)
+    return mal
