@@ -26,7 +26,7 @@ SATT = ("plus", "absolut", "minus", "namn")
 # I balansräkningen är Årets resultat alltid en post under Fritt eget kapital, aldrig en summa av raden ovanför.
 # Räknades den som summa (Balanserat resultat lika stort som Årets resultat, eller med motsatt tecken) togs
 # Balanserat resultat bort ur stacken och Summa fritt eget kapital prövades mot Årets resultat ensamt (issue #81).
-ARETS_RESULTAT = re.compile(r"^(?:årets|periodens) resultat$")
+ARETS_RESULTAT = re.compile(r"^(?:årets|periodens) (?:resultat|vinst|förlust)$")
 KOSTNAD = re.compile(r"(?<!förutbetalda )(?<!upplupna )kostnad|skatt på|skatt\b|avskrivning|nedskrivning|förlust")
 NAMN_AVSNITT = ("resultatrakning", "noter")
 

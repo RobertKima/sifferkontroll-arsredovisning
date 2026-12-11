@@ -24,7 +24,8 @@ SAMMANSLAGNING = 12  # tecken: kolumner som aldrig står på samma rad och ligge
 ARTAL = re.compile(r"(19|20)\d\d")
 STARKA_SUMMOR = re.compile(r"^(?:summa|s a|totalt|totala|total)\b")
 SVAGA_SUMMOR = re.compile(
-    r"^(?:rörelseresultat|bruttoresultat|bruttovinst|resultat (?:efter|före)\b|årets resultat$|periodens resultat$"
+    r"^(?:rörelseresultat|bruttoresultat|bruttovinst|resultat (?:efter|före)\b"
+    r"|(?:årets|periodens) (?:resultat|vinst|förlust)$|driftnetto$|förvaltningsresultat$"
     r"|utgående\b|redovisat värde|redovisade värden|bokfört värde|bokförda värden|belopp vid årets utgång"
     r"|vid årets utgång|.*vid (?:årets|periodens) slut$|årets kassaflöde|periodens kassaflöde|kassaflöde från"
     r"|summa"
