@@ -254,3 +254,29 @@ def test_tj_som_borjar_med_stor_forskjutning_far_flyttad_tm(tmp_path, monkeypatc
     tm_efter = [[float(v) for v in o] for o, op in nya if op == b"Tm"]
     # textmatrisen [1 0 0 -1 x y]: första delen börjar 2 em till höger om radens början
     assert any(m[5] == pytest.approx(tm[5]) and m[4] == pytest.approx(tm[4] + 2 * storlek, abs=1e-4) for m in tm_efter)
+
+
+@pytest.mark.parametrize("utanfor", ["fore forsta BT", "i ett tidigare BT"])
+def test_radavstandet_gar_med_in_i_textobjektet_fran_utanfor(utanfor, tmp_path, monkeypatch):
+    """TL är textläge och gäller över BT/ET: sätts det utanför textobjektet ska T* före en TJ som delas ändå
+    flytta en rad, så att delarna efter den första står på samma rad som TJ:n ritades."""
+    from pypdf.generic import FloatObject
+
+    sida = _sida_utan_uppdelning(tmp_path, monkeypatch)
+    ops = list(pdftext._operationer(sida))
+    k = next(i for i, (o, op) in enumerate(ops) if op == b"TJ"
+             if any(isinstance(v, (int, float)) and -v >= 1000 for v in o[0]))
+    tm = [float(v) for v in ops[k - 1][0]]
+    assert ops[k - 1][1] == b"Tm"
+    bt = max(i for i in range(k) if ops[i][1] == b"BT")
+    tl = ([FloatObject(13.5)], b"TL")
+    ny = ops[:k] + [([], b"T*")] + ops[k:]
+    if utanfor == "fore forsta BT":
+        ny.insert(bt, tl)
+    else:
+        ny[bt:bt] = [([], b"BT"), tl, ([], b"ET")]
+    assert pdftext._dela_tj(sida, ny) is True
+    nya = [[float(v) for v in o] for o, op in pdftext._operationer(sida) if op == b"Tm"]
+    # Tm [1 0 0 -1 x y] flyttas av T* till y + TL; alla delar efter den första ska stå på den raden
+    assert any(m[5] == pytest.approx(tm[5] + 13.5) and m[4] > tm[4] for m in nya), nya
+    assert not any(m[5] == pytest.approx(tm[5]) and m[4] > tm[4] for m in nya)
