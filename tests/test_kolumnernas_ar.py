@@ -19,6 +19,16 @@ def test_rubrik_over_tva_rader_ger_ratt_ar_i_bada_kolumnerna():
     assert kolumn_for_ar(t, 2024, 1) == 1
 
 
+def test_brutet_rakenskapsar_med_startdatum_i_en_kolumn_byter_inte_kolumnernas_ar():
+    """Rubrik över två rader i en rapport med räkenskapsår 2024-07-01–2025-06-30: startdatumet i första kolumnen är
+    inte årets slutår, så den hopklistrade kolumnen får inte det andra slutåret (då hamnar kolumnerna i fel ordning)."""
+    for glued in ("2023-07-01 -2025-06-30 -2024-06-30", "2024-07-01 -2025-06-30 2023-07-01 -2024-06-30"):
+        t = _tabell(["2024-07-01 Tkr", glued])
+        assert kolumnernas_ar(t) == {0: None, 1: None}, glued
+        # Inget år knyts till en kolumn: jämförelseåret 2024 får aldrig årets kolumn (startåret 2024 i kolumn 0)
+        assert kolumn_for_ar(t, 2024, 1) != 0, glued
+
+
 def test_vanliga_rubriker_ar_oforandrade():
     assert kolumnernas_ar(_tabell(["2025-12-31", "2024-12-31"])) == {0: 2025, 1: 2024}
     assert kolumnernas_ar(_tabell([None, None])) == {0: None, 1: None}

@@ -100,6 +100,9 @@ def dokumentets_ar(dokument):
     return max((x for x in ar if x), default=None)
 
 
+_BRUTET_START = re.compile(r"\s*(?:19|20)\d\d-(?!01-01)\d\d-01(?!\d)")
+
+
 def kolumnernas_ar(tabell):
     """{kolumnindex: år} för tabellens kolumner. En rubrik över två rader kan läsas så att den andra kolumnen får
     båda slutdatumen ("2025-01-01" och "2024-01-01 -2025-12-31 -2024-12-31", pilotfiler 2026-12-11) fast beloppen
@@ -109,7 +112,19 @@ def kolumnernas_ar(tabell):
     ar = {k["index"]: kolumnens_ar(k["namn"]) for k in kol}
     oklara = [k for k in kol if ar[k["index"]] is None and hopklistrad(k["namn"])]
     if len(oklara) == 1 and len(kol) > 1 and all(ar[k["index"]] for k in kol if k is not oklara[0]):
-        kvar = {slut for _, slut in rubrikens_ar(oklara[0]["namn"])} - set(ar.values())
+        perioder = rubrikens_ar(oklara[0]["namn"])
+        andras = {ar[k["index"]] for k in kol if k is not oklara[0]}
+        # En ensam startdatum ("2024-07-01" över "-2025-06-30") ger kolumnen startåret. Står ett sådant år som start i en
+        # rubrik som sträcker sig över årsskiftet kan kolumnerna vara ombytta, och då avgörs året inte alls.
+        startar = any(start in andras for start, slut in perioder if slut != start)
+        # Likaså när en annan kolumn står på ett startdatum som inte är 1 januari: räkenskapsåret är brutet, och då är
+        # startåret inte årets slutår.
+        startar = startar or any(_BRUTET_START.match(k["namn"] or "") for k in kol if k is not oklara[0])
+        kvar = {slut for _, slut in perioder} - set(ar.values())
+        if startar:
+            # Kolumnernas år kommer ur startdatum och kan vara ombytta: ingen kolumn knyts till något år, så att
+            # jämförelseårets uppslag inte heller får årets kolumn.
+            return {k["index"]: None for k in kol}
         if len(kvar) == 1:
             ar[oklara[0]["index"]] = kvar.pop()
     return ar

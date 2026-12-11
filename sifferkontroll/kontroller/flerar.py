@@ -12,9 +12,10 @@ tkr godtas.
 Soliditeten räknas om: (eget kapital + andel av obeskattade reserver) / summa tillgångar. Andelen läses ur
 årsredovisningens egen definition ("eget kapital och 79,4 % av obeskattade reserver"; "justerat eget kapital" är
 eget kapital och obeskattade reserver efter skatt). Saknas definitionen (K2 kräver ingen) räknas soliditeten med den
-vanliga definitionen, eget kapital och 79,4 % av obeskattade reserver (bolagsskatt 20,6 %). Stämmer den blir
-soliditeten avprickad med en anmärkning om definitionen; annars kan den inte kontrolleras. Den markeras aldrig som
-avvikande när definitionen saknas.
+vanliga definitionen (eget kapital och obeskattade reserver efter uppskjuten skatt, med årets skattesats i
+kolumnen: 20,6 % från 2021, 21,4 % 2019 till 2020, 22 % 2013 till 2018) och med enbart eget kapital. Stämmer någon
+blir soliditeten avprickad med en anmärkning om vilken; annars avviker den, och texten visar vad varje definition
+gav. Är skattesatsen för året okänd och ingen definition stämmer kan soliditeten inte kontrolleras.
 
 Äldre år i översikten finns inte i räkningarna. De stäms av mot fjolårets årsredovisning (S8).
 
@@ -41,6 +42,9 @@ BENAMNINGAR = [
 ]
 SOLIDITET = re.compile(r"^soliditet")
 VANLIG_ANDEL = 0.794  # 1 - bolagsskatten 20,6 %: obeskattade reserver efter skatt
+# Bolagsskattesatsen per räkenskapsår (obeskattade reserver räknas efter uppskjuten skatt): 20,6 % från 2021,
+# 21,4 % 2019 till 2020, 22 % 2013 till 2018. Före 2013 och när året saknas anges ingen sats.
+SKATTESATSER = [(2021, 0.206), (2019, 0.214), (2013, 0.22)]
 ANDEL = re.compile(r"(\d{1,3}(?:[,.]\d+)?)\s*%\s*(?:av\s+)?(?:de\s+)?obeskattade reserver", re.I)
 
 
@@ -86,6 +90,13 @@ def _andel_obeskattade(dokument):
     return None
 
 
+def _skattesats(artal):
+    """Bolagsskattesatsen för året, eller None när den inte är känd."""
+    if not artal:
+        return None
+    return next((sats for fran, sats in SKATTESATSER if artal >= fran), None)
+
+
 def _soliditet(dokument, a, t, r, ki, artal, lage):
     c = cell(r, ki)
     if c[0] != "varde":
@@ -114,15 +125,13 @@ def _soliditet(dokument, a, t, r, ki, artal, lage):
         return dict(p, status="kan_ej_kontrolleras", orsak="obeskattade reserver finns men ingen summarad för dem")
     andel = _andel_obeskattade(dokument)
     antagen = bool(obes) and andel is None
+    sats = _skattesats(artal) if antagen else None
     if antagen:
-        andel = VANLIG_ANDEL
+        andel = 1 - sats if sats is not None else VANLIG_ANDEL
     beraknat = (v_ek[1] + obes * (andel or 0)) / v_bo[1] * 100
     decimaler = 0 if float(c[1]).is_integer() and "," not in _celltext(r, ki) else 1
-    beraknat_avr = round(beraknat, decimaler)
     tol = 0.5 * 10 ** -decimaler
     res = jamfor(c[1], None, beraknat, None, belopp=False, tolerans=tol)
-    res["beraknat"] = beraknat_avr
-    res["differens"] = round(c[1] - beraknat_avr, decimaler)
     p["mot"] = {"avsnitt": ek[0]["id"], "tabell": ek[1]["id"], "rad": ek[2]["nr"], "sida": ek[2]["sida"],
                 "text": ek[2]["text"], "kolumn": k_ek}
     p["delar"] = [[ek[1]["id"], ek[2]["nr"], k_ek], [bo[1]["id"], bo[2]["nr"], k_bo]]
@@ -130,13 +139,28 @@ def _soliditet(dokument, a, t, r, ki, artal, lage):
     p["formel"] = (f"(eget kapital + {procent} % av obeskattade reserver) / summa tillgångar"
                    if obes else "eget kapital / summa tillgångar")
     if antagen:
-        if res["status"] != "stammer":
-            return dict(p, status="kan_ej_kontrolleras", beraknat=None, differens=None,
-                        orsak=f"årsredovisningen anger inte hur obeskattade reserver räknas in i soliditeten, och "
-                              f"den vanliga definitionen (eget kapital och {procent} % av obeskattade reserver) ger "
-                              f"{formatera(beraknat_avr)}")
-        res["anmarkning"] = (f"ingen definition angiven; räknad med den vanliga definitionen, eget kapital och "
-                             f"{procent} % av obeskattade reserver")
+        ek_enbart = v_ek[1] / v_bo[1] * 100
+        res_ek = jamfor(c[1], None, ek_enbart, None, belopp=False, tolerans=tol)
+        vanlig = (f"eget kapital och {procent} % av obeskattade reserver" if sats is not None
+                  else "eget kapital och obeskattade reserver efter skatt")
+        if sats is None:
+            if res["status"] != "stammer" and res_ek["status"] != "stammer":
+                return dict(p, status="kan_ej_kontrolleras", beraknat=None, differens=None,
+                            orsak="årsredovisningen anger inte hur obeskattade reserver räknas in i soliditeten, och "
+                                  "skattesatsen för året är inte känd")
+        if res["status"] != "stammer" and res_ek["status"] == "stammer":
+            res = dict(res_ek)
+            res["anmarkning"] = ("ingen definition angiven; räknad utan obeskattade reserver, endast eget kapital "
+                                 "i procent av summa tillgångar")
+            p["formel"] = "eget kapital / summa tillgångar"
+        elif res["status"] == "stammer":
+            res["anmarkning"] = (f"ingen definition angiven; räknad med den vanliga definitionen, {vanlig}")
+        else:
+            prov = (f"{vanlig}: {formatera(round(beraknat, decimaler))}; "
+                    f"enbart eget kapital: {formatera(round(ek_enbart, decimaler))}")
+            res["orsak"] = f"årsredovisningen anger inte definitionen och ingen vanlig definition stämmer ({prov})"
+    res["beraknat"] = round(res["beraknat"], decimaler)
+    res["differens"] = round(c[1] - res["beraknat"], decimaler)
     return dict(p, **res)
 
 
