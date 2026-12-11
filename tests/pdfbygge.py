@@ -166,3 +166,65 @@ def ett_textobjekt(sokvag, mal, flytt="Tm"):
     with open(str(mal), "wb") as fh:
         w.write(fh)
     return mal
+
+
+WK_CTM = (0.24, 0, 0, -0.24, 28.32, 813.68)  # som wkhtmltopdf: skala 0,24 och y-axeln vänd
+
+
+def teckenvis(sokvag, mal, fetstil=None, forskjutning=0.4):
+    """Skriver om pdf:en som wkhtmltopdf skriver sina sidor (issue #80, prövat mot en verklig fil från wkhtmltopdf
+    0.12.6.1 med Qt 4.8.7): sidan har "0.24 0 0 -0.24 28.32 813.68 cm", all text står i ett textobjekt med
+    "1 0 0 -1 0 0 Tm", och texten skrivs tecken för tecken, en Tj per tecken med Td till nästa. Teckenstorleken
+    står i den skalade rymden (8,5 punkter blir 35,4). Geometrin är densamma som i originalet.
+
+    fetstil(text) -> bool: text som skrivs två gånger, den andra förskjuten `forskjutning` punkter åt höger
+    ("fejkad fetstil")."""
+    import pypdf
+    from pypdf.generic import ContentStream, FloatObject, NameObject, TextStringObject
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+    a, _, _, d, e, f = WK_CTM
+    r = pypdf.PdfReader(str(sokvag))
+    w = pypdf.PdfWriter()
+    for sida in r.pages:
+        ops = ContentStream(sida.get_contents(), None).operations
+        ut = [([FloatObject(v) for v in WK_CTM], b"cm"), ([], b"BT"),
+              ([FloatObject(v) for v in (1, 0, 0, -1, 0, 0)], b"Tm")]
+        tlm = [0.0, 0.0]  # radens början i textrymden (Td räknas från den)
+        storlek, typsnitt, satt = 10.0, "/F1", None
+        lage = None
+
+        def flytta(tx, ty):
+            ut.append(([FloatObject(round(tx - tlm[0], 4)), FloatObject(round(ty - tlm[1], 4))], b"Td"))
+            tlm[:] = [tx, ty]
+
+        def skriv(text, x, y):
+            nonlocal satt
+            g = storlek / a
+            if satt != (typsnitt, g):
+                ut.append(([NameObject(typsnitt), FloatObject(round(g, 4))], b"Tf"))
+                satt = (typsnitt, g)
+            tx, ty = (x - e) / a, (y - f) / -d  # Tm [1 0 0 -1] vänder y en gång till
+            for tecken in text:
+                flytta(tx, ty)
+                ut.append(([TextStringObject(tecken)], b"Tj"))
+                tx += stringWidth(tecken, "Helvetica", g)
+
+        for operander, op in ops:
+            if op == b"Tf":
+                typsnitt, storlek = str(operander[0]), float(operander[1])
+            elif op == b"Tm":
+                lage = (float(operander[4]), float(operander[5]))
+            elif op == b"Tj" and lage:
+                t = str(operander[0])
+                skriv(t, *lage)
+                if fetstil and fetstil(t):
+                    skriv(t, lage[0] + forskjutning, lage[1])
+        ut.append(([], b"ET"))
+        ny = ContentStream(None, None)
+        ny.operations = ut
+        sida[NameObject("/Contents")] = ny
+        w.add_page(sida)
+    with open(str(mal), "wb") as fh:
+        w.write(fh)
+    return mal

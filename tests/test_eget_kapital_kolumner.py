@@ -18,9 +18,10 @@ from test_kolumnrubriker import HAN_EK, _byt, _per_kolumn, _rad, _tabeller
 from sifferkontroll import kontroller
 from sifferkontroll.inlasning import las, pdftext
 from sifferkontroll.konvertering import konvertera
+from sifferkontroll.konvertering.avsnitt import avsnittstyp
 
 pytest.importorskip("reportlab")
-from pdfbygge import bygg_pdf, ett_textobjekt, skala_textmatris, som_formular  # noqa: E402
+from pdfbygge import bygg_pdf, ett_textobjekt, skala_textmatris, som_formular, teckenvis  # noqa: E402
 
 HAN = text("HAN-REN", "arsredovisning_2026.txt")
 FEM = ["Aktiekapital", "Reservfond", "Balanserat resultat", "Årets resultat", "Totalt"]
@@ -155,3 +156,51 @@ def test_uppdelningen_andrar_inte_en_sida_med_ett_textobjekt_per_textbit(tmp_pat
     p = bygg_pdf(_arsredovisning(), tmp_path / "rak.pdf")
     reader = pdftext.oppna(p)
     assert not reader.lagningar.get("textobjekt")
+
+
+# --- Sidor som skrivs tecken för tecken (wkhtmltopdf) delas inte ---
+#
+# Prövat mot en verklig fjolårsfil från wkhtmltopdf (filen ligger inte i repot): med uppdelningen per placering
+# blev varje tecken en egen textbit, den fejkade fetstilen slogs ihop tecken för tecken ("RREESSUULLTTAATT...")
+# och resultat- och balansräkningen försvann ur avläsningen. Testfilen nedan är påhittad (HAN-REN) och skriven
+# som den filen: sidan skalad med "0.24 0 0 -0.24 28.32 813.68 cm", "1 0 0 -1 0 0 Tm", en Tj per tecken med Td
+# till nästa, och avsnittsrubrikerna skrivna två gånger med liten förskjutning.
+
+
+def _wkpdf(tmp_path):
+    return teckenvis(bygg_pdf(HAN, tmp_path / "rak.pdf"), tmp_path / "wk.pdf", fetstil=lambda t: bool(avsnittstyp(t)))
+
+
+def _utfall(sokvag):
+    inlast, dok, res = _kor(sokvag)
+    kontroller_ = sorted((k["kontroll"], k["text"], k.get("kolumn"), k["status"]) for k in res["kontroller"])
+    return inlast, [a["typ"] for a in dok["avsnitt"]], kontroller_, res["sammanfattning"]["belopp_avprickade"]
+
+
+def test_teckenvis_sida_ger_samma_avlasning_med_och_utan_uppdelningen(tmp_path, monkeypatch):
+    p = _wkpdf(tmp_path)
+    inlast, avsnitt, kontroller_, avprickade = _utfall(p)
+    assert not any("textobjekt" in r for r in inlast.lagningar), inlast.lagningar
+    assert any("dubbelskriven text" in r for r in inlast.lagningar), inlast.lagningar
+    assert {"resultatrakning", "balansrakning", "eget_kapital", "noter"} <= set(avsnitt), avsnitt
+    monkeypatch.setattr(pdftext, "_dela_textobjekt", lambda sida, ops=None: False)
+    _, avsnitt_utan, kontroller_utan, avprickade_utan = _utfall(p)
+    assert (avsnitt, kontroller_, avprickade) == (avsnitt_utan, kontroller_utan, avprickade_utan)
+
+
+def test_utan_sparren_forsvinner_rakningarna(tmp_path, monkeypatch):
+    """Testfilen återskapar felet från den verkliga filen när spärren för teckenvis text tas bort."""
+    monkeypatch.setattr(pdftext, "TECKENVIS_ANDEL", 2)
+    inlast, avsnitt, _, _ = _utfall(_wkpdf(tmp_path))
+    assert any("textobjekt" in r for r in inlast.lagningar)
+    assert "resultatrakning" not in avsnitt and "balansrakning" not in avsnitt, avsnitt
+
+
+def test_visad_langd():
+    from pypdf.generic import ArrayObject, ByteStringObject, NumberObject, TextStringObject
+
+    assert pdftext._visad_langd([ByteStringObject(b"\x00\x0f")], b"Tj") == 2  # ett tecken i ett CID-typsnitt
+    assert pdftext._visad_langd([TextStringObject("R")], b"Tj") == 1
+    assert pdftext._visad_langd([TextStringObject("5 197 104")], b"Tj") == 9
+    assert pdftext._visad_langd([ArrayObject([TextStringObject("Ak"), NumberObject(-20),
+                                              TextStringObject("tie")])], b"TJ") == 5
