@@ -18,6 +18,7 @@ NAMNGIVNA_FRASER = [
     (r"\bav och nedskrivningar\b", "avskrivningar och nedskrivningar"),
     (r"\bför ändring\b", "förändring"),
     (r"\bbalanserad (?:vinst eller förlust|vinst|förlust)\b", "balanserat resultat"),
+    (r"^balanserade vinstmedel$", "balanserat resultat"),
     (r"^årets (?:vinst|förlust)$", "årets resultat"),
     (r"\bavskrivningar utöver plan\b", "överavskrivningar"),
     (r"\bmedelantalet anställda\b", "medelantal anställda"),

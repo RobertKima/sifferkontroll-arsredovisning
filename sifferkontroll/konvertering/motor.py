@@ -223,6 +223,13 @@ def _ar_lopande_text(r):
     return len(et) > 90 or (et[-1:] in ".:;" and len(et.split()) >= 4) or (len(et.split()) >= 9)
 
 
+def _mellanrubrik_i_kassaflodet(avsnitt, cur, r):
+    """En lång mellanrubrik mitt i kassaflödesanalysen ("Justering för poster som inte ingår i kassaflödet, mm") är
+    ingen löpande text och delar inte tabellen: raderna under den hör till samma delsumma som raderna ovanför."""
+    return (avsnitt["typ"] == "kassaflodesanalys" and cur is not None and any(x.beloppsfalt for x in cur["rader"])
+            and len(r.etikett) <= 90 and r.etikett[-1:] not in ".;")
+
+
 def _fortsatt_huvud(r, huvud):
     """En senare rad i en kolumnrubrik som bryts ("Aktie-" / "kapital", "Upp-" / "skrivnings-" / "fond"): bara
     text, ingen etikett till vänster, och varje fält står under ett fält på någon av rubrikraderna ovanför (inte
@@ -403,7 +410,7 @@ def _gruppera(avsnitt):
                 vantande = []
             cur["rader"].append(r)
             continue
-        if _ar_lopande_text(r):
+        if _ar_lopande_text(r) and not _mellanrubrik_i_kassaflodet(avsnitt, cur, r):
             stycken.append(r)
             if cur is not None and any(x.beloppsfalt for x in cur["rader"]) and cur["not"] is None:
                 cur = None
