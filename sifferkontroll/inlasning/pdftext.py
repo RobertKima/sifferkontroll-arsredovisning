@@ -984,7 +984,7 @@ def _dela_tj(sida, ops=None):
         return NumberObject(int(v)) if v.is_integer() else FloatObject(round(v, 6))
 
     # Första genomgången: textobjekten som ska delas, med textläget vid TJ:n.
-    lage = {b"Tc": 0.0, b"Tw": 0.0, b"Tz": 100.0, b"Tf": None}
+    lage = {b"Tc": 0.0, b"Tw": 0.0, b"Tz": 100.0, b"Tf": None, b"TL": 0.0}  # TL är textläge och gäller över BT/ET
     stack, dela = [], {}  # index för TJ -> (textmatris, [(x, delens element)])
     n = len(ops)
     i = 0
@@ -995,7 +995,7 @@ def _dela_tj(sida, ops=None):
                 stack.append(dict(lage))
             elif op == b"Q":
                 lage = stack.pop() if stack else lage
-            elif op in (b"Tc", b"Tw", b"Tz") and operander:
+            elif op in (b"Tc", b"Tw", b"Tz", b"TL") and operander:
                 lage[op] = float(operander[0])
             elif op == b"Tf" and len(operander) == 2:
                 lage[b"Tf"] = (operander[0], float(operander[1]))
@@ -1004,24 +1004,22 @@ def _dela_tj(sida, ops=None):
                 while j < n and ops[j][1] != b"ET":
                     j += 1
                 visa = [k for k in range(i + 1, j) if ops[k][1] in TEXTVISNING]
-                tlm, leading, inre = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], 0.0, dict(lage)
+                tlm, inre = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], dict(lage)
                 kandidat = len(visa) == 1 and ops[visa[0]][1] == b"TJ"
                 for k in range(i + 1, j):
                     o, x = ops[k]
-                    if x in (b"Tc", b"Tw", b"Tz") and o:
+                    if x in (b"Tc", b"Tw", b"Tz", b"TL") and o:
                         inre[x] = float(o[0])
                     elif x == b"Tf" and len(o) == 2:
                         inre[b"Tf"] = (o[0], float(o[1]))
-                    elif x == b"TL" and o:
-                        leading = float(o[0])
                     elif x == b"Tm" and len(o) == 6:
                         tlm = [float(v) for v in o]
                     elif x in (b"Td", b"TD") and len(o) == 2:
                         tlm = _mult6([1, 0, 0, 1, float(o[0]), float(o[1])], tlm)
                         if x == b"TD":
-                            leading = -float(o[1])
+                            inre[b"TL"] = -float(o[1])
                     elif x == b"T*":
-                        tlm = _mult6([1, 0, 0, 1, 0, -leading], tlm)
+                        tlm = _mult6([1, 0, 0, 1, 0, -inre[b"TL"]], tlm)
                     elif x in (b"q", b"Q", b"cm"):
                         kandidat = False  # ogiltigt i ett textobjekt: rör det inte
                     if kandidat and k == visa[0]:
