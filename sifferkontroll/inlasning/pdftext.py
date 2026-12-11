@@ -785,6 +785,21 @@ def _ta_bort_text_utanfor_sidan(sida, ops=None):
 
 
 TEXTVISNING = (b"Tj", b"TJ", b"'", b'"')
+TECKENVIS_ANDEL = 0.5  # andel textvisningar med högst ett tecken då sidan skrivs tecken för tecken
+TECKENVIS_BYTE = 2
+
+
+def _visad_langd(operander, op):
+    """Antalet byte som en textvisning (Tj, TJ, ' eller ") visar. Ett tecken är en byte i ett vanligt typsnitt och
+    två i ett CID-typsnitt ("<000F>"), så högst TECKENVIS_BYTE byte räknas som ett tecken."""
+    def langd(v):
+        if isinstance(v, str):
+            v = getattr(v, "original_bytes", None) or v.encode("utf-16-be")[1::2]
+        return len(v) if isinstance(v, bytes) else 0
+
+    if op == b"TJ":
+        return sum(langd(v) for v in (operander[0] if operander else []) if isinstance(v, (bytes, str)))
+    return langd(operander[-1]) if operander else 0
 
 
 def _dela_textobjekt(sida, ops=None):
@@ -801,11 +816,20 @@ def _dela_textobjekt(sida, ops=None):
     Står en ny placering (Tm, Td eller TD) i ett textobjekt där text redan har visats, avslutas objektet och ett
     nytt börjar med en Tm som sätter samma läge. Teckenstorlek, typsnitt och avstånd hör till grafiktillståndet och
     gäller vidare i det nya objektet; bara textmatrisen börjar om, och den sätts uttryckligen. Geometrin är alltså
-    oförändrad. True om sidan ändrades. ops: sidans operationer om de redan är tolkade (_operationer)."""
+    oförändrad. True om sidan ändrades. ops: sidans operationer om de redan är tolkade (_operationer).
+
+    En sida som skrivs tecken för tecken (en Tj per tecken och Td till nästa, som wkhtmltopdf gör) delas inte: där
+    är varje placering ett tecken och inte ett fält, och uppdelningen skulle göra varje tecken till en egen textbit.
+    Då slås den fejkade fetstilen (texten skriven två gånger med liten förskjutning) ihop tecken för tecken
+    ("RREESSUULLTTAATT") i stället för text efter text, och rensningen av dubbelskriven text känner inte igen den.
+    En sida räknas som teckenvis när minst hälften av textvisningarna har högst ett tecken (TECKENVIS_ANDEL)."""
     from pypdf.generic import ContentStream, FloatObject, NameObject, NumberObject
 
     ops = _operationer(sida) if ops is None else ops
     if ops is None:
+        return False
+    langder = [_visad_langd(operander, op) for operander, op in ops if op in TEXTVISNING]
+    if not langder or sum(1 for n in langder if n <= TECKENVIS_BYTE) >= TECKENVIS_ANDEL * len(langder):
         return False
 
     def tal(v):
