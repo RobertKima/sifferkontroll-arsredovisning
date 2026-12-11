@@ -189,6 +189,13 @@ def _decimaler(rad, ki):
     return 0
 
 
+def summatolerans(tol, antal):
+    """Största godtagna avrundningsdifferens i en summa av antal rader i tkr eller mkr (tol = 1; 0 i kronor).
+    Varje rad och summan själv är avrundade var för sig och ligger högst en halv enhet från sitt värde, så skillnaden
+    är mindre än (antal + 1) / 2 enheter: en enhet för två och tre rader, två för fyra och fem, och så vidare."""
+    return tol * max(1, antal // 2)
+
+
 def tolerans_avrundning(r1, k1, r2, k2):
     """Tolerans för ett nyckeltal som står med olika många decimaler (7 mot 7,4): en halv enhet i den grövre
     avrundningen. None när båda har lika många decimaler."""

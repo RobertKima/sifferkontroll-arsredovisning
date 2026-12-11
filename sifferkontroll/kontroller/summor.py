@@ -10,11 +10,13 @@ delsummorna vars summa stämmer i flest kolumner. Stämmer ingen följd i någon
 som summan. Finns inte heller den kan summan inte kontrolleras, och det sägs.
 
 Beloppen räknas som de står tryckta (plus), som absolutbelopp, eller som första raden minus resten (kostnader utan
-minustecken). I tkr och mkr godtas en avrundningsdifferens på högst en enhet per rad.
+minustecken). I tkr och mkr godtas den avrundningsdifferens som raderna kan ge: en enhet för två
+och tre rader, två för fyra och fem (gemensamt.summatolerans).
 """
 import re
 
 from ..belopp import normalisera_namn
+from .gemensamt import summatolerans
 
 # Sätten prövas i den här ordningen. "namn": beloppen saknar minustecken, och raderna vars namn säger att de är
 # kostnader (kostnad, skatt, avskrivning, nedskrivning, förlust) dras av medan övriga läggs till. Förutbetalda och
@@ -93,7 +95,7 @@ def _stammer_i(rader, r, idx, satt, nk, tol):
         if s[0] != "varde" or any(c[0] == "osaker" for c in cells) or all(c[0] == "tom" for c in cells):
             continue
         b = _berakna(satt, s[1], [_tal(c) for c in cells], [rader[i]["text"] for i in idx])
-        if b is not None and abs(s[1] - b) <= tol * len(idx):
+        if b is not None and abs(s[1] - b) <= summatolerans(tol, len(idx)):
             n += 1
     return n
 
@@ -208,7 +210,7 @@ def kontrollera_tabell(avsnitt, tabell, kontroll="S1", enradig=False):
                 diff = s[1] - beraknat
                 info = {"rader": [rader[i]["nr"] for i in idx], "satt": asatt, "grund": grund,
                         "beraknat": beraknat, "differens": diff}
-                if abs(diff) <= tol * am:
+                if abs(diff) <= summatolerans(tol, am):
                     resultat = dict(k, status="stammer", avrundning=bool(diff), **info)
                     bytt = _bytt_tecken(asatt, s[1], [_tal(x) for x in cells], [rader[i]["text"] for i in idx])
                     if bytt:
@@ -220,7 +222,7 @@ def kontrollera_tabell(avsnitt, tabell, kontroll="S1", enradig=False):
                 rattade = [(i, felaktiga[(i, ki)]) for i in idx if (i, ki) in felaktiga]
                 if rattade and asatt == "plus":
                     nytt = beraknat + sum(b - _tal(_cell(rader[i], ki)) for i, b in rattade)
-                    if abs(s[1] - nytt) <= tol * am:
+                    if abs(s[1] - nytt) <= summatolerans(tol, am):
                         resultat = dict(k, status="stammer", avrundning=bool(s[1] - nytt), **info,
                                         foljd_av=[rader[i]["nr"] for i, _ in rattade],
                                         anmarkning="stämmer när " + ", ".join(repr(rader[i]["text"]) for i, _ in rattade)

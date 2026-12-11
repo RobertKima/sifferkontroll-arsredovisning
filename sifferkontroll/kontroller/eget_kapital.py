@@ -32,7 +32,7 @@ from datetime import date, timedelta
 from ..belopp import normalisera_namn
 from ..namn import namnnyckel
 from .gemensamt import (Enhet, cell, dokumentets_ar, faktor, hitta, jamfor_celler, kolumn_for_ar, post, rader_i,
-                        ref)
+                        ref, summatolerans)
 
 ARETS_RESULTAT = r"^årets (?:resultat|vinst|förlust)$"
 SUMMA_EK = r"^summa eget kapital$"
@@ -154,7 +154,7 @@ def _vagratt(a, t, totalt_ki):
         p.update(angivet=angivet, beraknat=summa, differens=diff)
         if tot[0] == "tom":
             p["tom"] = True  # ingen Totalt-cell: raden ska summera till noll
-        if abs(diff) <= tol * len(delar):
+        if abs(diff) <= summatolerans(tol, len(delar)):
             ut.append(dict(p, status="stammer", avrundning=bool(diff)))
         else:
             ut.append(dict(p, status="avviker"))
