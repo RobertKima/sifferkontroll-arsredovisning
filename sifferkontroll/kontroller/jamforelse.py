@@ -21,16 +21,16 @@ skäl); är beloppet 0 stämmer det, men bara när fjolårets del (noten, räkni
 inte kunde paras: då kan 0 vara just det beloppet under ett nytt namn. Detsamma gäller en not som är ny i år.
 Undantag i noterna (issue #84): ett jämförelsetal som inte är 0 på en ny rad avviker när fjolåret är läst som text,
 noten finns där och alla andra rader i noten paras; har en av fjolårets oparade rader samma belopp räknas den som
-samma rad under ett nytt namn. En ny not med jämförelsetal som inte är 0 avviker när fjolårets noter säkert går att
-para (_noterna_sakra) och ingen not med belopp i fjol saknas i år.
+samma rad under ett nytt namn. En not som är ny i år avviker inte: jämförelsetalen i en ny not kan vara hämtade ur
+fjolårets räkningar (till exempel "Skulder som avser flera poster"), och de kan inte kontrolleras.
 En notrad som bara är en del av posten ("varav", "som avser", koncernföretag) blir aldrig grön av 0 (issue #7). En rad
 eller not i fjolårets årsredovisning som saknas i år redovisas också.
 
 Undantag som bara minskar bruset, aldrig täckningen:
 - En summarad (Summa, Totalt eller ett belopp utan text under andra rader) som bara finns ena året redovisas inte:
   programmen skriver summarader olika, och raderna den summerar jämförs var för sig.
-- En not som inte finns i fjolårets årsredovisning och inte kan kontrolleras ger en enda rad i listan, inte en per
-  belopp. Beloppen i jämförelsekolumnen är ändå inte kontrollerade mot fjolåret och blir gråa.
+- En not som inte finns i fjolårets årsredovisning ger en enda rad i listan, inte en per belopp. Beloppen i
+  jämförelsekolumnen är ändå inte kontrollerade mot fjolåret och blir gråa.
 - Redovisningsprinciperna jämförs inte: siffrorna där är avskrivningstider och liknande (år, procent), inte
   belopp. Noten räknas som samma not även när rubriken skiljer ("Redovisningsprinciper" / "Redovisnings- och
   värderingsprinciper"), så att den inte heller redovisas som saknad.
@@ -423,11 +423,9 @@ def _notrubrik(n):
     return PRINCIPER if "principer" in nyckel else nyckel
 
 
-def _noter(dok, dubbla=None):
-    """{titelnyckel: (nr, rubrik, [(avsnitt, tabell)])}; titlar som förekommer flera gånger tas inte med (de läggs i
-    mängden dubbla när den anges)."""
-    ut = {}
-    dubbla = set() if dubbla is None else dubbla
+def _noter(dok):
+    """{titelnyckel: (nr, rubrik, [(avsnitt, tabell)])}; titlar som förekommer flera gånger tas inte med."""
+    ut, dubbla = {}, set()
     for a in dok["avsnitt"]:
         if a["typ"] != "noter":
             continue
@@ -449,37 +447,8 @@ def _last_som_text(d):
     return not d.get("skannade_sidor") and not d.get("avlasning")
 
 
-def _noterna_sakra(fjol, dubbla):
-    """Skälet till att fjolårets noter inte säkert går att para, eller None (issue #84). Noterna ska vara lästa som
-    text, ha ett notavsnitt, numreras utan lucka (en lucka är en notrubrik som inte lästes, till exempel en
-    hopklistrad), sakna rubriker som förekommer två gånger, och varje tabell i notavsnittet ska höra till en not och
-    ha kolumner som gick att skilja åt."""
-    if not _last_som_text(fjol):
-        return "fjolårets årsredovisning är inte läst som text"
-    notavsnitt = [a for a in fjol["avsnitt"] if a["typ"] == "noter"]
-    nummer = set()
-    for a in notavsnitt:
-        for n in a.get("noter", []):
-            if not str(n["nr"]).isdigit():
-                return "en notrubrik i fjolårets årsredovisning har inget nummer"
-            nummer.add(int(n["nr"]))
-        for t in a["tabeller"]:
-            if t.get("not") is None and any(_har_belopp(r) for r in t["rader"]):
-                return "fjolårets notavsnitt har en tabell som inte hör till någon not"
-            if _hopklistrad(a, t):
-                return "kolumnerna i en av fjolårets noter gick inte att skilja åt"
-    if not nummer:
-        return "inget notavsnitt hittades i fjolårets årsredovisning"
-    if nummer != set(range(min(nummer), max(nummer) + 1)):
-        return "fjolårets noter numreras med en lucka; en notrubrik kan ha lästs fel"
-    if dubbla:
-        return "två av fjolårets noter har samma rubrik"
-    return None
-
-
 def _jamfor_noter(dok, fjol, fg, ut, enh):
-    dubbla_f = set()
-    na, nf = _noter(dok), _noter(fjol, dubbla_f)
+    na, nf = _noter(dok), _noter(fjol)
     for n in (na, nf):
         n.pop(PRINCIPER, None)  # avskrivningstider och liknande är inga belopp
 
@@ -490,9 +459,6 @@ def _jamfor_noter(dok, fjol, fg, ut, enh):
     # Fjolårets noter med belopp som inte finns i år: en ny not i år kan vara någon av dem med ny rubrik, och då
     # säger 0 i jämförelsekolumnen inte att fjolåret var 0.
     saknade_fg = [rubrik for nyckel, (_, rubrik, t) in nf.items() if nyckel not in na and med_belopp(t)]
-    # En not som inte finns i fjol avviker bara när fjolårets noter säkert går att para och ingen not med belopp i
-    # fjol saknas i år (den kunde vara samma not med ny rubrik). Annars kan noten inte kontrolleras (issue #84).
-    ny_not_avviker = not saknade_fg and _noterna_sakra(fjol, dubbla_f) is None
     for nyckel, (nr, rubrik, tabeller) in na.items():
         if nyckel not in nf:
             ej = []  # (avsnitt, tabell, rad, kolumn) med jämförelsetal som inte kan kontrolleras
@@ -509,12 +475,6 @@ def _jamfor_noter(dok, fjol, fg, ut, enh):
                                  jamfort_med="fjolårets noter")
                         ut.append(dict(p, status="stammer", beraknat=0, differens=0,
                                        anmarkning="noten finns inte i fjolårets årsredovisning; 0 stämmer"))
-                    elif ny_not_avviker and c[0] == "varde" and c[1] != 0:
-                        p = post("S8", a, t, r, k_a, text=f"{_etikett(r)}: jämförelsetal mot fjolårets not",
-                                 jamfort_med="fjolårets noter")
-                        ut.append(dict(p, status="avviker", angivet=c[1],
-                                       orsak=f"noten ({rubrik}) finns inte i fjolårets årsredovisning, så "
-                                             f"jämförelsetalet {formatera(c[1])} står inte där"))
                     else:
                         ej.append((a, t, r, k_a))
             if ej:  # en rad för hela noten, inte en per belopp
