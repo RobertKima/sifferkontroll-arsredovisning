@@ -251,6 +251,29 @@ def _rubrikrad_ovanfor(r, huvud):
     return bool(under) and all(under[0].start - 2 <= f.start and f.slut <= under[-1].slut + 2 for f in falt)
 
 
+# Ett fält som bara är en enhet ("(Tkr)", "tkr", "Belopp i kr"), och ett fält där enheten och åren står ihop
+# ("(Tkr) 2025", "2022 2021"): så skriver e-signerade fjolårsfiler flerårsöversiktens rubrikrad, "Flerårsöversikt
+# (Tkr)   2024   2023   2022 2021" (issue #77).
+_ENHET_FALT = r"\(?\s*(?:belopp i\s+)?(?:[tmk]?kr|[tkm]?sek|(?:hela |tusen |tusentals )?kronor)\s*\)?"
+_ENHETSFALT = re.compile(_ENHET_FALT, re.I)
+_ENHET_OCH_AR = re.compile(rf"(?:{_ENHET_FALT}\s+)?((?:19|20)\d\d(?:\s+(?:19|20)\d\d)*)", re.I)
+
+
+def _enhetsfalt(f):
+    return f.typ == "text" and bool(_ENHETSFALT.fullmatch(f.text.strip()))
+
+
+def _ar_i_rubrikfalt(f):
+    """Åren i ett fält på en rubrikrad: ["2024"] för "2024", ["2025"] för "(Tkr) 2025", ["2022", "2021"] för
+    "2022 2021". Tom lista när fältet inte är år (med eller utan enhet före)."""
+    if f.typ == "belopp" and ARTAL.fullmatch(f.text):
+        return [f.text]
+    if f.typ != "text":
+        return []
+    m = _ENHET_OCH_AR.fullmatch(f.text.strip())
+    return m.group(1).split() if m else []
+
+
 def _rubrik_med_arskolumner(r):
     """Avsnittsrubriken står på samma rad som kolumnrubrikerna, där åren lästs som belopp ("Resultaträkning   Not
     2026   2025"). Rubriken ska då börja raden och resten vara årtal och på sin höjd en Not-kolumn. Datumkolumner
@@ -259,8 +282,11 @@ def _rubrik_med_arskolumner(r):
         return False
     artal = 0
     for f in r.falt[1:]:
-        if f.typ == "belopp" and ARTAL.fullmatch(f.text):
-            artal += 1
+        ar_ = _ar_i_rubrikfalt(f)
+        if ar_:
+            artal += len(ar_)
+        elif _enhetsfalt(f):
+            continue  # "Flerårsöversikt   (Tkr)   2024   2023" (issue #77)
         elif f.typ not in ("text", "period") or normalisera_namn(f.text) not in ("not", "noter"):
             return False
     return artal > 0
@@ -751,10 +777,21 @@ def _kolumnnamn(huvud, lagen):
     namn = [[] for _ in lagen]
     for h in huvud:
         falt = [f for f in h.falt if not (f.typ == "period" and f.text.lower() in ("not", "noter"))]
+        rubrikrad = bool(falt and falt[0].typ == "text" and falt[0] is h.falt[0] and avsnittstyp(falt[0].text))
         if falt and falt[0].typ == "text" and (falt[0] is h.falt[0]) and (
                 avsnittstyp(falt[0].text) or ETIKETT_FORE_RUBRIKER.match(falt[0].text)
                 or len(falt) > len(lagen)):
             falt = falt[1:]
+        if rubrikrad and _rubrik_med_arskolumner(h):
+            # Avsnittsrubriken på kolumnraden med enheten ("Flerårsöversikt   (Tkr)   2024   2023   2022 2021",
+            # issue #77): enheten är ingen kolumn, och ett fält med flera år är flera kolumner. Räcker åren till
+            # alla kolumner får de dem i ordning.
+            ar_ = [a for f in falt for a in _ar_i_rubrikfalt(f)]
+            if len(ar_) == len(lagen):
+                for i, a in enumerate(ar_):
+                    namn[i].append(a)
+                continue
+            falt = [f for f in falt if not _enhetsfalt(f)]
         if not falt or not lagen:
             continue
         if len(falt) == len(lagen):
@@ -791,6 +828,13 @@ def _tabellens_enhet(tabell, avsnitt, dok_enhet):
         e = enhet(h.etikett) or enhet(h.falt[0].text if h.falt else "")
         if e:
             return e, "tabell"
+        # Enheten som eget fält eller före åren på kolumnraden ("(Tkr)", "(Tkr) 2025"; issue #77).
+        for f in h.falt[1:]:
+            m = _ENHET_OCH_AR.fullmatch(f.text.strip()) if f.typ == "text" else None
+            if _enhetsfalt(f) or (m and _ENHETSFALT.match(f.text.strip())):
+                e = enhet(f.text)
+                if e:
+                    return e, "tabell"
     for r in tabell["fore"]:
         if len(r.etikett) <= 60:
             e = enhet(r.etikett)

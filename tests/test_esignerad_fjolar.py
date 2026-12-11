@@ -246,3 +246,52 @@ def test_utan_lagningen_avviker_inget_mot_fjolaret(tmp_path, monkeypatch):
     assert {k["kontroll"] for k in noten} == {"S8", "S11"}
     assert all(k["status"] == "kan_ej_kontrolleras" and "flera år i ett fält ('2025 2024')" in k["orsak"]
                for k in noten), [(k["kontroll"], k["text"], k.get("orsak")) for k in noten]
+
+
+# ---------- flerårsöversikten med rubrik, enhet och år på en rad ----------
+
+def _flerar_pa_en_rad(t, mellan=3, tat=False):
+    """Fjolårets flerårsöversikt som i pilotfilen: rubriken, enheten och åren på en rad, "Flerårsöversikt (Tkr)
+    2024   2023   2022 2021", i stället för rubriken på egen rad och "Belopp i tkr" på kolumnraden. mellan är antalet
+    blanksteg mellan rubriken och "(Tkr)" (1: ett fält, 3: två fält); tat sätter de två sista åren i ett fält."""
+    rader = t.split("\n")
+    i = next(i for i, r in enumerate(rader) if r.strip() == "Flerårsöversikt")
+    m = re.match(r"Belopp i t?kr\s+", rader[i + 1])
+    ar = rader[i + 1][m.end():]
+    if tat:
+        ar = re.sub(r"(\d{4})\s+(\d{4})$", lambda x: " " * (len(x.group(0)) - 9) + f"{x.group(1)} {x.group(2)}", ar)
+    ny = ("Flerårsöversikt" + " " * mellan + "(Tkr)").ljust(m.end() - 1) + " " + ar
+    return "\n".join(rader[:i] + [ny] + rader[i + 2:])
+
+
+@pytest.mark.parametrize("mellan,tat", [(1, False), (3, False), (3, True)])
+def test_flerarsoversikt_med_rubrik_enhet_och_ar_pa_en_rad(mellan, tat, tmp_path):
+    """Förut blev raden en del av förvaltningsberättelsen med kolumnerna ['(Tkr) 2025', '2024', None, '2023 2022'],
+    och S8 sade "ingen flerårsöversikt hittades i fjolårets årsredovisning". Nu: en flerårsöversikt i tkr med åren
+    2025 till 2022, och de äldre åren prövas mot årets."""
+    t = _flerar_pa_en_rad(text("KON-REN", FG), mellan, tat)
+    _, e = _fjolar("KON-REN", tmp_path, t=t)
+    fjol = konvertera(las(e))
+    fl = [t_ for a in fjol["avsnitt"] if a["typ"] == "flerarsoversikt" for t_ in a["tabeller"]]
+    assert len(fl) == 1
+    assert [k["namn"] for k in fl[0]["kolumner"]] == ["2025", "2024", "2023", "2022"]
+    assert (fl[0]["enhet"], fl[0]["enhet_kalla"]) == ("tkr", "tabell")
+    assert fl[0]["rader"][0]["text"] == "Nettoomsättning"
+    assert [c["varde"] for c in fl[0]["rader"][0]["celler"]] == [13486, 12390, 11050, 9870]
+    res = kontroller.kor(_ar("KON-REN", tmp_path), fjolar=fjol)
+    assert [(k["kontroll"], k["text"]) for k in res["kontroller"] if k["status"] != "stammer"] == []
+    aldre = {k["text"].split(": ")[1][:4] for k in res["kontroller"]
+             if k["kontroll"] == "S8" and k["avsnittstyp"] == "flerarsoversikt"}
+    assert {"2024", "2023"} <= aldre
+
+
+def test_aldre_ar_som_skiljer_3_tkr_avviker(tmp_path):
+    """Ett äldre år i årets flerårsöversikt som skiljer 3 tkr från fjolårets (2023: 11 053 mot 11 050) avviker, också
+    när fjolårets översikt har rubrik, enhet och år på en rad i en e-signerad fil."""
+    t, nytt = plantera(text("KON-REN", AR), "Nettoomsättning  ", 3, 3)
+    assert nytt == 11053
+    _, e = _fjolar("KON-REN", tmp_path, t=_flerar_pa_en_rad(text("KON-REN", FG), 3, True))
+    res = kontroller.kor(_ar("KON-REN", tmp_path, t), fjolar=konvertera(las(e)))
+    avviker = [(k["kontroll"], k["text"], k["angivet"], k["beraknat"]) for k in res["kontroller"]
+               if k["status"] == "avviker"]
+    assert avviker == [("S8", "Nettoomsättning: 2023 mot samma år i fjolårets flerårsöversikt", 11053, 11050)]
