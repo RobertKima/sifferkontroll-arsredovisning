@@ -262,10 +262,75 @@ def test_nedskrivningar_raknas_inte_nar_raden_bara_galler_avskrivningar(tmp_path
     assert "Årets nedskrivningar" not in s10[0]["anmarkning"]
 
 
-def test_nedskrivningar_inraknade_i_bara_avskrivningar_avviker(tmp_path):
+def test_nedskrivningar_inraknade_i_bara_avskrivningar_stammer_med_kommentar(tmp_path):
+    # Beslut i issue #78: stämmer raden först när årets nedskrivningar i samma noter räknas med, stämmer S10.
     t = _rr(_med_not(HAN, NOT7_NED), -236_000, -192_000, namn=BARA_AVSKR)
     _, res = _kor(tmp_path, t)
+    s10 = _s10(res)
+    assert [(k["status"], k["beraknat"]) for k in s10] == [("stammer", -236_000), ("stammer", -192_000)], s10
+    assert "Årets nedskrivningar" in s10[0]["anmarkning"] and "30 000" in s10[0]["anmarkning"]
+
+
+def test_nedskrivningar_stammer_inte_ens_med_dem_avviker_utan_nedskrivningar(tmp_path):
+    t = _rr(_med_not(HAN, NOT7_NED), -230_000, -192_000, namn=BARA_AVSKR)
+    _, res = _kor(tmp_path, t)
     assert [(k["status"], k["beraknat"]) for k in _s10(res)] == [("avviker", -206_000), ("stammer", -192_000)]
+
+
+# ---------- återförda nedskrivningar (issue #78) ----------
+
+# Not 7 har årets avskrivningar (-50 000, -40 000) och återförda nedskrivningar (20 000 båda åren); not 3 i HAN-REN har
+# -186 000 och -172 000. Utan återföringarna blir summan -236 000 och -212 000, med dem -216 000 och -192 000.
+NOT7_ATERF = _not(7, "Byggnader", [
+    ("Ingående anskaffningsvärden", "900 000", "900 000"),
+    ("Utgående anskaffningsvärden", "900 000", "900 000"),
+    "",
+    ("Ingående avskrivningar", "-100 000", "-60 000"),
+    ("Årets avskrivningar", "-50 000", "-40 000"),
+    ("Utgående avskrivningar", "-150 000", "-100 000"),
+    "",
+    ("Ingående nedskrivningar", "-60 000", "-80 000"),
+    ("Återförda nedskrivningar", "20 000", "20 000"),
+    ("Utgående nedskrivningar", "-40 000", "-60 000"),
+    "",
+    ("Redovisat värde", "710 000", "740 000"),
+])
+
+
+def test_aterforda_nedskrivningar_raknas_nar_raden_annars_avviker(tmp_path):
+    t = _rr(_med_not(HAN, NOT7_ATERF), -216_000, -192_000, namn=BARA_AVSKR)
+    _, res = _kor(tmp_path, t)
+    assert _ovriga_larm(res) == []
+    s10 = _s10(res)
+    assert [(k["status"], k["angivet"], k["beraknat"]) for k in s10] == [("stammer", -216_000, -216_000),
+                                                                          ("stammer", -192_000, -192_000)], s10
+    anm = s10[0]["anmarkning"]
+    assert "nedskrivningar" in anm and "Återförda nedskrivningar" in anm and "20 000" in anm, anm
+
+
+def test_stammer_raden_utan_nedskrivningar_ar_kommentaren_oforandrad(tmp_path):
+    t = _rr(_med_not(HAN, NOT7_ATERF), -236_000, -212_000, namn=BARA_AVSKR)
+    _, res = _kor(tmp_path, t)
+    s10 = _s10(res)
+    assert [(k["status"], k["beraknat"]) for k in s10] == [("stammer", -236_000), ("stammer", -212_000)], s10
+    assert "Återförda nedskrivningar" not in s10[0]["anmarkning"], s10[0]["anmarkning"]
+
+
+def test_fel_belopp_avviker_aven_med_nedskrivningar(tmp_path):
+    t = _rr(_med_not(HAN, NOT7_ATERF), -210_000, -192_000, namn=BARA_AVSKR)
+    _, res = _kor(tmp_path, t)
+    s10 = _s10(res)
+    # första året avviker som i dag, med beräkningen utan nedskrivningar; andra året stämmer med återföringen
+    assert [(k["status"], k["angivet"], k["beraknat"]) for k in s10] == [("avviker", -210_000, -236_000),
+                                                                          ("stammer", -192_000, -192_000)], s10
+
+
+def test_av_och_nedskrivningar_med_aterforda_nedskrivningar_ar_oforandrat(tmp_path):
+    # Raden "Av- och nedskrivningar" omfattar redan nedskrivningar; ändringen i issue #78 gäller bara rader som heter
+    # "Avskrivningar". Resultatet är detsamma som före ändringen: avviker, eftersom återförda nedskrivningar inte räknas.
+    t = _rr(_med_not(HAN, NOT7_ATERF), -216_000, -192_000)
+    _, res = _kor(tmp_path, t)
+    assert [(k["status"], k["beraknat"]) for k in _s10(res)] == [("avviker", -236_000), ("avviker", -212_000)], _s10(res)
 
 
 # ---------- enheter ----------
