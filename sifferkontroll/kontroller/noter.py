@@ -311,6 +311,29 @@ def _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, enheter, olasta=F
     return [_valj(jamforda, grupp, nr, storre)] if jamforda else []
 
 
+def _namngiven_summarad(noter, nummer, per_not, posttext, kolumn, postens_kolumn):
+    """Resultatet för posten som hänvisar till flera noter när ingen summarad har beloppet (issue #83): har en och bara
+    en av noterna en summarad med postens namn (samma jämförelsenamn, eller "summa" följt av det) är det den raden som
+    posten jämförs mot, och en skillnad blir avviker. Annars None."""
+    namn = jamforelsenamn(posttext or "")
+    if not namn:
+        return None
+    traffar = []
+    for nr in nummer:
+        rader = [r for _, t in noter.get(nr, []) for r in t["rader"] if r["typ"] == "belopp"
+                 and jamforelsenamn(r["text"]) in (namn, f"summa {namn}")]
+        if rader:
+            traffar.append((nr, rader))
+    if len(traffar) != 1:
+        return None
+    nr, rader = traffar[0]
+    for p in per_not.get(nr, []):
+        if postens_kolumn(p) == kolumn and p["status"] == "avviker" \
+                and any(p["text"].startswith(f"Not {nr}: {rad['text']} mot ") for rad in rader):
+            return p
+    return None
+
+
 def _kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker, enheter, flera=()):
     if nr in flera:
         return []  # Skulder som avser flera poster: prövas av flera_poster
@@ -538,10 +561,11 @@ def kontrollera(dokument):
                 if r["typ"] != "belopp" or id(r) in i_grupp:
                     continue
                 if len(nummer) != 1:
-                    resultat = []
+                    resultat, per_not = [], {}
                     for nr in nummer:
-                        resultat.extend(_kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker, enheter,
-                                                          flera))
+                        per_not[nr] = _kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker, enheter,
+                                                        flera)
+                        resultat.extend(per_not[nr])
                     # Raden hänvisar till flera noter: det räcker att en av dem har beloppet.
                     def postens_kolumn(p):
                         return p["mot"]["kolumn"] if "mot" in p else p["kolumn"]
@@ -553,6 +577,10 @@ def kontrollera(dokument):
                             ut.append(s[0])
                         else:
                             ovriga = [p for p in resultat if postens_kolumn(p) == k]
+                            namnrad = _namngiven_summarad(noter, nummer, per_not, r["text"], k, postens_kolumn)
+                            if namnrad is not None:
+                                ut.append(namnrad)
+                                continue
                             ut.append(dict(ovriga[0], status="kan_ej_kontrolleras",
                                            orsak=f"raden hänvisar till noterna {', '.join(nummer)} och ingen av dem "
                                                  "har en summarad med beloppet"))
