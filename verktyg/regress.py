@@ -14,6 +14,7 @@ Slutkod 0 när ingen fil är sämre, 1 annars, 2 när testbanken eller facit sak
 """
 import argparse
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -88,9 +89,8 @@ def main(argv=None):
         if fel:
             print(f"Facit skrevs inte: {', '.join(fel)} gav ingen sammanfattning.")
             return 1
-        from sifferkontroll import __version__
-
-        Path(a.skriv_facit).write_text(json.dumps({"version": __version__, "datum": time.strftime("%Y-%m-%d"),
+        version = re.search(r'__version__ = "([^"]+)"', (REPO / "sifferkontroll" / "__init__.py").read_text()).group(1)
+        Path(a.skriv_facit).write_text(json.dumps({"version": version, "datum": time.strftime("%Y-%m-%d"),
                                                    "filer": utfall}, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"Facit skrivet: {a.skriv_facit}")
         return 0
