@@ -138,6 +138,16 @@ Testbanken har filer som heter `<namn>.ar.pdf` och `<namn>.fg.pdf` och ett `faci
 prickar av färre belopp, eller får andra avvikelser än i facit, stoppar ihopslagningen tills skillnaden är granskad.
 Nytt facit skrivs med `--skriv-facit` när utfallet är granskat.
 
+Regressionsspärren mäter hur många belopp som prickas av. Mutationsspärren mäter om avprickningen betyder något:
+
+```
+python verktyg/mutation.py <mapp med testbanken>
+```
+
+Den ändrar ett belopp i taget i varje årsredovisning (+100 och +3 enheter), kör om kontrollerna och räknar hur många
+avprickade belopp som kan ändras utan att någon avvikelse uppstår. Facit heter `mutation-<version>.json`. En fil där
+fler ändringar än i facit går obemärkta förbi stoppar ihopslagningen. `--lista` skriver ut vilka belopp det gäller.
+
 ## Kedjan
 
 Hur kedjan, konverteringen och kontrollerna fungerar, med diagram: [Så fungerar sifferkontrollen](docs/arkitektur.md).
