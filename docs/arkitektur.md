@@ -1,7 +1,7 @@
 # Så fungerar sifferkontrollen
 
 En genomgång av kedjan från fil till rapport, hur konverteringsmotorn läser en årsredovisning och vad var och en av
-kontrollerna S1–S10 gör. Formaten beskrivs fält för fält i [dokument/1](dokument-1.md) och
+kontrollerna S1–S11 gör. Formaten beskrivs fält för fält i [dokument/1](dokument-1.md) och
 [kontroller/1](kontroller-1.md); den här sidan förklarar logiken.
 
 Två principer gäller hela vägen:
@@ -32,8 +32,9 @@ siffror: kontrollerna vet inte om dokumentet kom som pdf, Excel eller text.
 `las()` väljer läsare på filändelsen.
 
 - **Pdf** (`pdftext.py`) tar ut textlagret i layoutläge, så att varje rad behåller sina mellanrum. Kända pdf-fel lagas
-  på vägen: formulärsidor plattas till, felkodade å/ä/ö rättas, vriden text vrids tillbaka, uppslag delas och
-  signeringsstämplar tas bort. Vad som lagades skrivs i `lagningar`.
+  på vägen: formulärsidor plattas till, en skalad textmatris räknas om, ett textobjekt med flera placerade fält
+  delas upp per fält (annars mäter layoutläget avstånden i mellanslag och delraderna hamnar i fel kolumn, issue
+  #80), felkodade å/ä/ö rättas, vriden text vrids tillbaka, uppslag delas och signeringsstämplar tas bort. Vad som lagades skrivs i `lagningar`.
 - **Excel** läses blad för blad. Varje kolumn får en fast bredd, text vänsterställd och tal högerställda, så att
   beloppen hamnar under varandra precis som i en pdf.
 - **Text** är layouttext med `=== SIDA n ===` mellan sidorna (testkorpusen).
@@ -44,10 +45,25 @@ flera sidor blir blanksteg, så att radnumren och kolumnlägena står kvar. Inl�
 ### Avläsning av skannade sidor
 
 En sida som bara är en bild (`sidklass.py`) har inget textlager. Första körningen tar ut sidbilderna och skriver
-`uppdrag.json` (slutkod 5). Claude läser av varje sida två gånger, oberoende av varandra. Andra körningen konverterar
+`uppdrag.json` (slutkod 5). Claude läser av varje sida två gånger, oberoende av varandra: läsning A ur hela
+sidbilden, läsning B ur de två inzoomade halvorna. När båda läsningarna är inlämnade konverterar körningen
 dokumentet en gång med läsning A och en gång med läsning B och jämför dem belopp för belopp: samma tabell, rad och
 kolumn. Ett belopp används bara när båda läsningarna är lika. Annars blir det osäkert, och ingen kontroll får välja
 mellan två olika läsningar.
+
+Ordningen är kod, inte en uppmaning (`ta_emot`, issue #72):
+
+| Spärr | Vad programmet gör |
+|---|---|
+| A före B | Varje körning lämnar in läsningsfilerna som finns. Läsning B av en sida tas emot bara om läsning A av sidan låstes vid en tidigare körning; annars flyttas den till `avvisade/` och måste göras om. Utskriften lämnar ut läsning B först när läsning A är låst. |
+| Låsning | En inlämnad läsning kopieras till `inlamnat/`, skrivskyddas, registreras med SHA-256 i `inlamnat/logg.json` och tas bort ur arbetsmappen. En ny fil med samma namn avvisas. Har en låst läsning ändrats eller tagits bort stoppas avläsningen (slutkod 7) och måste göras om. Jämförelsen läser bara låsta läsningar. |
+| Teckenidentiska läsningar | Är läsning A och B lika i varje tecken (radslut och blanksteg sist på raden räknas inte) på en sida med minst tio ifyllda tal, blir det en varning i utskriften och rapporten. Beloppen används ändå: två noggranna läsningar kan bli lika, men användaren ska veta att oberoendet inte går att visa. |
+
+Programmet kan inte se om läsning B gjordes i en egen underagent eller i samma samtal som läsning A; det står i
+skillen, som säger vad Claude ska skriva i svaret när det inte gick.
+
+Rapporten, dokumentet, kontrollerna och avläsningsmappen skrivs aldrig inuti ett git-repo (en mapp med `.git` ovanför
+sökvägen); körningen stoppas då med slutkod 7.
 
 ## Konverteringen
 
@@ -98,7 +114,7 @@ Ett enhetsfält mellan radnamnet och beloppen ("Nettoomsättning   tkr   22 386"
 kolumn och ingen del av radnamnet. Det sparas som radens `enhet`. En rad i en annan kronenhet än tabellen räknas
 inte om och kan inte kontrolleras.
 
-## Kontrollerna S1–S10
+## Kontrollerna S1–S11
 
 ![Vad kontrollerna jämför](bilder/kontroller.svg)
 
@@ -121,10 +137,13 @@ beräknat värde och differens) eller `kan_ej_kontrolleras` (med skäl). Gemensa
 
 Varje summarad i resultaträkningen, balansräkningen, eget kapital-tabellen och kassaflödesanalysen ska vara summan
 av raderna den omfattar, kolumn för kolumn (`summor.py`). Vilka rader det är tas ur tabellen: de närmast föregående
-raderna och delsummorna vars summa stämmer i flest kolumner. Stämmer ingen följd används rubriken med samma namn
-("Summa kortfristiga fordringar" → raderna under "Kortfristiga fordringar"). Beloppen räknas som de står, som
-absolutbelopp eller som första raden minus resten (kostnader utan minustecken). När en summa stämmer om en avvikande
-delsumma räknas om, rapporteras felet bara på delsumman (`foljd_av`).
+raderna och delsummorna vars summa stämmer i flest kolumner. Den följden och det sättet gäller för alla kolumner i
+summaraden; en kolumn där den inte stämmer avviker. Finns en rubrik med samma namn ("Summa kortfristiga fordringar" →
+"Kortfristiga fordringar") räknas inga rader ovanför den, och stämmer ingen följd används raderna under den. Beloppen
+räknas som de står, som absolutbelopp eller som första raden minus resten (kostnader utan minustecken); i
+resultaträkningen och noterna också med radernas namn (kostnader dras av, förutbetalda och upplupna kostnader räknas
+inte som kostnader). En summa som stämmer bara när tecknet byts på någon rad får en anmärkning som namnger raderna
+(issue #74). När en summa stämmer om en avvikande delsumma räknas om, rapporteras felet bara på delsumman (`foljd_av`).
 
 ### S2 Balansräkningen går ihop
 
@@ -149,7 +168,7 @@ kapital"). Tabellens enhet bestäms som i S7.
 En rad som hänvisar till en not ("Inventarier  3") jämförs med notens summarad (`noter.py`). Summaraden väljs i
 ordningen Redovisat/Bokfört värde, Summa/Totalt, en ensam Utgående-rad. I resultaträkningen godtas omvänt tecken,
 eftersom noter ofta visar kostnader utan minus. En not utan summarad (Medelantal anställda) är ingen specifikation och
-jämförs inte; en not som saknas kan inte kontrolleras.
+jämförs inte; en rad som hänvisar till en not som saknas avviker.
 
 Tre fall blir aldrig gröna av att beloppen är lika, eftersom noten bara visar en del av posten:
 
@@ -198,6 +217,8 @@ vara fjolårets belopp:
 Ett namn som förekommer lika många gånger båda åren paras i ordning, annars med rubriken ovanför. En rad som saknas
 i fjol stämmer bara om beloppet är 0 och fjolårets del inte har någon rad som inte kunde paras (annars kan 0 vara
 samma post under ett nytt namn). Summarader som bara finns ena året och redovisningsprinciperna jämförs inte.
+Noten om redovisnings- och värderingsprinciper (känd på rubriken, inte på numret) tas inte med i dokumentet alls: talen där
+(avskrivningstider, procent) är inga belopp och räknas inte bland beloppen (issue #69).
 
 ### S9 Belopp i förvaltningsberättelsens text
 
@@ -208,6 +229,14 @@ balansomslutning, eget kapital) och direkt därefter beloppet med enhet. Förän
 ("dotterbolagets") och noterna jämförs inte. Textens avrundning godtas. S9 färgar inga belopp, eftersom beloppet står
 i texten.
 
+### S11 Ingående värden i noterna mot utgående
+
+I en not med ingående och utgående värden (anskaffningsvärden, ackumulerade av- och nedskrivningar, uppskrivningar,
+andelar, fordringar) är årets ingående värde fjolårets utgående (`ingaende.py`, issue #70). Raden "Ingående X" i
+årets kolumn jämförs med raden "Utgående X" i jämförelsekolumnen i samma not, och med `--fjolar` också med raden
+"Utgående X" i fjolårets kolumn i fjolårets not (noterna paras på rubrik som i S8). Paren tas ur notens struktur: en
+ingående rad och närmast följande utgående rad med samma namn. En avvikelse visas på den ingående raden.
+
 ## Avprickningen: grönt, blå ränder, rött och grått
 
 `_avprickning` i `kontroller/__init__.py` ger varje belopp i årsredovisningen en status:
@@ -215,7 +244,7 @@ i texten.
 | Status | När |
 |---|---|
 | Grön (`stammer`) | beloppet är prövat i minst en kontroll som stämmer (som summan, eller jämfört med en annan plats: not, annan del, fjolåret), och ingen annan kontroll av det avviker eller kunde inte göras |
-| Blå ränder (`bara_i_summa`, "Bara i summa") | som grön, men beloppet ingår bara som term i summor som stämmer och är inte prövat på annat sätt (issue #43). Vilka roller som räknas som prövade: [kontroller-1.md](kontroller-1.md) |
+| Ljusblå ränder (`bara_i_summa`, "Bara i summa") | som grön, men beloppet ingår bara som term i summor som stämmer och är inte prövat på annat sätt (issue #43). Vilka roller som räknas som prövade: [kontroller-1.md](kontroller-1.md) |
 | Röd (`avviker`) | beloppet är det som kontrolleras i en kontroll som avviker |
 | Grå (`ej_kontrollerad`) | ingen kontroll omfattar beloppet, en kontroll kunde inte göras, eller beloppet ingår i en summa som avviker |
 

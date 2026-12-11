@@ -10,7 +10,7 @@ from sifferkontroll.__main__ import main
 from sifferkontroll.inlasning import las
 from sifferkontroll.inlasning.las import las_text
 from sifferkontroll.konvertering import konvertera
-from skanning import sidor, skannad_pdf, till_lasning
+from skanning import lamna_in, sidor, skannad_pdf, till_lasning
 
 pytest.importorskip("PIL")
 
@@ -19,12 +19,13 @@ def _status(res):
     return sorted((k["kontroll"], k["text"], k.get("kolumn"), k["status"]) for k in res["kontroller"])
 
 
-def _skriv_lasningar(txt, mapp, andra=None):
-    """Läsning A och B ur facit-texten. andra(sida, text) -> text ändrar läsning B."""
+def _skriv_lasningar(txt, mapp, andra=None, vag=("A", "B")):
+    """Läsning A och B ur facit-texten, inlämnade i ordning (A, sedan B). andra(sida, text) -> text ändrar läsning B."""
+    par = {}
     for nr, rader in sidor(txt).items():
         t = "\n".join(till_lasning(rader))
-        (mapp / f"sida{nr:02d}_A.txt").write_text(t, encoding="utf-8")
-        (mapp / f"sida{nr:02d}_B.txt").write_text(andra(nr, t) if andra else t, encoding="utf-8")
+        par[nr] = (t, andra(nr, t) if andra else t)
+    lamna_in(mapp, par, vag)
 
 
 def _avlast(bolag, fil, tmp_path, andra=None):
@@ -61,7 +62,8 @@ def test_skannad_pdf_utan_lasningar_ger_uppdrag_och_slutkod_5(tmp_path, capsys):
     pdf = skannad_pdf(text("HAN-REN", "arsredovisning_2026.txt"), tmp_path / "ar.pdf")
     assert main([str(pdf), "--avlasning", str(tmp_path / "avl")]) == 5
     ut = capsys.readouterr().out
-    assert "SKANNADE SIDOR: ar.pdf" in ut and "sida02_A.txt, sida02_B.txt" in ut
+    assert "SKANNADE SIDOR: ar.pdf" in ut and "sida 2: läsning A ur sida02.png -> sida02_A.txt" in ut
+    assert "_B.txt" not in ut  # läsning B lämnas ut först när läsning A är inlämnad
     mapp = tmp_path / "avl" / "ar_avlasning"
     upp = __import__("json").loads((mapp / "uppdrag.json").read_text(encoding="utf-8"))
     assert [s["sida"] for s in upp["sidor"]] == sorted(sidor(text("HAN-REN", "arsredovisning_2026.txt")))
@@ -88,9 +90,14 @@ def test_testpaketets_kanda_fel_hittas_i_skannade_pdfer(tmp_path, capsys):
             "--avlasning", str(tmp_path / "avl"),
             "--rapport", str(tmp_path / "rapport.xlsx")]
     assert main(argv) == 5
-    for fil, namn in [("arsredovisning_2026.txt", "ar"), ("fg_arsredovisning_2025.txt", "fjol")]:
-        _skriv_lasningar(text("k2-testpaket", fil), tmp_path / "avl" / f"{namn}_avlasning")
-    capsys.readouterr()
+    for x in ("A", "B"):  # läsning A lämnas in vid en körning, läsning B vid nästa
+        for fil, namn in [("arsredovisning_2026.txt", "ar"), ("fg_arsredovisning_2025.txt", "fjol")]:
+            for nr, rader in sidor(text("k2-testpaket", fil)).items():
+                (tmp_path / "avl" / f"{namn}_avlasning" / f"sida{nr:02d}_{x}.txt").write_text(
+                    "\n".join(till_lasning(rader)), encoding="utf-8")
+        capsys.readouterr()
+        if x == "A":
+            assert main(argv) == 5 and "läsning B ur" in capsys.readouterr().out
     assert main(argv) == 1
     ut = capsys.readouterr().out
     assert "lästes av två gånger" in ut
@@ -161,11 +168,50 @@ def test_textsidor_i_en_blandad_pdf_lases_ur_textlagret(tmp_path):
     assert inl.skannade_sidor == [br]
     mapp = avlasning.mapp_for(blandad)
     upp = avlasning.forbered(inl, mapp)
-    for x in ("A", "B"):
-        (mapp / f"sida{br:02d}_{x}.txt").write_text("\n".join(till_lasning(sidor(txt)[br])), encoding="utf-8")
+    t = "\n".join(till_lasning(sidor(txt)[br]))
+    lamna_in(mapp, {br: (t, t)})
     assert avlasning.saknade(upp, mapp) == []
     dok = avlasning.konvertera_med_avlasning(inl, mapp)
     res = kontroller.kor(dok)
     assert [k for k in res["kontroller"] if k["status"] != "stammer"] == []
     assert {b["sida"] for b in res["belopp"] if b.get("avlast")} == {br}
     rapport.skriv(dok, res, tmp_path / "r.xlsx")
+
+
+def test_avbrott_i_ta_emot_tappar_ingen_last_lasning(tmp_path):
+    """En olåsbar läsning (inte UTF-8) avbryter körningen, men läsningen som redan låsts finns kvar i loggen och nästa
+    körning kraschar inte på den skrivskyddade kopian."""
+    txt = text("k2-testpaket", "arsredovisning_2026.txt")
+    pdf = skannad_pdf(txt, tmp_path / "ar.pdf")
+    inl = las(pdf)
+    mapp = avlasning.mapp_for(pdf)
+    upp = avlasning.forbered(inl, mapp)
+    forsta, andra = upp["sidor"][0], upp["sidor"][1]
+    (mapp / forsta["A"]).write_text("Rubrik | 1 000", encoding="utf-8")
+    (mapp / andra["A"]).write_bytes(b"\xff\xfe\xfa not utf-8")
+    with pytest.raises(UnicodeDecodeError):
+        avlasning.ta_emot(upp, mapp)
+    assert (forsta["sida"], "A") in avlasning.inlamnade(upp, mapp)
+    (mapp / andra["A"]).write_text("Annan rubrik | 2 000", encoding="utf-8")
+    avlasning.ta_emot(upp, mapp)
+    assert {(forsta["sida"], "A"), (andra["sida"], "A")} <= set(avlasning.inlamnade(upp, mapp))
+
+
+def test_olastad_men_skrivskyddad_kopia_ersatts_vid_ny_korning(tmp_path):
+    """Finns en skrivskyddad kopia i inlamnat/ som loggen inte känner till (körningen avbröts) ersätts den."""
+    import os
+    import stat
+
+    txt = text("k2-testpaket", "arsredovisning_2026.txt")
+    pdf = skannad_pdf(txt, tmp_path / "ar.pdf")
+    inl = las(pdf)
+    mapp = avlasning.mapp_for(pdf)
+    upp = avlasning.forbered(inl, mapp)
+    s = upp["sidor"][0]
+    kopia = mapp / avlasning.INLAMNAT / s["A"]
+    kopia.parent.mkdir(exist_ok=True)
+    kopia.write_text("gammal", encoding="utf-8")
+    os.chmod(kopia, stat.S_IREAD)
+    (mapp / s["A"]).write_text("Rubrik | 1 000", encoding="utf-8")
+    avlasning.ta_emot(upp, mapp)
+    assert (s["sida"], "A") in avlasning.inlamnade(upp, mapp)

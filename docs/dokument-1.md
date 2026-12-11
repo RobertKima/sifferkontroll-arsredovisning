@@ -34,7 +34,7 @@ En del av årsredovisningen, som dokumentet självt rubricerar den. `typ` är en
 | `kontrolleras` | `true` för delar med tabeller som sifferkontrollerna läser |
 | `tabeller` | se nedan |
 | `stycken` | löptext `{sida, text}`: rader som är meningar. En marginaljusterad rad där pdf-läsaren satt flera mellanslag mellan orden är också en mening, inte en tabellrad, när ett belopp följs direkt av ett valutaord ("om  1 250 000  kronor  (1 500 000  kronor)  redovisas") och minst fyra ord står före beloppet eller meningen fortsätter efter det; en parentes i den är då jämförelseårets belopp och inget minustecken (issue #49, #53) |
-| `text` | all text i delen rad för rad `{sida, text}`, också korta rader utan belopp (rubriker, rader som en mening bryts på); S9 läser den |
+| `text` | all text i delen rad för rad `{sida, radnr, text}`, också korta rader utan belopp (rubriker, rader som en mening bryts på); S9 läser den, och S4 läser med `radnr` vilken text i noten Skulder som avser flera poster som står före notens tabell (issue #71) |
 | `noter` | bara i delen `noter`: alla notrubriker `{nr, rubrik, sida}`, också noter som bara är text |
 
 En rubrik som står direkt före en annan rubrik är en rad i innehållsförteckningen och startar ingen del. En rubrik
@@ -53,7 +53,7 @@ Femårsöversikt, Nyckeltal eller Ekonomisk översikt (issue #52). Står rubrike
 | `id` | `t1`, `t2`, ... unikt i dokumentet |
 | `rubrik`, `not` | notens rubrik och nummer för en nottabell, annars `null` |
 | `enhet` | tabellens enhet: från kolumnrubriken ("Belopp i tkr"), raden före tabellen, delens rubrik, radernas enhetsfält (när alla anger samma) eller dokumentet |
-| `enhet_kalla` | varifrån enheten kommer: `tabell` (kolumnrubriken eller raden före tabellen), `avsnitt` (delens rubrik), `rader` (radernas enhetsfält) eller `dokument` (ingen enhet vid tabellen, så den är ärvd från dokumentets `enhet`) |
+| `enhet_kalla` | varifrån enheten kommer: `tabell` (kolumnrubriken eller raden före tabellen), `avsnitt` (delens rubrik), `rader` (radernas enhetsfält), `tidigare` (en not utan egen enhet som ärver närmast föregående enhetsangivelse i notavsnittet: en rad som bara anger enheten, "Tkr" under rubriken Noter, eller en tidigare nots enhet, också över sidbrott) eller `dokument` (ingen enhet vid tabellen, så den är ärvd från dokumentets `enhet`) |
 | `notkolumn` | `true` när tabellen har en kolumn med notnummer |
 | `kolumner` | `{index, namn, hoger}`: beloppskolumnerna från vänster; `namn` från kolumnrubrikerna (`null` när rubriken inte säkert hör till kolumnen), `hoger` = högerkantens läge |
 | `rader` | se nedan |

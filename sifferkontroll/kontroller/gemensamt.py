@@ -24,19 +24,69 @@ def faktor(enhet):
 
 # ---------- år och kolumner ----------
 
+# En års- eller datumrubrik: ett år, ett datum, ett intervall ("2025-01-01–2025-12-31", "2025/2026", "2025-01-01–" när
+# slutdatumet står på raden under) eller ett brutet år ("2025/26"). Hopklistrade rubriker ("2025-12-312024-12-31")
+# blir två träffar, eftersom ett datum slutar efter dagen.
+_ARSRUBRIK = re.compile(r"((?:19|20)\d\d)\s*/\s*(\d\d)(?!\d)"
+                        r"|((?:19|20)\d\d)(?:-\d\d-\d\d)?(?:\s*[–—/-]+\s*(?:((?:19|20)\d\d)(?:-\d\d-\d\d)?)?)?")
+
+
+def rubrikens_ar(namn):
+    """[(första år, sista år)] för varje års- eller datumrubrik i fältet, i ordning."""
+    ut = []
+    for m in _ARSRUBRIK.finditer(namn or ""):
+        if m.group(1):
+            ut.append((int(m.group(1)), int(m.group(1)[:2] + m.group(2))))
+        else:
+            ut.append((int(m.group(3)), int(m.group(4) or m.group(3))))
+    return ut
+
+
+def hopklistrad(namn):
+    """True när kolumnrubriken är flera års- eller datumrubriker i ett fält: "2025-12-31 2024-12-31",
+    "2024-12-312023-12-31" eller "(Tkr) 2024 2023 2022 2021" (issue #77). Det händer när inläsningen tappar
+    avståndet mellan kolumnerna; beloppen under står då också ihop, och kolumnen får aldrig läsas som ett år."""
+    ar = rubrikens_ar(namn)
+    if any(slut < start for start, slut in ar):
+        return True  # "2025-01-01–2024-01-01–": två rubriker, inget intervall
+    return len({slut for _, slut in ar}) > 1
+
+
 def kolumnens_ar(namn):
     """Året som en kolumnrubrik avser (räkenskapsårets slut): "2026", "2026-12-31", "2025-07-01–2026-06-30",
-    "2025/26" ger 2026. None när rubriken inte anger ett år, och när fältet har flera år utan att vara ett
-    brutet år ("2025-12-31 2024-12-31" är två hopklistrade rubriker): något år väljs aldrig tyst."""
-    if not namn:
+    "2025/26" ger 2026. None när rubriken inte anger ett år, och när fältet har flera hopklistrade rubriker
+    ("2025-12-31 2024-12-31", "2025-12-312024-12-31"; se hopklistrad): något år väljs aldrig tyst."""
+    ar = rubrikens_ar(namn)
+    if not ar or hopklistrad(namn):
         return None
-    m = re.search(r"((?:19|20)\d\d)\s*/\s*(\d\d)(?!\d)", namn)
-    if m:
-        return int(m.group(1)[:2] + m.group(2))
-    ar = re.findall(r"(?<!\d)((?:19|20)\d\d)(?!\d)", namn)
-    if len(set(ar)) > 1 and not re.search(r"(?<!\d)(?:19|20)\d\d(?:-\d\d-\d\d)?\s*[–—/-]+\s*(?:19|20)\d\d", namn):
-        return None
-    return int(ar[-1]) if ar else None
+    return ar[-1][1]
+
+
+def rubrikens_antal_ar(namn):
+    """Antalet olika år som rubriken namnger (ett intervall räknas som sitt slutår)."""
+    return len({slut for _, slut in rubrikens_ar(namn)})
+
+
+def belopp_per_rad(tabell):
+    """Typiskt antal belopp på en rad i tabellen (median bland raderna med belopp, den högre vid lika): så många
+    beloppskolumner gick att skilja åt. Kolumnerna kan vara fler, när belopp som klistrats ihop ("640 520") hamnat i
+    olika kluster, och en enstaka rad kan få två belopp ändå ("-328 -230", "38 42")."""
+    import statistics
+
+    antal = [n for r in tabell.get("rader", []) if r["typ"] == "belopp"
+             for n in [sum(1 for c in r.get("celler", []) if c["varde"] is not None or c["osaker"])] if n]
+    return statistics.median_high(antal) if antal else 0
+
+
+def hopklistrad_rubrik(tabell):
+    """Kolumnrubriken i tabellen som är flera år i ett fält (hopklistrad), när kolumnerna verkligen inte gick att
+    skilja åt: raderna har typiskt färre belopp än rubriken har år, alltså står två belopp i samma cell. Annars None.
+    En rubrikrad som bara klistrats ihop i texten ("2026-01-01–2026-12-31Not 2025-01-01–2025-12-31") över två
+    tydliga beloppskolumner räknas inte."""
+    for k in tabell["kolumner"]:
+        if hopklistrad(k["namn"]) and rubrikens_antal_ar(k["namn"]) > belopp_per_rad(tabell):
+            return k["namn"]
+    return None
 
 
 def dokumentets_ar(dokument):
@@ -50,11 +100,43 @@ def dokumentets_ar(dokument):
     return max((x for x in ar if x), default=None)
 
 
+_BRUTET_START = re.compile(r"\s*(?:19|20)\d\d-(?!01-01)\d\d-01(?!\d)")
+
+
+def kolumnernas_ar(tabell):
+    """{kolumnindex: år} för tabellens kolumner. En rubrik över två rader kan läsas så att den andra kolumnen får
+    båda slutdatumen ("2025-01-01" och "2024-01-01 -2025-12-31 -2024-12-31", pilotfiler 2026-12-11) fast beloppen
+    står i två tydliga kolumner. Då är kolumnens år det av rubrikens år som ingen annan kolumn har. Går det inte att
+    avgöra så blir året None, som i kolumnens_ar."""
+    kol = tabell["kolumner"]
+    ar = {k["index"]: kolumnens_ar(k["namn"]) for k in kol}
+    oklara = [k for k in kol if ar[k["index"]] is None and hopklistrad(k["namn"])]
+    if len(oklara) == 1 and len(kol) > 1 and all(ar[k["index"]] for k in kol if k is not oklara[0]):
+        perioder = rubrikens_ar(oklara[0]["namn"])
+        andras = {ar[k["index"]] for k in kol if k is not oklara[0]}
+        # En ensam startdatum ("2024-07-01" över "-2025-06-30") ger kolumnen startåret. Står ett sådant år som start i en
+        # rubrik som sträcker sig över årsskiftet kan kolumnerna vara ombytta, och då avgörs året inte alls.
+        startar = any(start in andras for start, slut in perioder if slut != start)
+        # Likaså när en annan kolumn står på ett startdatum som inte är 1 januari: räkenskapsåret är brutet, och då är
+        # startåret inte årets slutår.
+        startar = startar or any(_BRUTET_START.match(k["namn"] or "") for k in kol if k is not oklara[0])
+        kvar = {slut for _, slut in perioder} - set(ar.values())
+        if startar:
+            # Kolumnernas år kommer ur startdatum och kan vara ombytta: ingen kolumn knyts till något år, så att
+            # jämförelseårets uppslag inte heller får årets kolumn.
+            return {k["index"]: None for k in kol}
+        if len(kvar) == 1:
+            ar[oklara[0]["index"]] = kvar.pop()
+    return ar
+
+
 def kolumn_for_ar(tabell, ar, lage):
     """Kolumnindex för året. Har tabellen årsrubriker gäller de; annars läget (0 = årets, 1 = jämförelseåret).
-    None när året inte finns i tabellen."""
+    None när året inte finns i tabellen, och när en kolumnrubrik är flera hopklistrade år (hopklistrad_rubrik)."""
     kol = tabell["kolumner"]
-    arsrubriker = {k["index"]: kolumnens_ar(k["namn"]) for k in kol}
+    if hopklistrad_rubrik(tabell):
+        return None  # kolumnerna gick inte att skilja åt (issue #77): ingen kolumn kan knytas till ett år
+    arsrubriker = kolumnernas_ar(tabell)
     if any(arsrubriker.values()):
         traff = [i for i, a in arsrubriker.items() if a == ar]
         return traff[0] if len(traff) == 1 else None
@@ -120,6 +202,13 @@ def _decimaler(rad, ki):
             m = re.search(r",(\d+)", c.get("text") or "")
             return len(m.group(1)) if m else 0
     return 0
+
+
+def summatolerans(tol, antal):
+    """Största godtagna avrundningsdifferens i en summa av antal rader i tkr eller mkr (tol = 1; 0 i kronor).
+    Varje rad och summan själv är avrundade var för sig och ligger högst en halv enhet från sitt värde, så skillnaden
+    är mindre än (antal + 1) / 2 enheter: en enhet för två och tre rader, två för fyra och fem, och så vidare."""
+    return tol * max(1, antal // 2)
 
 
 def tolerans_avrundning(r1, k1, r2, k2):
@@ -241,7 +330,8 @@ def jamfor_celler(kontroll, a1, t1, r1, k1, a2, t2, r2, k2, text=None, tecken_fr
 # kronor utan egen enhetsrubrik, och då har konverteringen gett tabellen dokumentets enhet (enhet_kalla "dokument").
 # En sådan tabells enhet tas i den här ordningen (issue #23, #25, #26, #33):
 #
-# 1. Enheten som står vid tabellen (enhet_kalla "tabell", "avsnitt" eller "rader").
+# 1. Enheten som står vid tabellen (enhet_kalla "tabell", "avsnitt" eller "rader"), eller för en not den som
+#    närmast föregående enhetsangivelse i notavsnittet anger (enhet_kalla "tidigare", issue #79).
 # 2. Enheten som delens text anger ("vinstmedel (kr):", "belopp i tkr"). Anger texten flera enheter går den inte att
 #    fastställa.
 # 3. Står hela årsredovisningen i kronor är tabellen i kronor.
@@ -254,7 +344,8 @@ ENHET_I_TEXT = [re.compile(rf"\({_ENHET}\)", re.I), re.compile(rf"\bbelopp i {_E
                 re.compile(rf"(?<![a-zåäö]){_ENHET}\s*:\s*$", re.I)]
 ENHETSORD = {"tkr": "tkr", "ksek": "tkr", "tusen kronor": "tkr", "tusentals kronor": "tkr",
              "mkr": "mkr", "msek": "mkr", "miljoner kronor": "mkr"}
-_KALLA = {"tabell": "tabellens rubrik", "avsnitt": "delens rubrik", "rader": "radernas enhetsfält"}
+_KALLA = {"tabell": "tabellens rubrik", "avsnitt": "delens rubrik", "rader": "radernas enhetsfält",
+          "tidigare": "närmast föregående enhetsangivelse i notavsnittet"}
 
 
 def enhetens_kalla(dokument, t):

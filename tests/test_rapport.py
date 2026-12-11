@@ -39,10 +39,10 @@ def test_oversikten_har_antalen(testpaket):
     assert varden["Belopp som är prövade och stämmer"] == s["belopp_provade"]  # issue #43
     assert varden["Belopp bara i summa"] == s["belopp_bara_i_summa"]
     assert varden["Avprickade belopp tillsammans"] == s["belopp_avprickade"]
-    assert varden["Belopp som avviker"] == s["belopp_avviker"] == 6
+    assert varden["Belopp som avviker"] == s["belopp_avviker"] == 8
     assert varden["Belopp som inte kunde kontrolleras (helt)"] == s["belopp_ej_kontrollerade"]
     texter = [ws.cell(row=r, column=1).value for r in range(1, ws.max_row + 1)]
-    assert "Kontroller som avviker (6)" in texter and "Kontroller som inte kunde göras (3)" in texter
+    assert "Kontroller som avviker (8)" in texter and "Kontroller som inte kunde göras (1)" in texter
     assert any(t and t.startswith("Listorna nedan räknar kontroller, inte belopp") for t in texter)
 
 
@@ -55,7 +55,7 @@ def test_varje_belopp_har_fargen_for_sin_status(testpaket):
             if c.fill.fgColor.rgb and c.fill.fgColor.rgb[-6:] in FARG.values() and c.column >= 4:
                 sett[c.fill.fgColor.rgb[-6:]] = sett.get(c.fill.fgColor.rgb[-6:], 0) + 1
                 if c.fill.fgColor.rgb[-6:] == rapport.ROD:
-                    assert "beräknat" in c.comment.text
+                    assert "beräknat" in c.comment.text or "finns inte i årsredovisningen" in c.comment.text
                 if c.fill.fgColor.rgb[-6:] == rapport.GRA:
                     assert c.comment.text.startswith(("Ej kontrollerat:", "Ej helt kontrollerat:"))  # issue #45
     s = res["sammanfattning"]

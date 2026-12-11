@@ -7,7 +7,7 @@ Ersätter sifferdelen av pluginet `granskningsstod-arsredovisning` med en enklar
 står i årsredovisningen, utan uppställningsmall. En konverteringsmotor gör om pdf:en till ett gemensamt format;
 verktyget integreras inte med bokslutsprogram eller signeringsverktyg.
 
-**Status:** fas 2 klar: inläsning, konverteringsmotor, kontrollerna S1–S10, Excel-rapport och plugin. Skannade
+**Status:** fas 2 klar: inläsning, konverteringsmotor, kontrollerna S1–S11, Excel-rapport och plugin. Skannade
 pdf:er läses av (två läsningar som koden jämför).
 Pilot pågår hos About Value och Grissle. Se [PLAN.md](PLAN.md).
 
@@ -34,12 +34,16 @@ dokumentet och kontrollerna som JSON.
 Utskriften visar hur många belopp som prickades av, varje avvikelse med beräknat värde, och det som inte kunde
 kontrolleras med skäl. Slutkod 1 betyder minst en avvikelse, 3 att filen inte gick att läsa, 5 att skannade sidor
 behöver läsas av, 6 att kontrollen är klar utan avvikelser men utan jämförelse med fjolåret, eftersom fjolårets fil
-är skannad och inte lästes av (`--avlas-fjolar` läser av den).
+är skannad och inte lästes av (`--avlas-fjolar` läser av den), 7 att en spärr stoppade körningen (en inlämnad
+läsning har ändrats, eller rapporten eller avläsningen skulle hamna i ett git-repo).
 
 **Skannade pdf:er** (till exempel från Bolagsverket) läses av i två steg. Första körningen tar ut sidbilderna till
 `<namn>_avlasning/` (bredvid filen, eller i mappen `--avlasning`) och skriver i `uppdrag.json` vilka läsningar som
-behövs och hur de ska skrivas. Claude läser av varje sida två gånger, oberoende av varandra (`sidaNN_A.txt`,
-`sidaNN_B.txt`). Andra körningen jämför läsningarna belopp för belopp: ett belopp används bara när båda är lika, annars
+behövs och hur de ska skrivas. Claude läser av varje sida två gånger, oberoende av varandra (`sidaNN_A.txt` ur
+hela sidbilden, `sidaNN_B.txt` ur de inzoomade halvorna). Varje körning lämnar in och låser läsningarna som finns;
+läsning B av en sida tas emot först när läsning A är inlämnad, en inlämnad läsning kan inte ändras, och två
+läsningar som är lika i varje tecken på en sida med många belopp ger en varning (issue #72). När båda är inlämnade
+jämför körningen läsningarna belopp för belopp: ett belopp används bara när båda är lika, annars
 blir det *kan inte kontrolleras* med båda läsningarna som skäl. Ingen kontroll används för att välja mellan två olika
 läsningar. Se `sifferkontroll/avlasning.py`.
 
@@ -120,15 +124,40 @@ kommer som en fil att ladda ner. I Claude-appen körs kontrollen i Claudes körm
 egna datorn; den miljön ska enligt Accrus inställning vara godkänd för konfidentiella data. Prova först med
 testpaketet i `tests/testkorpus/k2-testpaket/`.
 
+
+## Regressionsspärr på verkliga filer
+
+Testsviten bygger på påhittade bolag. Före varje ihopslagning körs dessutom en testbank med verkliga
+årsredovisningar, som ligger utanför repot, mot ett facit:
+
+```
+python verktyg/regress.py <mapp med testbanken>
+```
+
+Testbanken har filer som heter `<namn>.ar.pdf` och `<namn>.fg.pdf` och ett `facit-<version>.json`. En fil som
+prickar av färre belopp, eller får andra avvikelser än i facit, stoppar ihopslagningen tills skillnaden är granskad.
+Nytt facit skrivs med `--skriv-facit` när utfallet är granskat.
+
+Regressionsspärren mäter hur många belopp som prickas av. Mutationsspärren mäter om avprickningen betyder något:
+
+```
+python verktyg/mutation.py <mapp med testbanken>
+```
+
+Den ändrar ett belopp i taget i varje årsredovisning (+100 och +3 enheter), kör om kontrollerna och räknar hur många
+avprickade belopp som kan ändras utan att någon avvikelse uppstår. Facit heter `mutation-<version>.json`. En fil där
+fler ändringar än i facit går obemärkta förbi stoppar ihopslagningen. `--lista` skriver ut vilka belopp det gäller.
+
 ## Kedjan
 
 Hur kedjan, konverteringen och kontrollerna fungerar, med diagram: [Så fungerar sifferkontrollen](docs/arkitektur.md).
+Turer, anrop och programtid per steg, för textfil och skannad fil: [Hastighet](docs/hastighet.md).
 
 | Steg | Kod | Vad |
 |---|---|---|
 | Inläsning | `sifferkontroll/inlasning/` | pdf, Excel eller layouttext till sidor med rader; lagar kända pdf-fel |
 | Konvertering | `sifferkontroll/konvertering/` | sidorna till [dokument/1](docs/dokument-1.md): delar, tabeller, kolumner, rader |
-| Kontroller | `sifferkontroll/kontroller/` | S1–S10, status per belopp ([kontroller/1](docs/kontroller-1.md)) |
+| Kontroller | `sifferkontroll/kontroller/` | S1–S11, status per belopp ([kontroller/1](docs/kontroller-1.md)) |
 | Rapport | `sifferkontroll/rapport.py` | Excel-rapporten |
 
 | Kod | Kontroll |
@@ -143,6 +172,7 @@ Hur kedjan, konverteringen och kontrollerna fungerar, med diagram: [Så fungerar
 | S8 | Jämförelsetalen mot fjolårets årsredovisning |
 | S9 | Belopp i förvaltningsberättelsens text mot RR/BR ("Nettoomsättningen uppgick till 22,4 Mkr") |
 | S10 | Summan av årets avskrivningar i anläggningsnoterna mot avskrivningsraden i resultaträkningen |
+| S11 | Årets ingående värden i noterna mot utgående: jämförelsekolumnen i samma not, och fjolårets not med `--fjolar` |
 
 ## Tester
 

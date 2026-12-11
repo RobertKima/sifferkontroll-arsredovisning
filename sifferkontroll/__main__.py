@@ -12,9 +12,17 @@ som behövs och slutar med slutkod 5. När läsningarna finns ger samma kommando
 anges: årets kontroller körs och rapporten skrivs, S8 uteblir med ett skäl, och utskriften säger hur många sidor det
 är och hur de läses av. Årets egen fil måste alltid läsas av om den är skannad.
 
+Läsningarna lämnas in genom att filerna skrivs och kommandot körs: varje körning låser de läsningar som finns
+(avlasning.ta_emot). Läsning B av en sida lämnas ut och tas emot först när läsning A av sidan är låst.
+
+Rapporten, dokumentet, kontrollerna och avläsningsmappen skrivs aldrig inuti ett git-repo (slutkod 7), så att en
+kunds årsredovisning inte kan hamna i en commit.
+
 Slutkod 0: inga avvikelser. 1: minst en avvikelse. 3: filen gick inte att läsa (orsaken skrivs ut). 5: skannade
 sidor behöver läsas av (vilka och hur skrivs ut). 6: klart och inga avvikelser, men utan jämförelse med fjolåret
-(fjolårets fil är skannad och lästes inte av). Avviker något ges 1 också när jämförelsen uteblev.
+(fjolårets fil är skannad och lästes inte av). 7: en spärr stoppade körningen (en inlämnad läsning har ändrats, eller
+en utfil skulle hamna i ett git-repo); vad som hänt och vad som ska göras skrivs ut. Avviker något ges 1 också när
+jämförelsen uteblev.
 """
 import argparse
 import json
@@ -63,6 +71,9 @@ def sammanfattning(dok, res):
     for k in res["kontroller"]:
         if k["status"] == "avviker":
             kol = k.get("kolumnnamn") or ("kolumn " + str(k["kolumn"] + 1) if k.get("kolumn") is not None else "")
+            if k.get("beraknat") is None and k.get("orsak"):  # till exempel en not som saknas
+                rader.append(f"  AVVIKER {k['kontroll']} {_var(k)}: {k['text']} ({kol}): {k['orsak']}")
+                continue
             rader.append(f"  AVVIKER {k['kontroll']} {_var(k)}: {k['text']} ({kol})"
                          f" står {_tal(k, 'angivet')}, beräknat {_tal(k, 'beraknat')}"
                          f" (differens {_tal(k, 'differens')})")
@@ -75,7 +86,16 @@ def sammanfattning(dok, res):
     return "\n".join(rader)
 
 
-def _dokument(fil, bas, saknas, hoppa_over=None):
+def git_repo(sokvag):
+    """Mappen med .git som sökvägen ligger i, eller None."""
+    p = Path(sokvag).resolve()
+    for mapp in [p] + list(p.parents):
+        if (mapp / ".git").exists():
+            return mapp
+    return None
+
+
+def _dokument(fil, bas, saknas, hoppa_over=None, meddelanden=None):
     """dokument/1 för filen. Har den skannade sidor utan färdig avläsning läggs de till i saknas och None returneras.
     hoppa_over (en lista): skannad fil som inte ska läsas av; den läggs i listan i stället för i saknas."""
     inl = avbryt(las(fil))  # sidor efter underskrifterna läses och avläses inte
@@ -85,12 +105,23 @@ def _dokument(fil, bas, saknas, hoppa_over=None):
         hoppa_over.append((fil, len(inl.skannade_sidor)))
         return None
     mapp = avlasning.mapp_for(fil, bas)
+    repo = git_repo(mapp)
+    if repo is not None:
+        raise Spard(f"Sidbilderna och läsningarna av {Path(fil).name} skulle hamna i git-repot {repo}. En kunds "
+                    "årsredovisning får inte ligga i ett git-repo. Kör igen med --avlasning <mapp> utanför repot.")
     upp = avlasning.forbered(inl, mapp)
+    medd = avlasning.ta_emot(upp, mapp)  # låser läsningarna; B tas bara emot när A redan är låst
+    if meddelanden is not None:
+        meddelanden.extend(f"{Path(fil).name}: {m}" for m in medd)
     kvar = avlasning.saknade(upp, mapp, inl)
     if kvar:
         saknas.append((fil, mapp, upp, kvar))
         return None
     return avlasning.konvertera_med_avlasning(inl, mapp)
+
+
+class Spard(Exception):
+    """En spärr stoppade körningen (slutkod 7)."""
 
 
 def _skannade(saknas):
@@ -100,14 +131,17 @@ def _skannade(saknas):
         rader.append(f"SKANNADE SIDOR: {Path(fil).name} har {len(sidor)} skannade sidor som måste läsas av innan "
                      "kontrollen kan köras.")
         rader.append(f"Mapp: {mapp.resolve()}")
-        rader.append("Läs av varje sidbild två gånger, oberoende av varandra, enligt \"instruktion\" i uppdrag.json i "
-                     "mappen, och skriv läsningarna till filerna nedan (i samma mapp). Läs sidorna i ordning och "
-                     "kör kommandot igen när underskrifterna är avlästa: sidorna efter dem behöver inte läsas av.")
+        rader.append("Varje sida läses av två gånger, oberoende av varandra, enligt \"instruktion\" i uppdrag.json i "
+                     "mappen. Läsning A görs ur hela sidbilden, läsning B ur de två inzoomade halvorna. Programmet tar "
+                     "emot läsning B av en sida först när läsning A av sidan är inlämnad: skriv läsningarna nedan "
+                     "(i samma mapp) och kör kommandot igen, så lämnas de in och låses och nästa läsningar visas. "
+                     "Läs sidorna i ordning och kör kommandot igen när underskrifterna är avlästa: sidorna efter dem "
+                     "behöver inte läsas av.")
         bild = {s["sida"]: s for s in upp["sidor"]}
-        for s in sidor:
-            b = bild[s]
-            filer = ", ".join(p.name for sida, _, p in kvar if sida == s)
-            rader.append(f"  sida {s}: {b['bild']} (inzoomat: {', '.join(b['halvor'])}) -> {filer}")
+        for sida, x, p in kvar:
+            b = bild[sida]
+            kalla = b["bild"] if x == "A" else " och ".join(b["halvor"])
+            rader.append(f"  sida {sida}: läsning {x} ur {kalla} -> {p.name}")
         for f in upp["fel"]:
             rader.append(f"  sida {f['sida']}: sidbilden kunde inte tas ut ({f['orsak']}); sidan kontrolleras inte.")
     rader.append("Kör sedan samma kommando igen.")
@@ -118,6 +152,16 @@ def _fjolar_ej_last(fil, antal):
     return (f"Fjolårets fil är skannad och har inte lästs av ({Path(fil).name}, {antal} sidor). Jämförelsen med "
             "fjolåret (S8) gjordes inte och jämförelsetalen är inte kontrollerade mot fjolåret. Vill du läsa av "
             "fjolårets sidor (två läsningar per sida), kör samma kommando med --avlas-fjolar")
+
+
+def _utfiler_i_git(a):
+    for namn, fil in (("rapporten", a.rapport), ("dokumentet", a.dokument), ("kontrollerna", a.ut)):
+        repo = git_repo(fil) if fil else None
+        if repo is not None:
+            return (f"Spärr: {namn} ({fil}) skulle hamna i git-repot {repo}. En kunds årsredovisning och rapporter "
+                    "om den får inte ligga i ett git-repo. Ange en plats utanför repot (till exempel --rapport "
+                    "<mapp utanför repot>/rapport.xlsx).")
+    return None
 
 
 def main(argv=None):
@@ -136,15 +180,28 @@ def main(argv=None):
     ap.add_argument("--dokument", help="skriv det konverterade dokumentet (dokument/1) hit")
     ap.add_argument("--ut", help="skriv kontrollerna (kontroller/1) hit")
     a = ap.parse_args(argv)
+    spard = _utfiler_i_git(a)
+    if spard:
+        print(spard)
+        return 7
+    meddelanden = []
     try:
         saknas = []
-        dok = _dokument(a.fil, a.avlasning, saknas)
+        dok = _dokument(a.fil, a.avlasning, saknas, meddelanden=meddelanden)
         hoppad = []
-        fjol = (_dokument(a.fjolar, a.avlasning, saknas, None if a.avlas_fjolar else hoppad)
+        fjol = (_dokument(a.fjolar, a.avlasning, saknas, None if a.avlas_fjolar else hoppad, meddelanden)
                 if a.fjolar else None)
     except LasFel as e:
         print(f"Filen går inte att läsa ({e.kod}): {e.text}")
         return 3
+    except Spard as e:
+        print(f"Spärr: {e}")
+        return 7
+    except avlasning.AvlasningStoppad as e:
+        print(f"Spärr: {e.text}")
+        return 7
+    for m in meddelanden:
+        print(f"AVLÄSNING: {m}")
     if saknas:
         print(_skannade(saknas))
         return 5

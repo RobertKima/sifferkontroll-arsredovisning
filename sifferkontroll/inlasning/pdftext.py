@@ -254,11 +254,34 @@ NAMNOPERANDER = {b"Tf": ("/Font", 0), b"Do": ("/XObject", 0), b"gs": ("/ExtGStat
 MAX_DJUP = 8
 
 
+def nyckel(obj):
+    """Nyckeln för en ström i filen (objektnummer och generation), eller None när strömmen inte är ett eget objekt
+    (till exempel en lista med strömmar, eller en ström som en lagning har skrivit om)."""
+    from pypdf.generic import IndirectObject
+
+    ref = obj if isinstance(obj, IndirectObject) else getattr(obj, "indirect_reference", None)
+    return (ref.idnum, ref.generation) if ref is not None else None
+
+
+def tolka(strom, tolkade=None):
+    """Strömmens operationer. Med tolkade (en dict) tolkas varje ström i filen bara en gång (issue #73): oppna() och
+    sidklassningen delar tolkningarna. Bara strömmar som de står i filen sparas, aldrig en omskriven sida."""
+    from pypdf.generic import ContentStream
+
+    k = nyckel(strom) if tolkade is not None else None
+    if k is not None and k in tolkade:
+        return tolkade[k]
+    ops = ContentStream(strom.get_object(), None).operations
+    if k is not None:
+        tolkade[k] = ops
+    return ops
+
+
 def _ar_formular(x):
     return x.get("/Subtype") == "/Form"
 
 
-def _expandera(ops, res, prefix, ut_res, djup):
+def _expandera(ops, res, prefix, ut_res, djup, tolkade=None):
     """Operationerna med formulärobjekt inlagda (rekursivt) och resursnamn med prefix, så att namn från olika
     formulär inte krockar. Resurserna samlas i ut_res."""
     from pypdf.generic import ContentStream, DictionaryObject, FloatObject, NameObject
@@ -282,10 +305,10 @@ def _expandera(ops, res, prefix, ut_res, djup):
                 nr += 1
                 fres = x.get("/Resources")
                 fres = fres.get_object() if fres is not None else res  # utan egna resurser ärvs förälderns
-                inre = ContentStream(x, None).operations
+                inre = tolka(xo.raw_get(operander[0]), tolkade)
                 ut.append(([], b"q"))
                 ut.append(([FloatObject(float(v)) for v in x.get("/Matrix", [1, 0, 0, 1, 0, 0])], b"cm"))
-                ut.extend(_expandera(inre, fres, f"{prefix}_{nr}", ut_res, djup + 1))
+                ut.extend(_expandera(inre, fres, f"{prefix}_{nr}", ut_res, djup + 1, tolkade))
                 ut.append(([], b"Q"))
                 continue
         if op in NAMNOPERANDER and operander:
@@ -297,7 +320,7 @@ def _expandera(ops, res, prefix, ut_res, djup):
     return ut
 
 
-def _platta_formular(sida):
+def _platta_formular(sida, tolkade=None):
     """Lägger sidans formulärobjekt direkt på sidan, även formulär i formulär (0.6.43, pilotfynd:
     OpenPDF + iText, sidan -> /Xf3 -> /IF0 och en stämpel /Xf4 bredvid). True om sidan ändrades.
     0.6.50 (pilotfynd, signerad i GetAccept/pdf-lib): även sidor med egna typsnitt, när
@@ -313,15 +336,11 @@ def _platta_formular(sida):
     xobj = xobj.get_object() if xobj is not None else {}
     if not any(_ar_formular(v.get_object()) for v in xobj.values()):
         return False
-    innehall = sida.get_contents()
-    if innehall is None:
-        return False
-    try:
-        ops = ContentStream(innehall, None).operations
-    except Exception:
+    ops = _operationer(sida, tolkade)
+    if ops is None:
         return False
     ut_res = DictionaryObject()
-    nya = _expandera(ops, res, "p", ut_res, 0)
+    nya = _expandera(ops, res, "p", ut_res, 0, tolkade)
     if sum(op == b"Tf" for _, op in nya) <= sum(op == b"Tf" for _, op in ops):
         return False  # ingen text i formulären: lämna sidan orörd
     ny =ContentStream(None, None)
@@ -347,7 +366,80 @@ def _textmatrisens_skala(operander):
     return a
 
 
-def _normalisera_textmatris(sida):
+def _operationer(sida, tolkade=None):
+    """Sidans innehåll som pypdf-operationer, eller None (inget innehåll, eller trasig ström). Har sidan redan skrivits
+    om av en lagning (ett ContentStream-objekt med färdiga operationer) tolkas den inte en gång till, och med tolkade
+    tolkas en ström i filen bara en gång (issue #73)."""
+    from pypdf.generic import ContentStream, IndirectObject
+
+    c = sida.get("/Contents")
+    if isinstance(c, ContentStream) and getattr(c, "_operations", None):
+        return c.operations
+    if isinstance(c, IndirectObject) and tolkade is not None:
+        try:
+            return tolka(c, tolkade)
+        except Exception:
+            return None
+    innehall = sida.get_contents()
+    if innehall is None:
+        return None
+    try:
+        return ContentStream(innehall, None).operations
+    except Exception:
+        return None
+
+
+def _upprat(sida, ops, tolkade=None, djup=0):
+    """True när all text på sidan säkert står upprätt: sidan har ingen /Rotate, ingen textmatris, CTM eller
+    teckenstorlek vrider eller speglar och inga formulärobjekt ritas (de kan ha en egen matris). Då kan pypdf:s
+    layoutläge inte tappa text för att den är vriden, och _ratta_vriden_text behöver inte läsa sidan i vanligt läge
+    för att jämföra (issue #73). False när något är osäkert: sidan prövas då som förut.
+
+    Ett formulärobjekt prövas på samma sätt (egen /Matrix och eget innehåll) när dess ström redan är tolkad i
+    tolkade; annars räknas det som osäkert. Så slipper en skannad sida, där sidbilden ligger i ett formulär, den
+    extra tolkningen i vanligt läge."""
+    try:
+        if djup == 0 and int(sida.get("/Rotate", 0) or 0) % 360:
+            return False
+        res = sida.get("/Resources")
+        res = res.get_object() if res is not None else {}
+        xobj = res.get("/XObject")
+        xobj = xobj.get_object() if xobj is not None else {}
+        for operander, op in ops:
+            if op in (b"Tm", b"cm"):
+                if len(operander) != 6:
+                    return False
+                a, b, c, d = (float(x) for x in operander[:4])
+                if b != 0 or c != 0 or a <= 0 or d <= 0:
+                    return False
+            elif op == b"Tf":
+                if len(operander) != 2 or float(operander[1]) <= 0:
+                    return False
+            elif op == b"Do":
+                obj = xobj.get(operander[0]) if operander else None
+                if obj is None:
+                    return False
+                x = obj.get_object()
+                if x.get("/Subtype") == "/Image":
+                    continue
+                if x.get("/Subtype") != "/Form" or djup >= MAX_DJUP or tolkade is None:
+                    return False
+                k = nyckel(xobj.raw_get(operander[0]))
+                if k is None or k not in tolkade:
+                    return False
+                m = [float(v) for v in x.get("/Matrix", [1, 0, 0, 1, 0, 0])]
+                if len(m) != 6 or m[1] != 0 or m[2] != 0 or m[0] <= 0 or m[3] <= 0:
+                    return False
+                if not _upprat(x, tolkade[k], tolkade, djup + 1):
+                    return False
+            elif op == b"INLINE IMAGE":
+                continue
+        return True
+    except Exception:
+        return False
+
+
+def _normalisera_textmatris(sida, ops=None):
     """Flyttar textmatrisens skala in i teckenstorleken, så att textrymden blir enhetsrymd (0.6.52, pilotfynd:
     pdf:er som skriver "/TT1 1 Tf" och skalar med "10.56 0 0 10.56 x y Tm").
 
@@ -359,15 +451,12 @@ def _normalisera_textmatris(sida):
 
     Sidan skrivs om bara när varje textmatris har samma likformiga skala och teckenstorlekarna är orimligt små
     utan den. Geometrin är oförändrad: teckensteg, mellanrum och TJ-justeringar räknas alla mot teckenstorleken
-    gånger matrisens skala, och den produkten står still. True om sidan ändrades."""
+    gånger matrisens skala, och den produkten står still. True om sidan ändrades. ops: sidans operationer om de
+    redan är tolkade (_operationer)."""
     from pypdf.generic import ContentStream, FloatObject, NameObject, NumberObject
 
-    innehall = sida.get_contents()
-    if innehall is None:
-        return False
-    try:
-        ops = ContentStream(innehall, None).operations
-    except Exception:
+    ops = _operationer(sida) if ops is None else ops
+    if ops is None:
         return False
 
     skalor, grader = [], []
@@ -429,6 +518,185 @@ def _normalisera_textmatris(sida):
     return True
 
 
+CTM_TOLERANS = 1e-3  # relativ skillnad mellan CTM:ens x- och y-skala som ändå räknas som likformig
+# Textlägesoperationer som Q återställer (textläge och grafikläge) och som därför sätts igen efter en omskriven
+# BT ... ET: Tf, Tc, Tw, Tz, TL, Ts, Tr och färger, linjer och /gs. Positionering och textutskrift tas inte med.
+_ATERSTALLS_AV_Q = {b"Tf", b"Tc", b"Tw", b"Tz", b"TL", b"Ts", b"Tr", b"gs", b"w", b"J", b"j", b"M", b"d", b"ri",
+                    b"i", b"CS", b"cs", b"SC", b"SCN", b"sc", b"scn", b"G", b"g", b"RG", b"rg", b"K", b"k"}
+_TEXTLAGE = {b"Tf", b"Tc", b"Tw", b"Tz", b"TL", b"Ts", b"Tr"}
+_RELATIV_POSITION = {b"Td", b"TD", b"T*", b"'", b'"'}
+_INTE_I_BT = {b"q", b"Q", b"cm", b"Do", b"BT", b"BI", b"INLINE IMAGE"}
+
+
+def _ctm_skala(m):
+    """Skalan i en CTM [a b c d e f] som skalar likformigt (y får vara speglad), annars None."""
+    a, b, c, d = m[:4]
+    if abs(b) > 1e-9 or abs(c) > 1e-9 or a == 0 or d == 0:
+        return None
+    if abs(abs(a) - abs(d)) > CTM_TOLERANS * max(abs(a), abs(d)):
+        return None
+    return abs(a)
+
+
+def _normalisera_ctm(sida, ops=None):
+    """Flyttar en skalad CTM:s skala in i teckenstorleken, block för block (issue #77, e-signerade fjolårsfiler från
+    OpenPDF + iText 5.5.8).
+
+    Sidan speglar y och skalar 0,75 ("0.75 0 0 -0.75 0 841.92 cm"), och varje rad text ritas som
+    "q 0.044759 0 0 0.044758 0 0 cm BT /F1 327.68 Tf 1 0 0 -1 x y Tm (...) Tj ... ET Q": teckenstorleken 327,68 gånger
+    CTM:ens skala 0,0336 blir 11 punkter. pypdf:s layoutläge räknar bredden på ett mellanslag i textrymd (327,68 x
+    0,28 = 91 enheter) men avståndet mellan två textbitar i samma BT i sidans enheter (några tiotal punkter). Kvoten
+    blir 30 gånger för liten, så kolumnerna klistrades ihop: "Not2025-12-31 2024-12-31", "(Tkr) 2024 2023 2022 2021"
+    och två belopp i en cell. _normalisera_textmatris tar samma fel när skalan sitter i textmatrisen; här sitter den i
+    CTM:en, som också gäller linjer och bilder och därför inte kan skrivas om för hela sidan.
+
+    Varje BT ... ET vars CTM skalar likformigt med skalan c långt från 1, och vars teckenstorlek blir rimlig först med
+    c, skrivs om till "q 1/c 0 0 1/c 0 0 cm BT ... ET Q" med teckenstorlek, flyttningar (Tm:s e och f, Td, TD) och
+    avstånd (TL, Tc, Tw, Ts) gånger c. Textmatrisens lutning och spegling står kvar. Geometrin är oförändrad; CTM:en
+    inne i blocket skalar 1 och textrymden blir sidans enheter. Efter Q sätts textläget som blocket satte igen,
+    eftersom Q återställer det. Linjer och bilder utanför textblocken rörs inte.
+
+    Bara block som placerar varje textbit med Tm räknas om, som e-signeringstjänstens. Ett block som flyttar med Td,
+    TD, T*, ' eller " lämnas orört: wkhtmltopdf skalar också CTM:en (0,24, teckenstorlek 42–50) men skriver tecken för
+    tecken med Td, och den texten läser pypdf redan rätt (uppföljning av issue #77).
+
+    Sidan skrivs om bara när varje block som behöver det går att räkna om säkert: inget q, Q, cm eller Do inne i BT
+    och ett typsnitt är satt. True om sidan ändrades. ops: sidans operationer om de redan är tolkade."""
+    from pypdf.generic import ContentStream, FloatObject, NameObject, NumberObject
+
+    ops = _operationer(sida) if ops is None else ops
+    if ops is None or not any(op == b"BT" for _, op in ops):
+        return False
+
+    def tal(v):
+        v = float(v)
+        return NumberObject(int(v)) if v.is_integer() else FloatObject(round(v, 6))
+
+    # Första genomgången: CTM och textläge vid varje BT, och om blocket ska räknas om.
+    ctm, stack = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], []
+    lage = {}  # textläget som det står (op -> operander), sparas och återställs med q/Q
+    block = {}  # index för BT -> (index för ET, c, textläget före BT)
+    i, n = 0, len(ops)
+    try:
+        while i < n:
+            operander, op = ops[i]
+            if op == b"q":
+                stack.append((ctm, dict(lage)))
+            elif op == b"Q":
+                if stack:
+                    ctm, lage = stack.pop()
+            elif op == b"cm" and len(operander) == 6:
+                ctm = _mult6([float(v) for v in operander], ctm)
+            elif op in _TEXTLAGE:
+                lage[op] = operander
+            elif op == b"BT":
+                j = i + 1
+                while j < n and ops[j][1] != b"ET":
+                    if ops[j][1] in _INTE_I_BT:
+                        return False  # blocket går inte att räkna om säkert: rör inte sidan
+                    j += 1
+                if j >= n:
+                    return False
+                fore = dict(lage)
+                grader = [float(o[1]) for o, x in ops[i + 1:j] if x == b"Tf" and len(o) == 2]
+                if not grader and b"Tf" in fore and len(fore[b"Tf"]) == 2:
+                    grader = [float(fore[b"Tf"][1])]
+                grader = [g for g in grader if g > 0]
+                c = _ctm_skala(ctm)
+                # Bara e-signeringsmönstret: varje textbit placeras med Tm. wkhtmltopdf (Qt 4.8) skalar också CTM:en
+                # (0,24) med teckenstorlek 42–50, men skriver tecken för tecken med Td i samma BT; där läser pypdf
+                # redan rätt, och omräkningen tappade 16 avprickade belopp i en verklig fil.
+                bara_tm = not any(x in _RELATIV_POSITION for _, x in ops[i + 1:j])
+                if (c is not None and bara_tm and (c < 1 / MINSTA_MATRISSKALA or c > MINSTA_MATRISSKALA) and grader
+                        and not all(MINSTA_RIMLIGA_GRAD <= g <= STORSTA_RIMLIGA_GRAD for g in grader)):
+                    # Teckenstorleken är orimlig utan CTM:ens skala; med den ska varje storlek bli rimlig.
+                    if not all(MINSTA_RIMLIGA_GRAD <= g * c <= STORSTA_RIMLIGA_GRAD for g in grader):
+                        return False
+                    block[i] = (j, c, fore)
+                for o, x in ops[i + 1:j]:
+                    if x in _TEXTLAGE:
+                        lage[x] = o
+                i = j
+            i += 1
+        if not block:
+            return False
+    except (TypeError, ValueError, IndexError):
+        return False
+
+    I_TEXTRYMD = {b"Td": (0, 1), b"TD": (0, 1), b"TL": (0,), b"Tc": (0,), b"Tw": (0,), b"Ts": (0,)}
+
+    def skalad(operander, op, c):
+        if op == b"Tf" and len(operander) == 2:
+            return [operander[0], tal(float(operander[1]) * c)]
+        if op == b"Tm" and len(operander) == 6:
+            return [tal(operander[0]), tal(operander[1]), tal(operander[2]), tal(operander[3]),
+                    tal(float(operander[4]) * c), tal(float(operander[5]) * c)]
+        if op in I_TEXTRYMD:
+            ny = list(operander)
+            for k in I_TEXTRYMD[op]:
+                if k < len(ny):
+                    ny[k] = tal(float(ny[k]) * c)
+            return ny
+        if op == b'"' and len(operander) == 3:
+            return [tal(float(operander[0]) * c), tal(float(operander[1]) * c), operander[2]]
+        return operander
+
+    nya, i = [], 0
+    while i < n:
+        if i not in block:
+            nya.append(ops[i])
+            i += 1
+            continue
+        j, c, fore = block[i]
+        nya.append(([], b"q"))
+        nya.append(([tal(1 / c), tal(0), tal(0), tal(1 / c), tal(0), tal(0)], b"cm"))
+        for op in (b"Tf", b"Tc", b"Tw", b"TL", b"Ts"):  # textläget före blocket, i textrymden inne i blocket
+            if op in fore:
+                nya.append((skalad(fore[op], op, c), op))
+        nya.append(ops[i])  # BT
+        # Varje textbit med egen position får ett eget BT med absolut Tm, som i en vanlig pdf: pypdf räknar
+        # mellanslagen inne i ett BT ur mellanslagets bredd men mellan BT ur sidans teckenrutnät, och då hamnade
+        # två rubriker på samma rad ("Balanserat" och "Årets resultat") i ett fält.
+        tlm, visat = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], False
+        ledning = float(skalad(fore[b"TL"], b"TL", c)[0]) if b"TL" in fore and fore[b"TL"] else 0.0
+        satta = []
+        for operander, op in ops[i + 1:j]:
+            ny = skalad(operander, op, c)
+            if op in (b"Tm", b"Td", b"TD", b"T*"):
+                if op == b"Tm":
+                    tlm = [float(v) for v in ny]
+                elif op == b"T*":
+                    tlm = _mult6([1, 0, 0, 1, 0, -ledning], tlm)
+                else:
+                    tlm = _mult6([1, 0, 0, 1, float(ny[0]), float(ny[1])], tlm)
+                    if op == b"TD":
+                        ledning = -float(ny[1])
+                        nya.append(([tal(ledning)], b"TL"))
+                        satta.append(([tal(-float(operander[1]))], b"TL"))
+                if visat:
+                    nya.extend([([], b"ET"), ([], b"BT")])
+                    visat = False
+                nya.append(([tal(v) for v in tlm], b"Tm"))
+                continue
+            if op == b"TL" and ny:
+                ledning = float(ny[0])
+            if op in (b"'", b'"'):
+                tlm = _mult6([1, 0, 0, 1, 0, -ledning], tlm)  # nästa rad, sedan text
+            if op in (b"Tj", b"TJ", b"'", b'"'):
+                visat = True
+            nya.append((ny, op))
+            if op in _ATERSTALLS_AV_Q:
+                satta.append((operander, op))
+        nya.append(ops[j])  # ET
+        nya.append(([], b"Q"))
+        nya.extend(satta)  # Q återställde textläget och färgerna som blocket satte: sätt dem igen som de stod
+        i = j + 1
+    ny = ContentStream(None, None)
+    ny.operations = nya
+    sida[NameObject("/Contents")] = ny
+    return True
+
+
 UTANFOR_MARGINAL = 10  # punkter utanför sidans kant innan text räknas som osynlig
 
 
@@ -439,20 +707,17 @@ def _mult6(a, b):
             a[4] * b[0] + a[5] * b[2] + b[4], a[4] * b[1] + a[5] * b[3] + b[5]]
 
 
-def _ta_bort_text_utanfor_sidan(sida):
+def _ta_bort_text_utanfor_sidan(sida, ops=None):
     """Tar bort text som står utanför sidan och alltså inte syns (0.6.51, formattestet 2026-12-02).
     Programmet som gjorde årsredovisningen lämnade sista raden i not 4 kvar ovanför nästa sida
     (y = 951 på en sida som är 842 punkter hög). Sedan formulären plattas (0.6.50) lästes raden två gånger och noten
     summerades dubbelt (falsk Avvikelse). Textens startpunkt räknas fram ur textmatrisen och CTM; ligger den mer än
-    UTANFOR_MARGINAL punkter ovanför, under eller till höger om sidan töms texten. True om sidan ändrades."""
+    UTANFOR_MARGINAL punkter ovanför, under eller till höger om sidan töms texten. True om sidan ändrades. ops:
+    sidans operationer om de redan är tolkade (_operationer)."""
     from pypdf.generic import ArrayObject, ContentStream, NameObject, TextStringObject
 
-    innehall = sida.get_contents()
-    if innehall is None:
-        return False
-    try:
-        ops = ContentStream(innehall, None).operations
-    except Exception:
+    ops = _operationer(sida) if ops is None else ops
+    if ops is None:
         return False
     if not any(op in (b"Tj", b"TJ", b"'", b'"') for _, op in ops):
         return False
@@ -517,6 +782,313 @@ def _ta_bort_text_utanfor_sidan(sida):
     ny.operations = ut
     sida[NameObject("/Contents")] = ny
     return True
+
+
+TEXTVISNING = (b"Tj", b"TJ", b"'", b'"')
+TECKENVIS_ANDEL = 0.9  # wkhtmltopdf: alla; llPDFLib (pilotens format) har runt hälften, mest mellanslag, och ska delas
+TECKENVIS_BYTE = 2
+
+
+def _visad_langd(operander, op):
+    """Antalet byte som en textvisning (Tj, TJ, ' eller ") visar. Ett tecken är en byte i ett vanligt typsnitt och
+    två i ett CID-typsnitt ("<000F>"), så högst TECKENVIS_BYTE byte räknas som ett tecken."""
+    def langd(v):
+        if isinstance(v, str):
+            v = getattr(v, "original_bytes", None) or v.encode("utf-16-be")[1::2]
+        return len(v) if isinstance(v, bytes) else 0
+
+    if op == b"TJ":
+        return sum(langd(v) for v in (operander[0] if operander else []) if isinstance(v, (bytes, str)))
+    return langd(operander[-1]) if operander else 0
+
+
+def _dela_textobjekt(sida, ops=None):
+    """Delar ett textobjekt (BT ... ET) där textbitarna placeras var för sig, så att varje placering börjar ett eget
+    textobjekt (issue #80, pilotfynd i eget kapital-tabellen).
+
+    En del bokslutsprogram skriver en hel rad, eller hela sidan, i ett textobjekt och flyttar till varje fält med
+    Tm eller Td. pypdf:s layoutläge slår då ihop textbitarna i objektet till en enda och mäter avståndet mellan
+    dem i mellanslag (space_tx), inte i sidans gemensamma teckenbredd. Ett mellanslag är ungefär hälften så brett
+    som ett tecken, så varje fält hamnar längre åt höger ju kortare etiketten är och ju fler tomma kolumner som
+    står före det. Raderna med belopp i alla kolumner stämmer med varandra, men delraderna (Utdelning, Balanseras i
+    ny räkning, Årets resultat) får sina belopp i fel kolumn eller mellan två kolumner.
+
+    Står en ny placering (Tm, Td eller TD) i ett textobjekt där text redan har visats, avslutas objektet och ett
+    nytt börjar med en Tm som sätter samma läge. Teckenstorlek, typsnitt och avstånd hör till grafiktillståndet och
+    gäller vidare i det nya objektet; bara textmatrisen börjar om, och den sätts uttryckligen. Geometrin är alltså
+    oförändrad. True om sidan ändrades. ops: sidans operationer om de redan är tolkade (_operationer).
+
+    En sida som skrivs tecken för tecken (en Tj per tecken och Td till nästa, som wkhtmltopdf gör) delas inte: där
+    är varje placering ett tecken och inte ett fält, och uppdelningen skulle göra varje tecken till en egen textbit.
+    Då slås den fejkade fetstilen (texten skriven två gånger med liten förskjutning) ihop tecken för tecken
+    ("RREESSUULLTTAATT") i stället för text efter text, och rensningen av dubbelskriven text känner inte igen den.
+    En sida räknas som teckenvis när minst nio av tio textvisningar har högst ett tecken (TECKENVIS_ANDEL)."""
+    from pypdf.generic import ContentStream, FloatObject, NameObject, NumberObject
+
+    ops = _operationer(sida) if ops is None else ops
+    if ops is None:
+        return False
+    langder = [_visad_langd(operander, op) for operander, op in ops if op in TEXTVISNING]
+    if not langder or sum(1 for n in langder if n <= TECKENVIS_BYTE) >= TECKENVIS_ANDEL * len(langder):
+        return False
+
+    def tal(v):
+        v = float(v)
+        return NumberObject(int(v)) if v.is_integer() else FloatObject(round(v, 6))
+
+    ut, andrad = [], False
+    i_bt, visat, leading = False, False, 0.0
+    tlm = [1, 0, 0, 1, 0, 0]
+    for operander, op in ops:
+        try:
+            if op == b"BT":
+                i_bt, visat, tlm = True, False, [1, 0, 0, 1, 0, 0]
+            elif op == b"ET":
+                i_bt = False
+            elif i_bt and op == b"Tm" and len(operander) == 6:
+                tlm = [float(v) for v in operander]
+                if visat:
+                    ut.extend([([], b"ET"), ([], b"BT")])
+                    visat, andrad = False, True
+            elif i_bt and op in (b"Td", b"TD") and len(operander) == 2:
+                tlm = _mult6([1, 0, 0, 1, float(operander[0]), float(operander[1])], tlm)
+                if op == b"TD":
+                    leading = -float(operander[1])
+                if visat:
+                    ut.extend([([], b"ET"), ([], b"BT")])
+                    if op == b"TD":  # TD sätter också radavståndet
+                        ut.append(([tal(leading)], b"TL"))
+                    ut.append(([tal(v) for v in tlm], b"Tm"))
+                    visat, andrad = False, True
+                    continue
+            elif op == b"TL" and operander:
+                leading = float(operander[0])
+            elif i_bt and op in (b"T*", b"'", b'"'):
+                tlm = _mult6([1, 0, 0, 1, 0, -leading], tlm)  # ny rad: följs för att Td räknas från den
+                visat = visat or op != b"T*"
+            elif op in TEXTVISNING:
+                visat = True
+        except (TypeError, ValueError):
+            pass
+        ut.append((operander, op))
+    if not andrad:
+        return False
+    ny = ContentStream(None, None)
+    ny.operations = ut
+    sida[NameObject("/Contents")] = ny
+    return True
+
+
+STOR_FORSKJUTNING = 1000  # tusendelar av teckenstorleken (en em): större lucka i en TJ är ett nytt fält (issue #86)
+TJ_ANDEL = 0.5  # minst så stor del av sidans textvisningar ska vara TJ
+
+
+def _teckenbredder(font):
+    """(bredd(kod) -> tusendelar eller None, byte per kod, mellanslagskod) för typsnittet, eller None när bredderna
+    inte går att läsa säkert. Type0 med /Identity-H: två byte per kod, kod = CID, bredd ur /W och /DW. Enkla typsnitt
+    (Type1, TrueType): en byte per kod, bredd ur /FirstChar och /Widths, annars /MissingWidth. Type3 och andra
+    kodningar ger None."""
+    font = font.get_object()
+    slag = font.get("/Subtype")
+    if slag == "/Type0":
+        if font.get("/Encoding") != "/Identity-H":
+            return None
+        under = font.get("/DescendantFonts")
+        under = under.get_object() if under is not None else None
+        if not under:
+            return None
+        cid = under[0].get_object()
+        dw = float(cid.get("/DW", 1000))
+        w = cid.get("/W")
+        w = list(w.get_object()) if w is not None else []
+        tabell, i = {}, 0
+        while i < len(w):
+            a = int(w[i])
+            nasta = w[i + 1].get_object() if i + 1 < len(w) else None
+            if isinstance(nasta, list):
+                for k, b in enumerate(nasta):
+                    tabell[a + k] = float(b)
+                i += 2
+            else:
+                for k in range(a, int(nasta) + 1):
+                    tabell[k] = float(w[i + 2])
+                i += 3
+        return (lambda kod: tabell.get(kod, dw)), 2, None
+    if slag in ("/Type1", "/TrueType", "/MMType1"):
+        bredder = font.get("/Widths")
+        if bredder is None:
+            return None
+        bredder = [float(b) for b in bredder.get_object()]
+        forsta = int(font.get("/FirstChar", 0))
+        fd = font.get("/FontDescriptor")
+        saknas = fd.get_object().get("/MissingWidth") if fd is not None else None
+        saknas = float(saknas) if saknas is not None else None
+
+        def bredd(kod):
+            return bredder[kod - forsta] if 0 <= kod - forsta < len(bredder) else saknas
+        return bredd, 1, 32
+    return None
+
+
+def _strangens_byte(v):
+    if isinstance(v, str):
+        return getattr(v, "original_bytes", None) or v.encode("latin-1")
+    return bytes(v)
+
+
+def _dela_tj(sida, ops=None):
+    """Delar en TJ med stora luckor till ett textobjekt per fält, med fältets x räknat ur teckenbredderna och
+    förskjutningarna (issue #86, e-signerade filer av samma typ som i #77).
+
+    E-signeringstjänsten skriver varje textrad som "BT 0 Tr /F1 11 Tf 1 0 0 -1 x y Tm [...] TJ ET" med en enda TJ för
+    hela raden, en sträng per tecken (Type0, Identity-H) och små förskjutningar emellan. Cellerna i en tabellrad
+    skiljs åt av stora negativa förskjutningar i TJ-matrisen (till exempel -34920 och -7490 tusendelar av
+    teckenstorleken), och en tom cell har ett ensamt blanktecken. pypdf:s layoutläge mäter avståndet mellan
+    strängarna i samma textobjekt i mellanslag (space_tx), inte i sidans gemensamma teckenbredd. Ett mellanslag är
+    ungefär hälften så brett som ett tecken, så cellerna efter en tom cell hamnade längre åt höger: i eget
+    kapital-tabellen fick "Balanseras i ny räkning" sina belopp en kolumn för långt till höger.
+
+    Ett textobjekt delas när alla villkor gäller:
+    - sidan har minst en textvisning och minst hälften av dem är TJ (TJ_ANDEL);
+    - textobjektet (BT ... ET) har exakt en textvisning, och den är en TJ;
+    - TJ:n har minst en förskjutning på -STOR_FORSKJUTNING (en em) eller mer åt höger, och ingen på
+      +STOR_FORSKJUTNING eller mer åt vänster;
+    - typsnittet ger bredden för varje kod i TJ:n (_teckenbredder).
+    TJ:n delas vid varje sådan stor förskjutning. Första delen står kvar i textobjektet; varje följande del får ett
+    eget "ET BT" med en Tm som är textmatrisen flyttad det stycke som TJ:n hade flyttat fram till delen (bredder,
+    Tc, Tw, Tz och förskjutningar). En del som bara är förskjutningar ritar inget och tas bort. Geometrin är oförändrad. Går en TJ som borde delas inte att räkna (okänt
+    typsnitt eller bredd) rörs inte sidan alls. True om sidan ändrades. ops: sidans operationer om de redan är
+    tolkade.
+
+    Sidor från wkhtmltopdf, llPDFLib och ReportLab skriver texten med Tj och har inga TJ, och rörs inte."""
+    from pypdf.generic import ArrayObject, ContentStream, FloatObject, NameObject, NumberObject
+
+    ops = _operationer(sida) if ops is None else ops
+    if ops is None:
+        return False
+    visningar = [op for _, op in ops if op in TEXTVISNING]
+    if not visningar or visningar.count(b"TJ") < TJ_ANDEL * len(visningar):
+        return False
+    if not any(op == b"TJ" and operander and any(
+            isinstance(v, (int, float)) and not isinstance(v, bool) and -float(v) >= STOR_FORSKJUTNING
+            for v in operander[0]) for operander, op in ops):
+        return False
+
+    res = sida.get("/Resources")
+    res = res.get_object() if res is not None else {}
+    fonter = res.get("/Font")
+    fonter = fonter.get_object() if fonter is not None else {}
+
+    def tal(v):
+        v = float(v)
+        return NumberObject(int(v)) if v.is_integer() else FloatObject(round(v, 6))
+
+    # Första genomgången: textobjekten som ska delas, med textläget vid TJ:n.
+    lage = {b"Tc": 0.0, b"Tw": 0.0, b"Tz": 100.0, b"Tf": None, b"TL": 0.0}  # TL är textläge och gäller över BT/ET
+    stack, dela = [], {}  # index för TJ -> (textmatris, [(x, delens element)])
+    n = len(ops)
+    i = 0
+    try:
+        while i < n:
+            operander, op = ops[i]
+            if op == b"q":
+                stack.append(dict(lage))
+            elif op == b"Q":
+                lage = stack.pop() if stack else lage
+            elif op in (b"Tc", b"Tw", b"Tz", b"TL") and operander:
+                lage[op] = float(operander[0])
+            elif op == b"Tf" and len(operander) == 2:
+                lage[b"Tf"] = (operander[0], float(operander[1]))
+            elif op == b"BT":
+                j = i + 1
+                while j < n and ops[j][1] != b"ET":
+                    j += 1
+                visa = [k for k in range(i + 1, j) if ops[k][1] in TEXTVISNING]
+                tlm, inre = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], dict(lage)
+                kandidat = len(visa) == 1 and ops[visa[0]][1] == b"TJ"
+                for k in range(i + 1, j):
+                    o, x = ops[k]
+                    if x in (b"Tc", b"Tw", b"Tz", b"TL") and o:
+                        inre[x] = float(o[0])
+                    elif x == b"Tf" and len(o) == 2:
+                        inre[b"Tf"] = (o[0], float(o[1]))
+                    elif x == b"Tm" and len(o) == 6:
+                        tlm = [float(v) for v in o]
+                    elif x in (b"Td", b"TD") and len(o) == 2:
+                        tlm = _mult6([1, 0, 0, 1, float(o[0]), float(o[1])], tlm)
+                        if x == b"TD":
+                            inre[b"TL"] = -float(o[1])
+                    elif x == b"T*":
+                        tlm = _mult6([1, 0, 0, 1, 0, -inre[b"TL"]], tlm)
+                    elif x in (b"q", b"Q", b"cm"):
+                        kandidat = False  # ogiltigt i ett textobjekt: rör det inte
+                    if kandidat and k == visa[0]:
+                        delar = _tj_delar(o[0] if o else [], inre, fonter)
+                        if delar is False:
+                            return False  # en TJ som borde delas går inte att räkna: rör inte sidan
+                        if delar:
+                            dela[k] = (tlm, delar)
+                lage = inre
+                i = j
+            i += 1
+    except (TypeError, ValueError, IndexError, KeyError, AttributeError):
+        return False
+    if not dela:
+        return False
+
+    ut = []
+    for k, (operander, op) in enumerate(ops):
+        if k not in dela:
+            ut.append((operander, op))
+            continue
+        tlm, delar = dela[k]
+        for nr, (x, element) in enumerate(delar):
+            if nr:
+                ut.extend([([], b"ET"), ([], b"BT")])
+            if nr or x:  # första delen står kvar, utom när TJ:n börjar med en stor förskjutning
+                ut.append(([tal(v) for v in _mult6([1, 0, 0, 1, x, 0], tlm)], b"Tm"))
+            ut.append(([ArrayObject(element)], b"TJ"))
+    ny = ContentStream(None, None)
+    ny.operations = ut
+    sida[NameObject("/Contents")] = ny
+    return True
+
+
+def _tj_delar(matris, lage, fonter):
+    """[(x, element)] för en TJ som ska delas vid stora förskjutningar, x i textrymd från TJ:ns början. None när TJ:n
+    inte ska delas, False när den borde delas men inte går att räkna (typsnitt eller bredd saknas)."""
+    tal = [float(v) for v in matris if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    if not any(-v >= STOR_FORSKJUTNING for v in tal) or any(v >= STOR_FORSKJUTNING for v in tal):
+        return None
+    if lage[b"Tf"] is None or lage[b"Tf"][0] not in fonter:
+        return False
+    namn, storlek = lage[b"Tf"]
+    bredder = _teckenbredder(fonter[namn])
+    if bredder is None:
+        return False
+    bredd, steg, mellanslag = bredder
+    th = lage[b"Tz"] / 100
+    delar, x = [(0.0, [])], 0.0  # (delens x, delens element)
+    for v in matris:
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            x -= float(v) / 1000 * storlek * th
+            if -float(v) >= STOR_FORSKJUTNING:
+                delar.append((x, []))  # nästa del börjar efter luckan
+            else:
+                delar[-1][1].append(v)
+            continue
+        b = _strangens_byte(v)
+        if len(b) % steg:
+            return False
+        for p in range(0, len(b), steg):
+            kod = int.from_bytes(b[p:p + steg], "big")
+            w = bredd(kod)
+            if w is None:
+                return False
+            x += (w / 1000 * storlek + lage[b"Tc"] + (lage[b"Tw"] if kod == mellanslag else 0)) * th
+        delar[-1][1].append(v)
+    delar = [(x0, element) for x0, element in delar if element]
+    return delar if len(delar) > 1 else None
 
 
 class PdfFel(ValueError):
@@ -614,9 +1186,12 @@ def _vrid(sida, grader):
 def _ratta_vriden_text(sida, layouttext_nu=None):
     """Vrider sidan när layoutläget tappar texten (0.6.46): pypdf:s layoutläge stryker text som är vriden mot sidan
     (liggande sidor med /Rotate, eller en tabell som står på tvären), och sidan gav 0 rader. Sidan vrids då
-    90, 180 eller 270 grader, och den vridning som ger mest text i layoutläget behålls. Grader eller None."""
+    90, 180 eller 270 grader, och den vridning som ger mest text i layoutläget behålls. Grader eller None.
+    En sida där oppna() har sett att all text står upprätt (_upprat) prövas inte (issue #73)."""
     from pypdf.generic import ContentStream
 
+    if getattr(sida, "_gs_upprat", False):
+        return None
     vanlig = _tecken(sida.extract_text())
     if vanlig < 20 or sida.get_contents() is None:
         return None
@@ -771,24 +1346,54 @@ def oppna(path):
     "vridna": [sidor], "uppslag": [sidor]}. En pdf som inte går att öppna ger PdfFel."""
     reader = las_pdf(path)
     lag = {"formular": [], "typsnitt": 0, "vridna": [], "uppslag": []}
+    tolkade = {}  # (objektnummer, generation) -> operationer, för strömmar som de står i filen (issue #73)
     for nr, sida in enumerate(reader.pages, start=1):
         try:
-            if _platta_formular(sida):
+            if _platta_formular(sida, tolkade):
                 lag["formular"].append(nr)
         except Exception:
             continue
+    # Innehållet tolkas en gång för båda lagningarna och prövningen av upprätt text (issue #73): förut tolkade varje
+    # lagning sidan på nytt. Skrev en lagning om sidan läser _operationer den omskrivna sidans operationer utan ny
+    # tolkning.
     for nr, sida in enumerate(reader.pages, start=1):
         try:
-            if _normalisera_textmatris(sida):
+            ops = _operationer(sida, tolkade)
+        except Exception:
+            ops = None
+        if ops is None:
+            continue
+        try:
+            if _normalisera_textmatris(sida, ops):
                 lag.setdefault("textmatris", []).append(nr)
+                ops = _operationer(sida)
         except Exception:
-            continue
-    for nr, sida in enumerate(reader.pages, start=1):
+            pass
         try:
-            if _ta_bort_text_utanfor_sidan(sida):
-                lag.setdefault("utanfor", []).append(nr)
+            if _normalisera_ctm(sida, ops):
+                lag.setdefault("ctm", []).append(nr)
+                ops = _operationer(sida)
         except Exception:
-            continue
+            pass
+        try:
+            if _dela_textobjekt(sida, ops):
+                lag.setdefault("textobjekt", []).append(nr)
+                ops = _operationer(sida)
+        except Exception:
+            pass
+        try:
+            if _dela_tj(sida, ops):
+                lag.setdefault("tj", []).append(nr)
+                ops = _operationer(sida)
+        except Exception:
+            pass
+        try:
+            if ops is not None and _ta_bort_text_utanfor_sidan(sida, ops):
+                lag.setdefault("utanfor", []).append(nr)
+                ops = _operationer(sida)
+        except Exception:
+            pass
+        sida._gs_upprat = ops is not None and _upprat(sida, ops, tolkade)
     fonts, sett = [], set()
     for sida in reader.pages:
         res = sida.get("/Resources")
@@ -823,6 +1428,7 @@ def oppna(path):
             if getattr(sida, "_gs_layout", None) is not None:
                 sida._gs_layout = utan_stamplar(sida._gs_layout, stampel)
     reader.lagningar = lag
+    reader.tolkade = tolkade  # sidklass.klassa återanvänder tolkningarna
     return reader
 
 
@@ -838,6 +1444,12 @@ def beskrivning(reader):
         delar.append(f"{len(lag['formular'])} sidor som formulärobjekt lades direkt på sidan")
     if lag.get("textmatris"):
         delar.append(f"{len(lag['textmatris'])} sidor med skalad textmatris räknades om till teckenstorlek")
+    if lag.get("ctm"):
+        delar.append(f"{len(lag['ctm'])} sidor med skalad CTM och stor teckenstorlek räknades om till teckenstorlek")
+    if lag.get("textobjekt"):
+        delar.append(f"{len(lag['textobjekt'])} sidor med flera fält i samma textobjekt delades upp per fält")
+    if lag.get("tj"):
+        delar.append(f"{len(lag['tj'])} sidor med flera fält i samma TJ delades upp per fält")
     if lag["typsnitt"]:
         delar.append(f"{lag['typsnitt']} felkodade bokstäver (å, ä, ö) lagades")
     if lag.get("vridna"):

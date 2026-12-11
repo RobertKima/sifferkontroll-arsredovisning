@@ -14,7 +14,7 @@ Flikar:
 3. Kontroller: varje kontroll som kördes, för den som vill se hur ett belopp prickades av.
 
 Varje färgat belopp har en kommentar som börjar med kontrollens namn i klartext och säger vad beloppet jämfördes med.
-Koderna S1–S10 är utvecklarens arbetsnamn: de finns i kontroller/1 men visas inte i rapporten.
+Koderna S1–S11 är utvecklarens arbetsnamn: de finns i kontroller/1 men visas inte i rapporten.
 
 Rapporten räknar inget själv. Den visar bara dokument/1 och kontroller/1.
 """
@@ -28,7 +28,7 @@ from openpyxl.utils import get_column_letter
 
 from . import __version__
 from .belopp import formatera
-from .kontroller.gemensamt import dokumentets_ar, kolumnens_ar
+from .kontroller.gemensamt import dokumentets_ar, kolumnens_ar, kolumnernas_ar
 
 UTKAST = ("UTKAST. Underlag för den ansvariga medarbetarens granskning. Rapporten intygar inte att årsredovisningen "
           "är korrekt och bildar ingen revisionsuppfattning.")
@@ -37,7 +37,7 @@ GRON, ROD, GRA = "C6EFCE", "FFC7CE", "E7E6E6"
 # markeringen från de enfärgade fälten också i svartvit utskrift (LibreOffice ritar ränderna som en blek yta, därför
 # ramen), och blått skiljer sig från grönt och rött för den som inte ser skillnad på rött och grönt. Markeringen är
 # svagare än en hel färg, så den läses inte som avprickad. Kontrollkolumnen och kommentaren säger vad den betyder i ord.
-RANDIG, RANDIG_MONSTER = "5B9BD5", "lightUp"
+RANDIG, RANDIG_MONSTER = "DEEBF7", "lightUp"  # ljusare blå (issue #69): svarta siffror ska läsas på skärm och i utskrift
 RUBRIKFARG, DELFARG = "DDE5EE", "F2F2F2"
 FARG = {"stammer": GRON, "avviker": ROD, "ej_kontrollerad": GRA, "bara_i_summa": RANDIG}
 STATUSTEXT = {"notkopplad": "Prövad mot not", "stammer": "Stämmer", "avviker": "Avviker", "kan_ej_kontrolleras": "Kunde inte kontrolleras",
@@ -68,8 +68,9 @@ KONTROLLNAMN = {"S1": "Summa", "S2": "Balansräkningen går ihop", "S3": "Årets
                 "S4": "Noten mot resultat- eller balansräkningen", "S5": "Notens summa",
                 "S6": "Flerårsöversikten mot räkningarna", "S7": "Resultatdispositionen",
                 "S8": "Jämförelse med fjolårets årsredovisning", "S9": "Belopp i förvaltningsberättelsens text",
-                "S10": "Årets avskrivningar i noterna mot resultaträkningen"}
-KOD = re.compile(r"\bS(?:10|[1-9])\b")
+                "S10": "Årets avskrivningar i noterna mot resultaträkningen",
+                "S11": "Ingående värden i noten mot utgående"}
+KOD = re.compile(r"\bS(?:1[01]|[1-9])\b")
 FORSTA_BELOPPSKOLUMN = 4  # A sida, B text, C not, D ... belopp
 
 
@@ -110,7 +111,9 @@ def _beskriv(k):
     """En kontroll i några meningar, för kommentarer och listor: kontrollens namn först, sedan vad som jämfördes."""
     decimal = isinstance(k.get("angivet"), float)
     delar = [f"{_namn(k['kontroll'])} – {k['text']}."]
-    if k["status"] == "avviker":
+    if k["status"] == "avviker" and k.get("beraknat") is None and k.get("orsak"):
+        delar.append(f"Avviker: {k['orsak']}.")  # inget belopp att jämföra med, till exempel en not som saknas
+    elif k["status"] == "avviker":
         delar.append(f"Står {_tal(k.get('angivet'), decimal)}, beräknat {_tal(k.get('beraknat'), decimal)}, "
                      f"differens {_tal(k.get('differens'), decimal)}.")
     elif k["status"] == "kan_ej_kontrolleras":
@@ -251,12 +254,17 @@ def _kontrolltext(b, berorda, nyckel):
         delar = []
         for k in _egna_avvikelser(berorda, nyckel):
             decimal = isinstance(k.get("angivet"), float)
+            if k.get("beraknat") is None and k.get("orsak"):
+                delar.append(f"Avviker: {k['orsak']}.")  # skälet säger själv vad som prövades
+                continue
             delar.append(f"Avviker ({_utan_koder(_vad(k, nyckel))}): står {_tal(k.get('angivet'), decimal)}, "
                          f"beräknat {_tal(k.get('beraknat'), decimal)}, differens {_tal(k.get('differens'), decimal)}.")
         text = " ".join(delar + [_det_som_stamde(berorda, nyckel)]).strip()
     else:
         text = _ej_kontrollerat(b, berorda, nyckel, mellan=" ")
-    if b.get("avlast") and b["status"] != "ej_kontrollerad":
+    if b.get("osaker") and b["status"] != "ej_kontrollerad":
+        text += f" Beloppet kunde inte läsas säkert: {_utan_koder(b['orsak'])}."
+    elif b.get("avlast") and b["status"] != "ej_kontrollerad":
         text += " Avläst från en skannad sida: två läsningar gav samma belopp."
     return text
 
@@ -304,7 +312,7 @@ def _kontrollkolumner(t, ar):
       kolumnen. Allt i den första kontrollkolumnen, en rad per kolumn med kolumnens namn först. Vilket år en rad gäller
       gissas inte."""
     kol = t["kolumner"]
-    arsrubrik = {k["index"]: kolumnens_ar(k["namn"]) for k in kol}
+    arsrubrik = kolumnernas_ar(t)
     if any(arsrubrik.values()):
         arets = ar if ar in arsrubrik.values() else max(a for a in arsrubrik.values() if a)
         till = {i: (0 if a == arets else 1) for i, a in arsrubrik.items() if a and a <= arets}
@@ -430,7 +438,10 @@ def _arsredovisning(wb, dok, res):
                         _kommentar(x, _ej_kontrollerat(b, berorda, nyckel))
                     if notsvans and x.comment:
                         _kommentar(x, x.comment.text + "\n\n" + notsvans)
-                    if b.get("avlast") and b["status"] != "ej_kontrollerad":
+                    if b.get("osaker") and b["status"] != "ej_kontrollerad":
+                        tillagg = f"Beloppet kunde inte läsas säkert: {_utan_koder(b['orsak'])}."
+                        _kommentar(x, (x.comment.text + "\n\n" if x.comment else "") + tillagg)
+                    elif b.get("avlast") and b["status"] != "ej_kontrollerad":
                         tillagg = "Avläst från en skannad sida: två oberoende läsningar gav samma belopp."
                         _kommentar(x, (x.comment.text + "\n\n" if x.comment else "") + tillagg)
                 for n, rader in enumerate(texter):

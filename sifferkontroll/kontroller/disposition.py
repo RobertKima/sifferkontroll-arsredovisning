@@ -13,7 +13,8 @@ kolumn efter rader som ger summan och kan inte avgöra vilka rader som avses nä
 3. Det disponerade beloppet = summa till förfogande. Har dispositionen en egen Summa-rad ska den vara summan av
    raderna ovanför och lika med summan till förfogande.
 
-En rad med belopp men utan text (bara ett streck och beloppet, som en del program skriver) räknas som en Summa-rad:
+En rad med belopp men utan text (bara ett streck och beloppet, som en del program skriver), eller med bara enheten
+som text ("kronor"), räknas som en Summa-rad:
 i en disposition kan en sådan rad inte vara något annat. En disposition utan Summa-rad jämförs bara mot
 balansräkningen, för de rader som finns där.
 
@@ -28,15 +29,23 @@ summor prövas ändå. Beloppen räknas om till den grövre enheten och en enhet
 kontroller (`gemensamt.jamfor`). Kommentaren säger vad som räknades om ("5 265 tkr = 5 265 000 kr") och varifrån
 enheten kom.
 """
+import re
+
+from ..belopp import normalisera_namn
 from .gemensamt import (Enhet, cell, dokumentets_ar, faktor, hitta, hitta_namn, jamfor_celler, kolumn_for_ar, post,
                         ref)
 
 SUMMA_EK = r"^summa eget kapital$"
 
 
+BARA_ENHET = re.compile(r"^(?:kronor|kr|sek|tkr|ksek)$")
+
+
 def _ar_summa(r):
-    """Summa-rad: kallar sig summa, eller har belopp men ingen text."""
-    return r.get("summaord") == "stark" or (not r["text"].strip() and bool(r.get("summaord")))
+    """Summa-rad: kallar sig summa, har belopp men ingen text, eller har bara enheten som text ("kronor" framför
+    summan, som en del program skriver)."""
+    return (r.get("summaord") == "stark" or (not r["text"].strip() and bool(r.get("summaord")))
+            or bool(BARA_ENHET.match(normalisera_namn(r["text"]))))
 
 
 def _summa(a, t, summa, delar, ki, text):

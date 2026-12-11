@@ -264,15 +264,22 @@ def _valj(jamforda, grupp, nr, storre=()):
                       "motsvarar posten")
 
 
-def _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, enheter):
+def _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, enheter, olasta=False):
     """S4 för posten r mot not nr i ett års kolumn. [] när posten saknar belopp det året."""
     ki = kolumn_for_ar(t, artal, lage)
     if ki is None or cell(r, ki)[0] == "tom":
         return []
     tecken_fritt = a["typ"] == "resultatrakning"
-    if nr not in rubriker:
+    if nr not in rubriker and olasta:
+        # Noten kan stå på en sida som programmet inte kunde läsa: då går det inte att säga att den saknas.
         return [dict(post("S4", a, t, r, ki, text=f"{r['text']} mot not {nr}"), status="kan_ej_kontrolleras",
-                     orsak=f"raden hänvisar till not {nr}, men den noten finns inte i årsredovisningen")]
+                     beraknat=None, differens=None,
+                     orsak=f"raden hänvisar till not {nr}, som inte hittades; noten kan stå på en sida som inte kunde läsas")]
+    if nr not in rubriker:
+        # En hänvisning till en not som inte finns är ett fel i årsredovisningen, inte något kontrollen saknar
+        # (beslut 2026-12-10, efter körning mot testbank med facit): avviker, med skälet.
+        return [dict(post("S4", a, t, r, ki, text=f"{r['text']} mot not {nr}"), status="avviker",
+                     beraknat=None, differens=None, orsak=f"raden hänvisar till not {nr}, men den noten finns inte i årsredovisningen")]
     grupp, kandidater = _summarader(noter.get(nr, []), r["text"])
     if not kandidater or _bara_delar(noter.get(nr, []), kandidater, r["text"]):
         # noten är ingen specifikation av beloppet
@@ -304,11 +311,35 @@ def _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, enheter):
     return [_valj(jamforda, grupp, nr, storre)] if jamforda else []
 
 
+def _namngiven_summarad(noter, nummer, per_not, posttext, kolumn, postens_kolumn):
+    """Resultatet för posten som hänvisar till flera noter när ingen summarad har beloppet (issue #83): har en och bara
+    en av noterna en summarad med postens namn (samma jämförelsenamn, eller "summa" följt av det) är det den raden som
+    posten jämförs mot, och en skillnad blir avviker. Annars None."""
+    namn = jamforelsenamn(posttext or "")
+    if not namn:
+        return None
+    traffar = []
+    for nr in nummer:
+        rader = [r for _, t in noter.get(nr, []) for r in t["rader"] if r["typ"] == "belopp"
+                 and jamforelsenamn(r["text"]) in (namn, f"summa {namn}")]
+        if rader:
+            traffar.append((nr, rader))
+    if len(traffar) != 1:
+        return None
+    nr, rader = traffar[0]
+    for p in per_not.get(nr, []):
+        if postens_kolumn(p) == kolumn and p["status"] == "avviker" \
+                and any(p["text"].startswith(f"Not {nr}: {rad['text']} mot ") for rad in rader):
+            return p
+    return None
+
+
 def _kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker, enheter, flera=()):
     if nr in flera:
         return []  # Skulder som avser flera poster: prövas av flera_poster
     return [p for artal, lage in ((ar, 0), (fg, 1))
-            for p in _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, enheter)]
+            for p in _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, enheter,
+                                     bool(dokument.get("skannade_sidor")))]
 
 
 def _var(t, r):
@@ -322,7 +353,7 @@ def _uppraknat(namn):
     return namn[0] if len(namn) == 1 else ", ".join(namn[:-1]) + " och " + namn[-1]
 
 
-def _flera_rader(ar, fg, nr, rader, noter, rubriker, notens):
+def _flera_rader(ar, fg, nr, rader, noter, rubriker, notens, olasta=False):
     """S4 när notnumret står på flera rader i balansräkningen (issue #24) eller i resultaträkningen (issue #27),
     år för år.
 
@@ -344,7 +375,7 @@ def _flera_rader(ar, fg, nr, rader, noter, rubriker, notens):
     samma = tecken_fritt or len({namnnyckel(r["text"]) for _, _, r in rader}) == 1
     ut = []
     for artal, lage in ((ar, 0), (fg, 1)):
-        var_for_sig = [_kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, notens) for a, t, r in rader]
+        var_for_sig = [_kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, notens, olasta) for a, t, r in rader]
         med = [(a, t, r, kolumn_for_ar(t, artal, lage)) for a, t, r in rader]
         med = [(a, t, r, ki) for a, t, r, ki in med if ki is not None and cell(r, ki)[0] != "tom"]
         if len(med) < 2:
@@ -508,7 +539,7 @@ def kontrollera(dokument):
     enheter = _notens_enheter(dokument, ar, fg, noter, flera, samlade)
     ut = []
     for (typ, nr), rader in samlade.items():
-        ut.extend(_flera_rader(ar, fg, nr, rader, noter, rubriker, enheter))
+        ut.extend(_flera_rader(ar, fg, nr, rader, noter, rubriker, enheter, bool(dokument.get("skannade_sidor"))))
     for a in dokument["avsnitt"]:
         if a["typ"] not in ("resultatrakning", "balansrakning"):
             continue
@@ -530,10 +561,11 @@ def kontrollera(dokument):
                 if r["typ"] != "belopp" or id(r) in i_grupp:
                     continue
                 if len(nummer) != 1:
-                    resultat = []
+                    resultat, per_not = [], {}
                     for nr in nummer:
-                        resultat.extend(_kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker, enheter,
-                                                          flera))
+                        per_not[nr] = _kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker, enheter,
+                                                        flera)
+                        resultat.extend(per_not[nr])
                     # Raden hänvisar till flera noter: det räcker att en av dem har beloppet.
                     def postens_kolumn(p):
                         return p["mot"]["kolumn"] if "mot" in p else p["kolumn"]
@@ -545,6 +577,10 @@ def kontrollera(dokument):
                             ut.append(s[0])
                         else:
                             ovriga = [p for p in resultat if postens_kolumn(p) == k]
+                            namnrad = _namngiven_summarad(noter, nummer, per_not, r["text"], k, postens_kolumn)
+                            if namnrad is not None:
+                                ut.append(namnrad)
+                                continue
                             ut.append(dict(ovriga[0], status="kan_ej_kontrolleras",
                                            orsak=f"raden hänvisar till noterna {', '.join(nummer)} och ingen av dem "
                                                  "har en summarad med beloppet"))

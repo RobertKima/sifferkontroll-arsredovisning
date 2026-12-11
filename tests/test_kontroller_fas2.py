@@ -47,7 +47,7 @@ def test_rena_med_fjolar_ger_inga_larm(bolag, kor2):
     assert _fel(res) == []
     assert _kan_ej(res) == []
     koder = {k["kontroll"] for k in res["kontroller"]}
-    alla = {"S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8"}
+    alla = {"S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S11"}  # S11: alla rena bolag har IB/UB-noter (issue #70)
     # S9 bara när förvaltningsberättelsen anger belopp i text (KON-REN, HAN-REN); S10 bara när resultaträkningen har
     # en rad för avskrivningar (alla utom HOL-REN, issue #48)
     assert koder - {"S9", "S10"} == alla
@@ -98,6 +98,7 @@ def test_testpaketets_kanda_fel(kor2):
            if k["status"] == "avviker"]
     assert fel == [
         ("S1", "Summa rörelsekostnader", -7760000, -7770000),
+        ("S4", "Personalkostnader mot not 2", -2300000, None), ("S4", "Personalkostnader mot not 2", -2150000, None),
         ("S6", "Flerårsöversikt: Nettoomsättning mot resultaträkningen", 8540, 8450),
         ("S6", "Soliditet (%) räknad ur balansräkningen", 47.6, 58.0),
         ("S8", "Kundfordringar: jämförelsetal mot fjolårets balansräkning", 1100000, 1080000),
@@ -105,10 +106,8 @@ def test_testpaketets_kanda_fel(kor2):
         ("S8", "Resultat efter finansiella poster: 2023 mot samma år i fjolårets flerårsöversikt", 450, 410),
     ]
     kan_ej = _kan_ej(res)
-    assert [(k, t) for k, t, _ in kan_ej] == [
-        ("S4", "Personalkostnader mot not 2"), ("S4", "Personalkostnader mot not 2"),
-        ("S8", "Not 2 Medelantal anställda i fjolårets årsredovisning")]
-    assert "not 2" in kan_ej[0][2]
+    assert [(k, t) for k, t, _ in kan_ej] == [("S8", "Not 2 Medelantal anställda i fjolårets årsredovisning")]
+    assert "inte i årets" in kan_ej[0][2]
     # Flerårsraden 2023 jämförs med samma år i fjolårets översikt.
     k = next(k for k in res["kontroller"] if k["kontroll"] == "S8" and k["angivet"] == 450)
     assert k["kolumnnamn"] == "2023" and k["fjolar"]["dokument"] == "fjolar"

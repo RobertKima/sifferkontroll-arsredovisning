@@ -72,5 +72,11 @@ def notrubrik(etikett: str):
     return m.group(1), titel
 
 
+def ar_principnot(rubrik: str) -> bool:
+    """Noten om redovisnings- och värderingsprinciper, känd på rubriken ("Redovisningsprinciper", "Redovisnings- och
+    värderingsprinciper", "Tillämpade redovisningsprinciper"), inte på numret (issue #69)."""
+    return "principer" in normalisera_namn(rubrik or "").replace(" ", "")
+
+
 def ar_ort_och_datum(etikett: str) -> bool:
     return bool(NOTER_SLUT.match((etikett or "").strip()))

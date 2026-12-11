@@ -77,26 +77,29 @@ def test_belopp_med_bara_skal_sager_ej_kontrollerat(testpaket):
     assert "stämde" not in t
 
 
-def test_flera_skal_blir_egna_meningar(testpaket):
-    """Personalkostnader i år ingår i en summa som avviker och hänvisar till en not som saknas: två skäl, två
-    meningar, utan semikolon mellan."""
-    res, wb = testpaket
-    b = next(b for b in res["belopp"] if b["text"] == "Personalkostnader" and b["kolumn"] == 0)
-    assert len(b["orsaker"]) == 2
-    t = _cell(wb, "Personalkostnader", 0).comment.text
+def test_flera_skal_blir_egna_meningar():
+    """Två skäl blir två meningar, utan semikolon mellan. (Förr prövat på Personalkostnader i testpaketet, som
+    hänvisar till en not som saknas; den raden avviker nu i stället, se nästa test.)"""
+    b = {"status": "ej_kontrollerad", "orsaker": [
+        "beloppet ingår i 'Summa rörelsekostnader' (sida 3), som avviker, och det går inte att säga vilket av "
+        "beloppen som är fel", "raden hänvisar till not 2, men den noten finns inte i årsredovisningen"]}
+    t = rapport._ej_kontrollerat(b, [], (None, None, None))
     assert ";" not in t
     assert "som avviker, och det går inte att säga vilket av beloppen som är fel. Raden hänvisar till not 2" in t
 
 
-def test_stamde_star_efter_skalet(testpaket):
-    """Personalkostnader i fjol: summan och fjolåret stämmer, men noten saknas."""
-    _, wb = testpaket
-    t = _cell(wb, "Personalkostnader", 1).comment.text
-    assert t.startswith("Ej helt kontrollerat: raden hänvisar till not 2, men den noten finns inte i "
-                        "årsredovisningen.")
-    provat = t.split("\n\n")[1]
-    assert provat == ("Det här prövades och stämde: ingår i summan Summa rörelsekostnader, mot fjolårets "
-                      "årsredovisning."), provat
+def test_hanvisning_till_saknad_not_ar_rod(testpaket):
+    """En rad som hänvisar till en not som inte finns avviker i båda åren (beslut 2026-12-10), och kommentaren
+    säger varför; det finns inget beräknat belopp att visa."""
+    res, wb = testpaket
+    for kolumn in (0, 1):
+        b = next(b for b in res["belopp"] if b["text"] == "Personalkostnader" and b["kolumn"] == kolumn)
+        assert b["status"] == "avviker"
+        c = _cell(wb, "Personalkostnader", kolumn)
+        assert _farg(c) == rapport.ROD
+        assert c.comment.text.endswith("Avviker: raden hänvisar till not 2, men den noten finns inte i "
+                                       "årsredovisningen.")
+        assert "beräknat" not in c.comment.text
 
 
 def test_kontroller_1_har_inte_kvar_den_gamla_formuleringen(testpaket):
@@ -120,3 +123,14 @@ def test_inga_koder_eller_tankstreck_i_gra_kommentarer(testpaket):
                 assert t.startswith(("Ej kontrollerat: ", "Ej helt kontrollerat: ")), t
                 sett += 1
     assert sett
+
+
+def test_utskriften_ger_skalet_for_en_not_som_saknas(testpaket):
+    """Terminalutskriften skriver skälet, inte ett tomt beräknat belopp, när en rad hänvisar till en not som saknas."""
+    from sifferkontroll.__main__ import sammanfattning
+    res, _ = testpaket
+    text = sammanfattning({"kalla": "ar.txt"}, res)
+    text = text if isinstance(text, str) else "\n".join(text)
+    rad = next(r for r in text.splitlines() if "Personalkostnader mot not 2" in r)
+    assert rad.endswith("raden hänvisar till not 2, men den noten finns inte i årsredovisningen"), rad
+    assert "beräknat" not in rad

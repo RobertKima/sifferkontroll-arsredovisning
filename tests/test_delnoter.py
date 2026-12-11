@@ -200,11 +200,16 @@ def test_flera_poster_fjolarets_belopp_inom_parentes(tmp_path):
 
 
 def test_flera_poster_osaker_text_jamfors_inte(tmp_path):
+    # Belopp i texten som inte kan läsas ut säkert kan inte kontrolleras och avviker aldrig (issue #71; före #71
+    # gav de inget resultat alls).
     inl = "Bolagets banklån om 1 250 000 kr och leasingskulder om 90 000 kr redovisas under följande poster."
     _, res = _kor(tmp_path, _not7(inledning=inl))
-    assert _not7_s4(res) == []
+    s4 = _not7_s4(res)
+    assert [k["status"] for k in s4] == ["kan_ej_kontrolleras"] and "flera belopp" in s4[0]["orsak"]
     _, res = _kor(tmp_path, _not7(inledning="Banken har beviljat en kredit om 2 000 000 kr."))
-    assert _not7_s4(res) == []
+    s4 = _not7_s4(res)
+    assert [k["status"] for k in s4] == ["kan_ej_kontrolleras"] and "beviljat belopp" in s4[0]["orsak"]
+    assert not [k for k in res["kontroller"] if k["status"] == "avviker"]
 
 
 def test_flera_poster_med_summarad_och_hanvisning_jamfors_inte_som_lika(tmp_path):

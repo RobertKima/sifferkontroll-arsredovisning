@@ -70,11 +70,13 @@ def test_kundfordringar_avviker_bara_i_jamforelsearet(ws):
 
 def test_gratt_belopp_har_skalet_i_kolumnen(ws):
     rad = _rader(ws, "Personalkostnader", sida=3)[0]
+    # Raden hänvisar till not 2, som saknas: avviker i båda åren (beslut 2026-12-10).
+    for kol in (AR, JMF):
+        assert rad[kol - 1].value.startswith("Avviker: raden hänvisar till not 2, men den noten finns inte i "
+                                             "årsredovisningen."), rad[kol - 1].value
+    rad = _rader(ws, "Handelsvaror", sida=3)[0]
     assert rad[AR - 1].value.startswith("Ej kontrollerat: beloppet ingår i 'Summa rörelsekostnader' (sida 3), som "
                                         "avviker")
-    assert rad[JMF - 1].value == ("Ej helt kontrollerat: raden hänvisar till not 2, men den noten finns inte i "
-                                  "årsredovisningen. Det här prövades och stämde: ingår i summan Summa "
-                                  "rörelsekostnader, mot fjolårets årsredovisning.")
 
 
 def test_varje_fargat_belopp_har_text_med_sitt_utfall(ws):

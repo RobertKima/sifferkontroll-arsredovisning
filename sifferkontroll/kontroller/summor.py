@@ -10,16 +10,28 @@ delsummorna vars summa stämmer i flest kolumner. Stämmer ingen följd i någon
 som summan. Finns inte heller den kan summan inte kontrolleras, och det sägs.
 
 Beloppen räknas som de står tryckta (plus), som absolutbelopp, eller som första raden minus resten (kostnader utan
-minustecken). I tkr och mkr godtas en avrundningsdifferens på högst en enhet per rad.
+minustecken). I tkr och mkr godtas den avrundningsdifferens som raderna kan ge: en enhet för två
+och tre rader, två för fyra och fem (gemensamt.summatolerans).
 """
 import re
 
 from ..belopp import normalisera_namn
+from .gemensamt import summatolerans
 
 # Sätten prövas i den här ordningen. "namn": beloppen saknar minustecken, och raderna vars namn säger att de är
-# kostnader (kostnad, skatt, avskrivning, nedskrivning, förlust) dras av medan övriga läggs till.
+# kostnader (kostnad, skatt, avskrivning, nedskrivning, förlust) dras av medan övriga läggs till. Förutbetalda och
+# upplupna kostnader är balansposter och inga kostnader (issue #74), och sättet "namn" prövas bara där kostnader står
+# som rader: i resultaträkningen och noterna (NAMN_AVSNITT).
 SATT = ("plus", "absolut", "minus", "namn")
-KOSTNAD = re.compile(r"kostnad|skatt på|skatt\b|avskrivning|nedskrivning|förlust")
+# I balansräkningen är Årets resultat alltid en post under Fritt eget kapital, aldrig en summa av raden ovanför.
+# Räknades den som summa (Balanserat resultat lika stort som Årets resultat, eller med motsatt tecken) togs
+# Balanserat resultat bort ur stacken och Summa fritt eget kapital prövades mot Årets resultat ensamt (issue #81).
+ARETS_RESULTAT = re.compile(r"^(?:årets|periodens) (?:resultat|vinst|förlust)$")
+# Skatt på årets resultat är en post i resultaträkningen och en summa (aktuell plus uppskjuten skatt) bara i
+# skattenoten, där också avstämningen slutar i Redovisad skattekostnad. I noterna prövas namnen som svaga summor.
+BARA_NOTSUMMA = re.compile(r"^(?:skatt på (?:årets|periodens) resultat|redovisad (?:effektiv )?skatt(?:ekostnad)?)$")
+KOSTNAD = re.compile(r"(?<!förutbetalda )(?<!upplupna )kostnad|skatt på|skatt\b|avskrivning|nedskrivning|förlust")
+NAMN_AVSNITT = ("resultatrakning", "noter")
 
 
 def _cell(rad, ki):
@@ -42,20 +54,24 @@ def _tal(c):
     return c[1] if c[0] == "varde" else 0
 
 
-def _berakna(satt, summa, poster, etiketter):
-    """Summan av posterna räknad på sättet satt, med samma tecken som summaraden när sättet bortser från tecken.
+def _termer(satt, summa, poster, etiketter):
+    """Raderna som de räknas på sättet satt, med samma tecken som summaraden när sättet bortser från tecken.
     None när sättet inte går att använda för de här raderna."""
     if satt == "plus":
-        return sum(poster)
+        return list(poster)
     if satt == "absolut":
-        b = sum(abs(x) for x in poster)
-        return -b if summa < 0 else b
+        return [-abs(x) if summa < 0 else abs(x) for x in poster]
     if satt == "minus":
-        return poster[0] - sum(abs(x) for x in poster[1:]) if len(poster) >= 2 else None
+        return [poster[0]] + [-abs(x) for x in poster[1:]] if len(poster) >= 2 else None
     kostnad = [bool(KOSTNAD.search(normalisera_namn(e))) for e in etiketter]
     if all(kostnad) or not any(kostnad):
         return None  # samma som absolut
-    return sum(-abs(x) if k else abs(x) for x, k in zip(poster, kostnad))
+    return [-abs(x) if k else abs(x) for x, k in zip(poster, kostnad)]
+
+
+def _berakna(satt, summa, poster, etiketter):
+    t = _termer(satt, summa, poster, etiketter)
+    return None if t is None else sum(t)
 
 
 def _decimaltabell(tabell):
@@ -67,6 +83,12 @@ def _tolerans(tabell):
     return 1 if tabell.get("enhet") in ("tkr", "mkr") else 0
 
 
+def _bytt_tecken(satt, summa, poster, etiketter):
+    """Index (i poster) för raderna vars tecken sättet satt byter."""
+    t = _termer(satt, summa, poster, etiketter) or poster
+    return [j for j, (x, y) in enumerate(zip(poster, t)) if x != y]
+
+
 def _stammer_i(rader, r, idx, satt, nk, tol):
     """Antal kolumner där raderna idx med sättet satt ger summaradens belopp."""
     n = 0
@@ -76,7 +98,7 @@ def _stammer_i(rader, r, idx, satt, nk, tol):
         if s[0] != "varde" or any(c[0] == "osaker" for c in cells) or all(c[0] == "tom" for c in cells):
             continue
         b = _berakna(satt, s[1], [_tal(c) for c in cells], [rader[i]["text"] for i in idx])
-        if b is not None and abs(s[1] - b) <= tol * len(idx):
+        if b is not None and abs(s[1] - b) <= summatolerans(tol, len(idx)):
             n += 1
     return n
 
@@ -101,13 +123,19 @@ def kontrollera_tabell(avsnitt, tabell, kontroll="S1", enradig=False):
     """Summakontrollen för en tabell. Med enradig (S5, en nots första tabell, issue #47) prövas en Summa-rad som har
     en enda rad ovanför sig mot den raden också när de inte stämmer i någon kolumn: summan kan då inte vara något
     annat än raden, och den avviker. Utan enradig kan en sådan summa inte kontrolleras (raderna den summerar kan stå
-    utanför tabellen)."""
+    utanför tabellen).
+
+    Rubriken med samma namn som summan ("Fordringar" ... "Summa fordringar") avgränsar raderna: rader ovanför den
+    räknas inte med. En summarad stäms av med samma rader och samma sätt i alla kolumner, den följd som stämmer i
+    flest kolumner; de kolumner där den inte stämmer avviker (issue #74). En summa som stämmer bara när tecknet byts
+    på någon rad får en anmärkning som säger vilka rader."""
     if _decimaltabell(tabell):
         return []
     rader = tabell["rader"]
     nk = len(tabell["kolumner"])
     tol = _tolerans(tabell)
     namn = {k["index"]: k["namn"] for k in tabell["kolumner"]}
+    satten = SATT if avsnitt["typ"] in NAMN_AVSNITT else tuple(x for x in SATT if x != "namn")
     stack, rubriker, ut = [], [], []
     summor = set()  # radindex för rader som själva kontrollerats som summor
     felaktiga = {}  # (radindex, kolumn) -> beräknat värde för summor som avviker
@@ -115,19 +143,23 @@ def kontrollera_tabell(avsnitt, tabell, kontroll="S1", enradig=False):
         if r["typ"] == "rubrik":
             rubriker.append((normalisera_namn(r["text"]), len(stack)))
             continue
-        if not r.get("summaord"):
+        notsumma = avsnitt["typ"] == "noter" and bool(BARA_NOTSUMMA.match(normalisera_namn(r["text"])))
+        if not r.get("summaord") and not notsumma:
             stack.append(ri)
             continue
+        if avsnitt["typ"] == "balansrakning" and ARETS_RESULTAT.match(normalisera_namn(r["text"])):
+            stack.append(ri)
+            continue
+        ankare = _ankare(rubriker, r["text"], len(stack)) if r.get("summaord") == "stark" else None
         alternativ = []
-        for m in range(1, len(stack) + 1):
+        for m in range(1, (ankare or len(stack)) + 1):
             idx = stack[-m:]
-            for satt in SATT:
+            for satt in satten:
                 if satt in ("minus", "namn") and m < 2:
                     continue
                 n = _stammer_i(rader, r, idx, satt, nk, tol)
                 if n:
                     alternativ.append((n, m, satt))
-        ankare = _ankare(rubriker, r["text"], len(stack)) if r["summaord"] == "stark" else None
         valda = []
         if alternativ:
             hogst = max(a[0] for a in alternativ)
@@ -138,18 +170,17 @@ def kontrollera_tabell(avsnitt, tabell, kontroll="S1", enradig=False):
                 m, satt = ankare, SATT[bas]
             else:
                 m, satt = max(basta)
-            valda = [(m, satt)] + [(am, asatt) for _, am, asatt in sorted(alternativ, reverse=True)
-                                   if (am, asatt) != (m, satt)]
+            valda = [(m, satt)]
             grund = "rader"
         elif ankare is not None:
             m, satt = ankare, "plus"
             valda = [(m, satt)]
             grund = "rubrik"
-        elif enradig and r["summaord"] == "stark" and len(stack) == 1:
+        elif enradig and r.get("summaord") == "stark" and len(stack) == 1:
             m, satt = 1, "plus"
             valda = [(m, satt)]
             grund = "enda rad"
-        elif r["summaord"] == "svag":
+        elif r["summaord"] == "svag" or notsumma:
             stack.append(ri)  # namnet kan vara en post (t.ex. Årets resultat i balansräkningen)
             continue
         else:
@@ -183,15 +214,19 @@ def kontrollera_tabell(avsnitt, tabell, kontroll="S1", enradig=False):
                 diff = s[1] - beraknat
                 info = {"rader": [rader[i]["nr"] for i in idx], "satt": asatt, "grund": grund,
                         "beraknat": beraknat, "differens": diff}
-                if abs(diff) <= tol * am:
+                if abs(diff) <= summatolerans(tol, am):
                     resultat = dict(k, status="stammer", avrundning=bool(diff), **info)
+                    bytt = _bytt_tecken(asatt, s[1], [_tal(x) for x in cells], [rader[i]["text"] for i in idx])
+                    if bytt:
+                        resultat["anmarkning"] = ("stämmer när tecknet byts på " +
+                                                  ", ".join(repr(rader[idx[j]]["text"]) for j in bytt))
                     break
                 # Följdfel: en delsumma i summan avviker själv. Stämmer summan med delsummans beräknade värde är
                 # felet redan rapporterat på delsumman och upprepas inte här.
                 rattade = [(i, felaktiga[(i, ki)]) for i in idx if (i, ki) in felaktiga]
                 if rattade and asatt == "plus":
                     nytt = beraknat + sum(b - _tal(_cell(rader[i], ki)) for i, b in rattade)
-                    if abs(s[1] - nytt) <= tol * am:
+                    if abs(s[1] - nytt) <= summatolerans(tol, am):
                         resultat = dict(k, status="stammer", avrundning=bool(s[1] - nytt), **info,
                                         foljd_av=[rader[i]["nr"] for i, _ in rattade],
                                         anmarkning="stämmer när " + ", ".join(repr(rader[i]["text"]) for i, _ in rattade)

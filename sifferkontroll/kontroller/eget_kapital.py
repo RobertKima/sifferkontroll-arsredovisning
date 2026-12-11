@@ -32,7 +32,7 @@ from datetime import date, timedelta
 from ..belopp import normalisera_namn
 from ..namn import namnnyckel
 from .gemensamt import (Enhet, cell, dokumentets_ar, faktor, hitta, jamfor_celler, kolumn_for_ar, post, rader_i,
-                        ref)
+                        ref, summatolerans)
 
 ARETS_RESULTAT = r"^årets (?:resultat|vinst|förlust)$"
 SUMMA_EK = r"^summa eget kapital$"
@@ -126,6 +126,18 @@ def _br_rad_for_kolumn(kolnamn, ek_rader, summa):
         traff = [x for x in ek_rader if namnnyckel(x[2]["text"]) == kandidat]
         if len(traff) == 1:
             return traff[0]
+    # Kolumnen Fritt (eller Bundet) eget kapital när balansräkningen har rubriken men summan under den står utan
+    # namn (bara ett streck och beloppet): summaraden utan text närmast under rubriken, före nästa rubrik.
+    for a, t in {id(x[1]): (x[0], x[1]) for x in ek_rader}.values():
+        rader = t["rader"]
+        rubrik = [i for i, r in enumerate(rader) if r["typ"] == "rubrik" and namnnyckel(r["text"]) == nyckel]
+        if len(rubrik) != 1:
+            continue
+        for r in rader[rubrik[0] + 1:]:
+            if r["typ"] == "rubrik" or (summa is not None and r is summa[2]):
+                break
+            if r["typ"] == "belopp" and not r["text"].strip() and r.get("summaord"):
+                return (a, t, r)
     # Kolumnrubriken kan vara avkortad ("Balanserat" för "Balanserat resultat").
     traff = [x for x in ek_rader if normalisera_namn(x[2]["text"]).startswith(n + " ")
              and not normalisera_namn(x[2]["text"]).startswith("summa")]
@@ -154,7 +166,7 @@ def _vagratt(a, t, totalt_ki):
         p.update(angivet=angivet, beraknat=summa, differens=diff)
         if tot[0] == "tom":
             p["tom"] = True  # ingen Totalt-cell: raden ska summera till noll
-        if abs(diff) <= tol * len(delar):
+        if abs(diff) <= summatolerans(tol, len(delar)):
             ut.append(dict(p, status="stammer", avrundning=bool(diff)))
         else:
             ut.append(dict(p, status="avviker"))

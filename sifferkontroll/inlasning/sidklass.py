@@ -49,15 +49,20 @@ def _ruta(m):
     return min(xs), min(ys), max(xs), max(ys)
 
 
-def _innehall(sida, reader, ctm=None, djup=0, tr=0, ut=None):
+def _innehall(sida, reader, ctm=None, djup=0, tr=0, ut=None, tolkade=None, strom=None):
     """Går igenom sidans innehåll (även formulär-XObject) en gång (0.6.46).
 
     Returnerar {"bilder": [...], "text": [...]}. Varje bild: {"px": (bredd, höjd), "pt": (bredd, höjd),
     "ruta": (x0, y0, x1, y1) i sidans punkter, "matris": CTM, "ogenomskinlig": bool, "nyckel": namnet i pypdf:s
     page.images (bara direkt på sidan, annars None), "ordning": n}. Varje textoperation: {"dold": Tr 3 eller 7
     (osynlig text, som ett OCR-lager), "ordning": n}. Inline-bilder (BI ... ID ... EI) kommer med; förut räknades
-    bara bild-XObject."""
+    bara bild-XObject.
+
+    tolkade: strömmarna som pdftext.oppna() redan har tolkat ur samma fil, per objektnummer (issue #73). En ström som
+    finns där tolkas inte en gång till. strom: formulärets referens i föräldern, för uppslaget."""
     from pypdf.generic import ContentStream
+
+    from . import pdftext
 
     if ut is None:
         ut = {"bilder": [], "text": [], "ordning": 0, "inline": 0}
@@ -65,13 +70,18 @@ def _innehall(sida, reader, ctm=None, djup=0, tr=0, ut=None):
     res = res.get_object() if res is not None else {}
     xobj = res.get("/XObject")
     xobj = xobj.get_object() if xobj is not None else {}
-    innehall = sida.get_contents() if hasattr(sida, "get_contents") else sida
-    if innehall is None:
-        return ut
-    try:
-        ops = ContentStream(innehall, reader).operations
-    except Exception:  # trasig innehållsström: räkna inte innehållet hellre än att krascha
-        return ut
+    ref = sida.get("/Contents") if hasattr(sida, "get_contents") else strom
+    k = pdftext.nyckel(ref) if tolkade and ref is not None else None
+    if k is not None and k in tolkade:
+        ops = tolkade[k]
+    else:
+        innehall = sida.get_contents() if hasattr(sida, "get_contents") else sida
+        if innehall is None:
+            return ut
+        try:
+            ops = ContentStream(innehall, reader).operations
+        except Exception:  # trasig innehållsström: räkna inte innehållet hellre än att krascha
+            return ut
     ctm, stack = ctm or [1, 0, 0, 1, 0, 0], []
 
     def bild(px, ogenomskinlig, nyckel):
@@ -120,7 +130,7 @@ def _innehall(sida, reader, ctm=None, djup=0, tr=0, ut=None):
                      str(operander[0]) if not djup else None)
             elif typ == "/Form" and djup < 3:
                 m = _mult([float(x) for x in obj.get("/Matrix", [1, 0, 0, 1, 0, 0])], ctm)
-                _innehall(obj, reader, m, djup + 1, tr, ut)
+                _innehall(obj, reader, m, djup + 1, tr, ut, tolkade, xobj.raw_get(operander[0]))
     return ut
 
 
@@ -183,9 +193,10 @@ def sidtexter_fran_txt(text):
     return {int(delar[i]): delar[i + 1] for i in range(1, len(delar) - 1, 2)}
 
 
-def klassa(pdf_path, sidtexter=None):
+def klassa(pdf_path, sidtexter=None, tolkade=None):
     """Klassar sidorna. sidtexter = {sidnr: text} från extrahera_text.py; saknas den läses texten med pypdf.
-    En pdf som inte går att öppna ger pdftext.PdfFel (0.6.46)."""
+    En pdf som inte går att öppna ger pdftext.PdfFel (0.6.46). tolkade: strömmar som pdftext.oppna() redan har
+    tolkat ur samma fil (reader.tolkade), så att de inte tolkas en gång till (issue #73)."""
     from . import pdftext
 
     reader = pdftext.las_pdf(pdf_path)
@@ -200,7 +211,7 @@ def klassa(pdf_path, sidtexter=None):
         tecken = len("".join(text.split()))
         box = sida.mediabox
         sidyta = abs(float(box.width) * float(box.height)) or 1.0
-        inn = _innehall(sida, reader)
+        inn = _innehall(sida, reader, tolkade=tolkade)
         bilder = [(b["px"][0], b["px"][1], b["pt"][0], b["pt"][1]) for b in inn["bilder"]]
         storsta = max(bilder, key=lambda b: b[2] * b[3]) if bilder else None
         andel = round(min(storsta[2] * storsta[3] / sidyta, 1.0), 3) if storsta else 0.0

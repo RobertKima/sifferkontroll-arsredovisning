@@ -38,9 +38,8 @@ def _stamplad_pdf(txt, path):
 
 
 def _skriv_lasningar(txt, mapp):
-    for nr, rader in sidor(txt).items():
-        for x in "AB":
-            (mapp / f"sida{nr:02d}_{x}.txt").write_text("\n".join(till_lasning(rader)), encoding="utf-8")
+    from skanning import lamna_in
+    lamna_in(mapp, {nr: ("\n".join(till_lasning(r)),) * 2 for nr, r in sidor(txt).items()})
 
 
 def _fjolar_pdf(sort, tmp_path):
@@ -106,7 +105,7 @@ def test_val_att_lasa_av_fjolaret_kor_kedjan_som_forut(tmp_path, capsys):
     argv = [str(ars), "--fjolar", str(fjol), "--avlas-fjolar", "--avlasning", str(tmp_path / "avl")]
     assert main(argv) == 5
     ut = capsys.readouterr().out
-    assert "SKANNADE SIDOR: fjol.pdf" in ut and "sida02_A.txt, sida02_B.txt" in ut
+    assert "SKANNADE SIDOR: fjol.pdf" in ut and "sida02_A.txt" in ut and "sida02_B.txt" not in ut
     mapp = tmp_path / "avl" / "fjol_avlasning"
     _skriv_lasningar(text("HAN-REN", "fg_arsredovisning_2025.txt"), mapp)
     assert avlasning.saknade(avlasning.forbered(las(fjol), mapp), mapp) == []

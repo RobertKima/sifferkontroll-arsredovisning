@@ -143,16 +143,15 @@ def test_pdf_med_revisionsberattelse_och_logg(tmp_path):
 
 def _skannad(tmp_path, txt):
     pytest.importorskip("PIL")
-    from skanning import sidor as sidor_, skannad_pdf, till_lasning
+    from skanning import lamna_in, sidor as sidor_, skannad_pdf, till_lasning
     pdf = skannad_pdf(txt, tmp_path / "skannad.pdf")
     inl = las(pdf)
     mapp = avlasning.mapp_for(pdf)
     upp = avlasning.forbered(inl, mapp)
 
-    def skriv(nr):
+    def skriv(nr):  # läsning A lämnas in, sedan läsning B
         t = "\n".join(till_lasning(sidor_(txt)[nr]))
-        (mapp / f"sida{nr:02d}_A.txt").write_text(t, encoding="utf-8")
-        (mapp / f"sida{nr:02d}_B.txt").write_text(t, encoding="utf-8")
+        lamna_in(mapp, {nr: (t, t)})
     return pdf, inl, mapp, upp, skriv
 
 

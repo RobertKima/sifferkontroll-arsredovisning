@@ -21,6 +21,16 @@ nedskrivningar, eller av- och nedskrivningar), och heter:
 - "Årets av- och nedskrivningar" när resultaträkningens rad omfattar nedskrivningar; annars går beloppet inte att
   dela, och kontrollen kan inte göras.
 
+En rad som heter "Årets avskrivningar" följt av "på uppskrivet belopp" (eller "på uppskrivningar", "på uppskrivna
+tillgångar") räknas som en egen rad för årets avskrivningar, både inne i blocket och när den står direkt under
+"Utgående ackumulerade avskrivningar" (issue #75). Samma belopp står i uppskrivningsfondens not ("Avskrivning av
+uppskrivna tillgångar"); den raden står inte i något avskrivningsblock och räknas inte en gång till. Heter raden bara
+"Avskrivningar på uppskrivet belopp", utan "Årets", gäller regeln om oklara rader nedan.
+
+**Nedskrivningar när raden bara heter "Avskrivningar ..." (issue #78).** Avviker raden mot årets avskrivningar räknas
+årets nedskrivningar och återförda nedskrivningar i samma noter med (återförda minskar summan). Stämmer den då, stämmer
+S10 och kommentaren säger det; annars avviker den som förut, med beräkningen utan nedskrivningar.
+
 Rader om försäljningar, utrangeringar, avyttringar och återförda avskrivningar räknas aldrig. En annan rad i blocket
 som talar om avskrivningar eller nedskrivningar ("Avskrivningar på uppskrivet belopp") gör att det inte går att säga
 vilken rad som är årets avskrivning, och då kan kontrollen inte göras. Övriga rader i blocket (omklassificeringar)
@@ -78,7 +88,10 @@ _SLAG = r"(?:av och nedskrivningar|avskrivningar och nedskrivningar|avskrivninga
 INGAENDE = re.compile(rf"^ingående (?:ackumulerade )?{_SLAG}(?: enligt plan)?$")
 UTGAENDE = re.compile(rf"^(?:utgående (?:ackumulerade )?|summa (?:ackumulerade )?){_SLAG}(?: enligt plan)?$")
 GRANS = re.compile(r"^(?:ingående|utgående|summa|redovisat värde|bokfört värde|utgående redovisat värde)\b")
-ARETS_AV = re.compile(r"^årets avskrivning(?:ar)?(?: enligt plan)?$")
+UPPSKRIVET = r"(?: på (?:uppskrivet belopp|uppskrivna belopp|uppskrivningar|uppskrivna tillgångar))"
+ARETS_AV = re.compile(rf"^årets avskrivning(?:ar)?(?: enligt plan)?{UPPSKRIVET}?$")
+ARETS_AV_UPPSKRIVET = re.compile(rf"^årets avskrivning(?:ar)?(?: enligt plan)?{UPPSKRIVET}$")
+UPPSKRIVNINGSBLOCK = re.compile(r"^(?:ingående|utgående) (?:ackumulerade )?uppskrivning")
 BARA_AV = re.compile(r"^avskrivning(?:ar)?(?: enligt plan)?$")
 ARETS_NED = re.compile(r"^årets nedskrivning(?:ar)?$")
 BARA_NED = re.compile(r"^nedskrivning(?:ar)?$")
@@ -155,7 +168,14 @@ def _notens_rader(rader):
     def avsluta_utanfor():
         for x in segment:
             n = _namn(x[2]["text"])
-            if ARETS_AV.match(n) or ARETS_NED.match(n) or ARETS_AVNED.match(n):
+            if ARETS_AV_UPPSKRIVET.match(n) and start and UTGAENDE.match(start):
+                # "Årets avskrivningar på uppskrivet belopp" står ofta under utgående ackumulerade avskrivningar
+                i_block.append((*x, "av"))
+            elif ARETS_AV_UPPSKRIVET.match(n) and start and UPPSKRIVNINGSBLOCK.match(start):
+                # Rad i ett block för uppskrivningar (Ingående uppskrivningar ... Utgående uppskrivningar): avskrivningen
+                # på det uppskrivna beloppet är en kostnad i resultaträkningen och räknas med (issue #75, pilotfil).
+                i_block.append((*x, "av"))
+            elif ARETS_AV.match(n) or ARETS_NED.match(n) or ARETS_AVNED.match(n):
                 utanfor.append(x)
 
     for a, t, r in rader:
@@ -206,8 +226,9 @@ def _kort(n):
 class _Not:
     """En anläggningsnot: raderna som räknas, och skälen till att den inte går att läsa (oavsett år)."""
 
-    def __init__(self, nr, rubrik, rader, problem, hanvisad, enheter=None):
+    def __init__(self, nr, rubrik, rader, problem, hanvisad, enheter=None, aterford=()):
         self.nr, self.rubrik, self.rader, self.problem, self.hanvisad = nr, rubrik, rader, problem, hanvisad
+        self.aterford = set(aterford)  # id() för rader som återför nedskrivningar: de minskar summan (issue #78)
         self.enheter = enheter or {}
 
 
@@ -239,9 +260,11 @@ def _enhet_via_namn(dokument, nr, rubrik, tabeller):
     return ut
 
 
-def _anlaggningsnoter(dokument, noter, spec, inkl_ned):
+def _anlaggningsnoter(dokument, noter, spec, inkl_ned, med_ned=False):
     """[_Not] för noterna med rader för årets av- eller nedskrivningar. inkl_ned: resultaträkningens rad omfattar
-    nedskrivningar (None när det inte finns någon rad: då räknas båda slagen som tecken på en anläggningsnot)."""
+    nedskrivningar (None när det inte finns någon rad: då räknas båda slagen som tecken på en anläggningsnot).
+    med_ned: räkna årets nedskrivningar och återförda nedskrivningar med också när raden bara gäller avskrivningar
+    (andra försöket när första avviker, issue #78)."""
     ut = []
     hanvisade = {nr for a in dokument["avsnitt"] if a["typ"] in ("resultatrakning", "balansrakning")
                  for t in a["tabeller"] for r in t["rader"] for nr in noter_modul.notnummer(r.get("not"))}
@@ -256,10 +279,13 @@ def _anlaggningsnoter(dokument, noter, spec, inkl_ned):
             if not i_block:
                 continue
             utanfor = []
-        rader, problem = [], []
+        rader, problem, aterford = [], [], []
         for a, t, r, slag in i_block:
-            if slag == "av" or (slag == "ned" and inkl_ned is not False) or (slag == "avned" and inkl_ned is not False):
+            if slag == "av" or (slag in ("ned", "avned") and (inkl_ned is not False or med_ned)):
                 rader.append((a, t, r))
+            elif slag == "aterford_ned" and med_ned:
+                rader.append((a, t, r))
+                aterford.append(id(r))
             elif slag == "avned":
                 problem.append(f"raden {r['text']} i not {nr} omfattar också nedskrivningar, och resultaträkningens "
                                "rad gäller bara avskrivningar; beloppet går inte att dela")
@@ -279,7 +305,7 @@ def _anlaggningsnoter(dokument, noter, spec, inkl_ned):
             problem.insert(0, f"not {nr} ({_kort_rubrik(rubrik, nr)}) gäller leasing; det går inte att säga om dess avskrivningar redan "
                               "ingår i en annan anläggningsnot")
         via_namn = {} if nr in hanvisade else _enhet_via_namn(dokument, nr, rubrik, tabeller)
-        ut.append(_Not(nr, rubrik, rader, problem, nr in hanvisade or bool(via_namn), via_namn))
+        ut.append(_Not(nr, rubrik, rader, problem, nr in hanvisade or bool(via_namn), via_namn, aterford))
     return ut
 
 
@@ -304,7 +330,7 @@ def _med_enhet(v, enhet):
     return f"{formatera(v)} {enhet}" if enhet else f"{formatera(v)} (enheten går inte att fastställa)"
 
 
-def _ett_ar(artal, lage, rr, inkl_ned, anl, enheter, extra):
+def _ett_ar(artal, lage, rr, inkl_ned, anl, enheter, extra, med_ned=False):
     """Kontrollen för ett år, eller None när varken resultaträkningen eller noterna har belopp det året."""
     a0, t0, r0, _ = rr[0]
     ki0 = kolumn_for_ar(t0, artal, lage)
@@ -313,6 +339,8 @@ def _ett_ar(artal, lage, rr, inkl_ned, anl, enheter, extra):
     e_rr = t0.get("enhet") or "kr"
     f_rr = faktor(e_rr)
     vad = "årets av- och nedskrivningar" if inkl_ned else "årets avskrivningar"
+    if med_ned:
+        vad = "årets av- och nedskrivningar efter återförda nedskrivningar"
     nummer = [n.nr for n in anl]
     namn_rr = _uppraknat([r["text"] for _, _, r, _ in rr])
     text = f"{namn_rr} mot summan av {vad} i {_vilka(nummer)}"
@@ -338,7 +366,7 @@ def _ett_ar(artal, lage, rr, inkl_ned, anl, enheter, extra):
                 okand_enhet.append(n.nr)
                 skal.append(best.orsak(None if n.hanvisad else "ingen rad i resultat- eller balansräkningen hänvisar "
                                                                "till noten, så enheten går inte att härleda ur beloppen"))
-            lasta.append((n, r, abs(c[1]), enhet))
+            lasta.append((n, r, -abs(c[1]) if id(r) in n.aterford else abs(c[1]), enhet))
             delar.append([t["id"], r["nr"], nk])
     if all(c[0] == "tom" for *_, c in rr_celler) and not any(v for _, _, v, _ in lasta) and not skal:
         return None
@@ -380,6 +408,9 @@ def _ett_ar(artal, lage, rr, inkl_ned, anl, enheter, extra):
         summan = f"summa {formatera(summa_kr)} kr" if lasta else "inga belopp"
     anm = f"summerat: {delmening or 'inga belopp'}; {summan}" + (f" = {formatera(summa_kr / f_rr)} {e_rr}"
                                                                    if f_rr > 1 and lasta and not okand_enhet else "")
+    if med_ned:
+        anm = ("stämmer först när årets nedskrivningar och återförda nedskrivningar i samma noter räknas med "
+               f"(återförda nedskrivningar minskar summan); {anm}")
     if len(rr) > 1:
         anm = f"resultaträkningen har {len(rr)} rader för avskrivningar, som räknades ihop: {namn_rr}; {anm}"
     p = post("S10", a0, t0, r0, ki0, text=text, delar=delar, jamfort_med="anläggningsnoterna", angivet=angivet,
@@ -421,6 +452,11 @@ def kontrollera(dokument):
     inkl_ned = rr[0][3] if rr else None
     anl = _anlaggningsnoter(dokument, noter, spec, inkl_ned)
     extra = _tabeller_utan_not(dokument)
+    anl_ned = None
+    if inkl_ned is False:
+        alt = _anlaggningsnoter(dokument, noter, spec, inkl_ned, med_ned=True)
+        if any(len(n.rader) > len(m.rader) for n, m in zip(alt, anl)):
+            anl_ned = alt
     ut = []
 
     if not rr:
@@ -476,6 +512,12 @@ def kontrollera(dokument):
 
     for artal, lage in ((ar, 0), (fg, 1)):
         p = _ett_ar(artal, lage, rr, inkl_ned, anl, enheter, extra)
+        if p is not None and p["status"] == "avviker" and anl_ned is not None:
+            # Issue #78: stämmer raden först med årets nedskrivningar och återförda nedskrivningar i samma noter
+            # räknas de med; annars avviker den som förut, med beräkningen utan nedskrivningar.
+            p2 = _ett_ar(artal, lage, rr, inkl_ned, anl_ned, enheter, extra, med_ned=True)
+            if p2 is not None and p2["status"] == "stammer":
+                p = p2
         if p is not None:
             ut.append(p)
     return ut

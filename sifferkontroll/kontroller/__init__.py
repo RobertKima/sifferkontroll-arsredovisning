@@ -14,11 +14,13 @@ Status per kontroll: "stammer", "avviker" (med beräknat värde och differens) e
 | S8 | jämförelsekolumnen mot fjolårets årsredovisning (bara när den anges) |
 | S9 | belopp i förvaltningsberättelsens text mot RR/BR ("Nettoomsättningen uppgick till 22,4 Mkr") |
 | S10 | årets avskrivningar i anläggningsnoterna mot avskrivningsraden i resultaträkningen |
+| S11 | årets ingående värden i noterna mot utgående: jämförelsekolumnen i samma not, och fjolårets not när den anges |
 """
 import re
 from collections import Counter
 
-from . import avskrivningar, balans, disposition, eget_kapital, enheter, flerar, jamforelse, lopande_text, noter, notsummor, summor
+from . import (avskrivningar, balans, disposition, eget_kapital, enheter, flerar, ingaende, jamforelse, lopande_text, noter,
+               notsummor, summor)
 
 KONTROLLER = {
     "S1": summor.kontrollera,
@@ -31,6 +33,7 @@ KONTROLLER = {
     "S8": jamforelse.kontrollera,
     "S9": lopande_text.kontrollera,
     "S10": avskrivningar.kontrollera,
+    "S11": ingaende.kontrollera,
 }
 
 
@@ -177,6 +180,13 @@ def _avprickning(dokument, kontroller, fjolar=None, fjolar_skal=None, rak=frozen
                           "status": s, "kontroller": index.get(n, [])}
                     if c.get("avlast"):
                         cl["avlast"] = True
+                    if s != "ej_kontrollerad" and c["osaker"]:
+                        # Ett belopp som inte kunde läsas säkert men ändå avviker (till exempel mot en not som
+                        # saknas, vilket inte beror på beloppet) behåller skälet, så att rapporten aldrig säger att
+                        # läsningarna gav samma belopp.
+                        cl["osaker"] = True
+                        cl["orsaker"] = [c.get("orsak") or "beloppet kunde inte läsas säkert"]
+                        cl["orsak"] = cl["orsaker"][0]
                     if s == "ej_kontrollerad":
                         skal = list(dict.fromkeys(x for x in [c.get("orsak")] + orsak.get(n, []) if x))
                         cl["orsaker"] = skal or ["beloppet kunde inte läsas säkert" if c["osaker"]

@@ -13,7 +13,7 @@ from collections import defaultdict
 from itertools import combinations
 
 from ..belopp import normalisera_namn
-from .avsnitt import TABELLDELAR, ar_ort_och_datum, avsnittstyp, notrubrik
+from .avsnitt import TABELLDELAR, ar_ort_och_datum, ar_principnot, avsnittstyp, notrubrik
 from .rader import ETIKETT_I_HUVUD, HUVUD_INDRAG, Falt, Rad, ar_kolumnhuvud, tolka_rad
 from .underskrifter import avbryt
 
@@ -24,7 +24,8 @@ SAMMANSLAGNING = 12  # tecken: kolumner som aldrig står på samma rad och ligge
 ARTAL = re.compile(r"(19|20)\d\d")
 STARKA_SUMMOR = re.compile(r"^(?:summa|s a|totalt|totala|total)\b")
 SVAGA_SUMMOR = re.compile(
-    r"^(?:rörelseresultat|bruttoresultat|bruttovinst|resultat (?:efter|före)\b|årets resultat$|periodens resultat$"
+    r"^(?:rörelseresultat|bruttoresultat|bruttovinst|resultat (?:efter|före)\b"
+    r"|(?:årets|periodens) (?:resultat|vinst|förlust)$|driftnetto$|förvaltningsresultat$"
     r"|utgående\b|redovisat värde|redovisade värden|bokfört värde|bokförda värden|belopp vid årets utgång"
     r"|vid årets utgång|.*vid (?:årets|periodens) slut$|årets kassaflöde|periodens kassaflöde|kassaflöde från"
     r"|summa"
@@ -222,6 +223,13 @@ def _ar_lopande_text(r):
     return len(et) > 90 or (et[-1:] in ".:;" and len(et.split()) >= 4) or (len(et.split()) >= 9)
 
 
+def _mellanrubrik_i_kassaflodet(avsnitt, cur, r):
+    """En lång mellanrubrik mitt i kassaflödesanalysen ("Justering för poster som inte ingår i kassaflödet, mm") är
+    ingen löpande text och delar inte tabellen: raderna under den hör till samma delsumma som raderna ovanför."""
+    return (avsnitt["typ"] == "kassaflodesanalys" and cur is not None and any(x.beloppsfalt for x in cur["rader"])
+            and len(r.etikett) <= 90 and r.etikett[-1:] not in ".;")
+
+
 def _fortsatt_huvud(r, huvud):
     """En senare rad i en kolumnrubrik som bryts ("Aktie-" / "kapital", "Upp-" / "skrivnings-" / "fond"): bara
     text, ingen etikett till vänster, och varje fält står under ett fält på någon av rubrikraderna ovanför (inte
@@ -251,6 +259,29 @@ def _rubrikrad_ovanfor(r, huvud):
     return bool(under) and all(under[0].start - 2 <= f.start and f.slut <= under[-1].slut + 2 for f in falt)
 
 
+# Ett fält som bara är en enhet ("(Tkr)", "tkr", "Belopp i kr"), och ett fält där enheten och åren står ihop
+# ("(Tkr) 2025", "2022 2021"): så skriver e-signerade fjolårsfiler flerårsöversiktens rubrikrad, "Flerårsöversikt
+# (Tkr)   2024   2023   2022 2021" (issue #77).
+_ENHET_FALT = r"\(?\s*(?:belopp i\s+)?(?:[tmk]?kr|[tkm]?sek|(?:hela |tusen |tusentals )?kronor)\s*\)?"
+_ENHETSFALT = re.compile(_ENHET_FALT, re.I)
+_ENHET_OCH_AR = re.compile(rf"(?:{_ENHET_FALT}\s+)?((?:19|20)\d\d(?:\s+(?:19|20)\d\d)*)", re.I)
+
+
+def _enhetsfalt(f):
+    return f.typ == "text" and bool(_ENHETSFALT.fullmatch(f.text.strip()))
+
+
+def _ar_i_rubrikfalt(f):
+    """Åren i ett fält på en rubrikrad: ["2024"] för "2024", ["2025"] för "(Tkr) 2025", ["2022", "2021"] för
+    "2022 2021". Tom lista när fältet inte är år (med eller utan enhet före)."""
+    if f.typ == "belopp" and ARTAL.fullmatch(f.text):
+        return [f.text]
+    if f.typ != "text":
+        return []
+    m = _ENHET_OCH_AR.fullmatch(f.text.strip())
+    return m.group(1).split() if m else []
+
+
 def _rubrik_med_arskolumner(r):
     """Avsnittsrubriken står på samma rad som kolumnrubrikerna, där åren lästs som belopp ("Resultaträkning   Not
     2026   2025"). Rubriken ska då börja raden och resten vara årtal och på sin höjd en Not-kolumn. Datumkolumner
@@ -259,8 +290,11 @@ def _rubrik_med_arskolumner(r):
         return False
     artal = 0
     for f in r.falt[1:]:
-        if f.typ == "belopp" and ARTAL.fullmatch(f.text):
-            artal += 1
+        ar_ = _ar_i_rubrikfalt(f)
+        if ar_:
+            artal += len(ar_)
+        elif _enhetsfalt(f):
+            continue  # "Flerårsöversikt   (Tkr)   2024   2023" (issue #77)
         elif f.typ not in ("text", "period") or normalisera_namn(f.text) not in ("not", "noter"):
             return False
     return artal > 0
@@ -287,23 +321,46 @@ def _textrader(avsnitt, stycken):
     """Delens text rad för rad i dokumentets ordning: löptexten och också korta rader utan belopp (rubriker och
     rader som en mening bryts på, "Nettoomsättningen uppgick" / "till 22,4 Mkr"), som stycken inte har."""
     lopande = {id(r) for r in stycken}
-    return [{"sida": r.sida, "text": " ".join(r.ra.split())} for slag, r in avsnitt["rader"]
+    return [{"sida": r.sida, "radnr": r.radnr, "text": " ".join(r.ra.split())} for slag, r in avsnitt["rader"]
             if slag not in ("avsnittsrubrik", "upprepad_rubrik") and r.falt
             and (id(r) in lopande or not r.beloppsfalt)]
 
 
-def _ny_tabell(rubrik=None, not_=None):
-    return {"rubrik": rubrik, "not": not_, "huvud": [], "rader": [], "fore": []}
+_ENHETSORD = r"(?:hela kronor|kronor|kr|sek|tkr|tsek|ksek|kkr|tusen(?:tal|tals)? kronor|mkr|msek|miljoner kronor)"
+_BARA_ENHET = re.compile(rf"(?:(?:alla )?belopp (?:redovisas |anges )?i )?\(?{_ENHETSORD}\)?"
+                         r"(?: om inget annat anges)?\.?", re.I)
+
+
+def _bara_enhet(text):
+    """Enheten när raden inte säger något annat än den ("Tkr", "Belopp i tkr", "(Mkr)"), annars None. En mening som
+    råkar nämna tkr ("Banklånet om 1 250 tkr fördelas enligt följande.") är ingen enhetsrad."""
+    t = (text or "").strip()
+    return enhet(t) if _BARA_ENHET.fullmatch(t) else None
+
+
+def _ny_tabell(rubrik=None, not_=None, stand=(None, 0)):
+    """stand är (enhet, löpnummer) för den senaste fristående enhetsraden i notavsnittet när tabellen började."""
+    return {"rubrik": rubrik, "not": not_, "huvud": [], "rader": [], "fore": [], "stand": stand}
 
 
 def _gruppera(avsnitt):
     """Delar avsnittets rader i tabeller. Returnerar (tabeller, stycken)."""
     tabeller, stycken, cur, vantande = [], [], None, []
     huvud_senast = False
+    stand = (None, 0)
     for slag, r in avsnitt["rader"]:
+        if (avsnitt["typ"] == "noter" and slag != "notrubrik" and not r.beloppsfalt
+                and _bara_enhet(r.etikett)):
+            # En rad som bara anger enheten ("Tkr" under rubriken Noter, issue #79) gäller noterna som följer, också
+            # över sidbrott, tills en annan enhet anges. Står den under notrubriken, före notens första belopp, gäller
+            # den noten (som raden före tabellen) och sedan noterna som följer.
+            if cur is not None and cur["not"] is not None and not any(x.beloppsfalt for x in cur["rader"]):
+                cur["fore"].append(r)
+            else:
+                stand = (_bara_enhet(r.etikett), stand[1] + 1)
         if slag == "notrubrik":
             nr, titel = notrubrik(r.etikett)
-            cur = _ny_tabell(_notetikett(r), nr)
+            cur = _ny_tabell(_notetikett(r), nr, stand)
             cur["notrad"] = (r.sida, r.radnr)
             tabeller.append(cur)
             vantande, huvud_senast = [], False
@@ -335,7 +392,7 @@ def _gruppera(avsnitt):
             elif cur is not None and cur["rader"] and r.sida != cur["rader"][-1].sida:
                 cur["huvud_upprepat"] = cur.get("huvud_upprepat", []) + [r]  # samma tabell på nästa sida
             else:
-                cur = _ny_tabell()
+                cur = _ny_tabell(stand=stand)
                 cur["huvud"].append(r)
                 if vantande and _rubrikrad_ovanfor(vantande[-1], r):
                     cur["huvud"].insert(0, vantande.pop())
@@ -347,13 +404,13 @@ def _gruppera(avsnitt):
         huvud_senast = False
         if r.beloppsfalt:
             if cur is None:
-                cur = _ny_tabell()
+                cur = _ny_tabell(stand=stand)
                 cur["fore"] = vantande
                 tabeller.append(cur)
                 vantande = []
             cur["rader"].append(r)
             continue
-        if _ar_lopande_text(r):
+        if _ar_lopande_text(r) and not _mellanrubrik_i_kassaflodet(avsnitt, cur, r):
             stycken.append(r)
             if cur is not None and any(x.beloppsfalt for x in cur["rader"]) and cur["not"] is None:
                 cur = None
@@ -593,11 +650,13 @@ def _kolumner_med_textrubriker(rader, grupper, notgrupp, beloppsgrupper, lagen, 
     """
     hela = max((len([f for f in r.beloppsfalt if id(f) not in notade]) for r in rader), default=0)
     if len(beloppsgrupper) == hela and len(rubriker) == hela:
-        return _klustrade_kolumner(grupper, notgrupp, beloppsgrupper, lagen, rubriker)
+        return _mellan_kolumner(rader, notade, hela, notlage, beloppsgrupper,
+                                _klustrade_kolumner(grupper, notgrupp, beloppsgrupper, lagen, rubriker))
     if len(rubriker) != hela and len(beloppsgrupper) == len(rubriker):
         # Raderna har fler eller färre belopp än huvudet har rubriker, men klustringen ger lika många kolumner som
         # rubrikerna: då står varje rubrik över sin kolumn.
-        return _klustrade_kolumner(grupper, notgrupp, beloppsgrupper, lagen, rubriker)
+        return _mellan_kolumner(rader, notade, hela, notlage, beloppsgrupper,
+                                _klustrade_kolumner(grupper, notgrupp, beloppsgrupper, lagen, rubriker))
     # Lika många rubriker som belopp på de fullständiga raderna: rubrikerna tar kolumnerna i ordning. Annars går det
     # inte att avgöra vilken rubrik som hör till vilket belopp, och kolumnerna får inga namn.
     namn = rubriker if len(rubriker) == hela else [None] * hela
@@ -611,6 +670,34 @@ def _kolumner_med_textrubriker(rader, grupper, notgrupp, beloppsgrupper, lagen, 
         placering[f_id] = "not"
     kolumner = [{"index": i, "namn": n, "hoger": float(referenser[i])} for i, n in enumerate(namn)]
     return kolumner, placering, notgrupp is not None
+
+
+def _mellan_kolumner(rader, notade, hela, notlage, beloppsgrupper, klustrat):
+    """Klustringens kolumner, men ett belopp som står mellan två kolumner blir osäkert i stället för att föras till
+    den ena (issue #80). Klustringen slår ihop ett ensamt läge med närmaste grannkolumn när de aldrig står på samma
+    rad, också när läget står nästan mitt emellan: då gissar den. Lägena som de fullständiga raderna ger
+    (_ordna_mot_arsrubriker) avgör i stället: ligger ett belopp för långt från dem för att gå att skilja från
+    grannkolumnen kan det inte kontrolleras. Beloppen står kvar i klustringens kolumner; inget flyttas.
+
+    Lägena gäller efter klustringens index: kolumnerna är lika många (len(beloppsgrupper) == hela) och båda
+    ordnar dem från vänster."""
+    if len(beloppsgrupper) != hela or hela < 2:
+        return klustrat
+    ordnad = _ordna_mot_arsrubriker(rader, notade, hela, notlage)
+    if ordnad is None:
+        return klustrat
+    placering, _, osakra = ordnad
+    for f in osakra:
+        f.osaker = True
+    for r in rader:
+        for f in r.beloppsfalt:
+            if getattr(f, "forskjuten", False):
+                # Förskjutningen avgjordes mot de fullständiga raderna, men klustringens kolumner gäller. Är de
+                # inte samma kolumner går raden inte att placera säkert.
+                f.forskjuten = False
+                if placering.get(id(f)) != klustrat[1].get(id(f)):
+                    f.osaker = True
+    return klustrat
 
 
 OKLAR = []  # huvudet har textrubriker, men de går inte att föra samman till kolumner säkert
@@ -751,10 +838,21 @@ def _kolumnnamn(huvud, lagen):
     namn = [[] for _ in lagen]
     for h in huvud:
         falt = [f for f in h.falt if not (f.typ == "period" and f.text.lower() in ("not", "noter"))]
+        rubrikrad = bool(falt and falt[0].typ == "text" and falt[0] is h.falt[0] and avsnittstyp(falt[0].text))
         if falt and falt[0].typ == "text" and (falt[0] is h.falt[0]) and (
                 avsnittstyp(falt[0].text) or ETIKETT_FORE_RUBRIKER.match(falt[0].text)
                 or len(falt) > len(lagen)):
             falt = falt[1:]
+        if rubrikrad and _rubrik_med_arskolumner(h):
+            # Avsnittsrubriken på kolumnraden med enheten ("Flerårsöversikt   (Tkr)   2024   2023   2022 2021",
+            # issue #77): enheten är ingen kolumn, och ett fält med flera år är flera kolumner. Räcker åren till
+            # alla kolumner får de dem i ordning.
+            ar_ = [a for f in falt for a in _ar_i_rubrikfalt(f)]
+            if len(ar_) == len(lagen):
+                for i, a in enumerate(ar_):
+                    namn[i].append(a)
+                continue
+            falt = [f for f in falt if not _enhetsfalt(f)]
         if not falt or not lagen:
             continue
         if len(falt) == len(lagen):
@@ -791,6 +889,13 @@ def _tabellens_enhet(tabell, avsnitt, dok_enhet):
         e = enhet(h.etikett) or enhet(h.falt[0].text if h.falt else "")
         if e:
             return e, "tabell"
+        # Enheten som eget fält eller före åren på kolumnraden ("(Tkr)", "(Tkr) 2025"; issue #77).
+        for f in h.falt[1:]:
+            m = _ENHET_OCH_AR.fullmatch(f.text.strip()) if f.typ == "text" else None
+            if _enhetsfalt(f) or (m and _ENHETSFALT.match(f.text.strip())):
+                e = enhet(f.text)
+                if e:
+                    return e, "tabell"
     for r in tabell["fore"]:
         if len(r.etikett) <= 60:
             e = enhet(r.etikett)
@@ -852,8 +957,11 @@ def konvertera(inlast):
     for ai, a in enumerate(_dela_i_avsnitt(rader), start=1):
         tabeller, stycken = _gruppera(a)
         tab_ut = []
+        lopande, sedd = None, 0  # notavsnittets senaste enhet (issue #79)
         for t in tabeller:
             tnr += 1
+            if a["typ"] == "noter" and t["not"] is not None and ar_principnot(t["rubrik"]):
+                continue  # siffrorna i principnoten (år, procent) är inga belopp och tas inte med (issue #69)
             kolumner, placering, har_not = _kolumner(t, a["typ"])
             rad_ut = [_rad_ut(r, placering, i) for i, r in enumerate(t["rader"], start=1)]
             for ru in rad_ut:
@@ -867,6 +975,13 @@ def konvertera(inlast):
                                       "i filen. Beloppen är placerade i kolumnerna efter avstånden mellan dem; "
                                       "jämför raden med sidbilden."})
             enhet_, enhet_kalla = _tabellens_enhet(t, a, meta["enhet"])
+            if a["typ"] == "noter":
+                if t["stand"][1] != sedd:  # en enhetsrad har kommit sedan förra tabellen och gäller före dess enhet
+                    lopande, sedd = t["stand"][0], t["stand"][1]
+                if enhet_kalla != "dokument":
+                    lopande = enhet_
+                elif lopande:
+                    enhet_, enhet_kalla = lopande, "tidigare"
             tab_ut.append({"id": f"t{tnr}", "rubrik": t["rubrik"], "not": t["not"],
                            "enhet": enhet_, "enhet_kalla": enhet_kalla, "notkolumn": har_not,
                            "kolumner": kolumner, "rader": rad_ut})
