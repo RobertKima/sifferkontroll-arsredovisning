@@ -299,3 +299,80 @@ def test_aldre_ar_som_skiljer_3_tkr_avviker(tmp_path):
     avviker = [(k["kontroll"], k["text"], k["angivet"], k["beraknat"]) for k in res["kontroller"]
                if k["status"] == "avviker"]
     assert avviker == [("S8", "Nettoomsättning: 2023 mot samma år i fjolårets flerårsöversikt", 11053, 11050)]
+
+
+# ---------- tillbakagångar mot 0.4.10 (uppföljning av issue #77) ----------
+
+def _rr_rubrik_ihop(t, ar=2026):
+    """Resultaträkningens rubrikrad som i fyra testbanksfiler (ReportLab): perioderna och ordet Not ihopklistrade på
+    en rad, "Belopp i kr   2026-01-01–2026-12-31Not 2025-01-01–2025-12-31", medan beloppen står i två tydliga
+    kolumner."""
+    rader = t.split("\n")
+    i = next(i for i, r in enumerate(rader) if r.startswith("Belopp i kr") and f"{ar}-01-01" in r)
+    ny = "Belopp i kr".ljust(60) + f"{ar}-01-01–{ar}-12-31Not {ar - 1}-01-01–{ar - 1}-12-31"
+    return "\n".join(rader[:i] + [ny] + rader[i + 2:])
+
+
+def test_ihopklistrad_rubrikrad_over_tva_beloppskolumner_jamfors(tmp_path):
+    """Spärren slår bara till när kolumnerna verkligen inte gick att skilja åt (färre beloppskolumner än rubriken har
+    år). Här har tabellen två kolumner för två år: läget avgör som i 0.4.10, och S8 prövar resultaträkningen. Med för
+    bred spärr tappade filerna 14–16 avprickade belopp var."""
+    t = _rr_rubrik_ihop(text("HAN-REN", AR))
+    assert "Belopp i kr" + " " * 49 + "2026-01-01–2026-12-31Not 2025-01-01–2025-12-31" in t
+    res = _kor_text(tmp_path, t, text("HAN-REN", FG))
+    bas = _kor_text(tmp_path, text("HAN-REN", AR), text("HAN-REN", FG))
+    assert [(k["kontroll"], k["text"], k.get("orsak")) for k in res["kontroller"] if k["status"] != "stammer"] == []
+    rr = [k for k in res["kontroller"] if k["kontroll"] == "S8" and k["avsnittstyp"] == "resultatrakning"]
+    assert rr and len(rr) == len([k for k in bas["kontroller"] if k["kontroll"] == "S8"
+                                  and k["avsnittstyp"] == "resultatrakning"])
+    assert res["sammanfattning"]["belopp_avprickade"] == bas["sammanfattning"]["belopp_avprickade"]
+
+
+def _wk(bolag, fil, tmp_path, namn):
+    from pdfbygge import wkhtmltopdf_lik
+
+    rak = bygg_pdf(text(bolag, fil), tmp_path / f"{namn}_rak.pdf", storlek=11, rubrikstorlek=12)
+    return wkhtmltopdf_lik(rak, tmp_path / f"{namn}.pdf")
+
+
+def test_wkhtmltopdf_filen_har_formatets_monster(tmp_path):
+    """Testfilen ska ha formatet, annars prövar testet inget: CTM 0,24 med speglad y, teckenstorlek 42–50, tecken
+    för tecken med Td i samma BT, och dubbelskrivna rubriker (fejkad fetstil)."""
+    import pypdf
+    from pypdf.generic import ContentStream
+
+    r = pypdf.PdfReader(str(_wk("HAN-REN", FG, tmp_path, "fjol")))
+    assert r.metadata["/Creator"].startswith("wkhtmltopdf") and r.metadata["/Producer"].startswith("Qt")
+    ops = ContentStream(r.pages[3].get_contents(), None).operations
+    assert [float(v) for v in ops[1][0]] == [0.24, 0, 0, -0.24, 28.32, 813.68]
+    grader = {round(float(o[1]), 1) for o, op in ops if op == b"Tf"}
+    assert grader and all(42 <= g <= 50 for g in grader), grader
+    assert sum(op == b"Td" for _, op in ops) > 10 * sum(op == b"BT" for _, op in ops) / 2
+    tj = [str(o[0]) for o, op in ops if op == b"Tj"]
+    assert "".join(tj).count("Balansräkning") >= 2  # rubriken skriven två gånger
+
+
+@pytest.mark.parametrize("bolag", ["KON-REN", "HAN-REN"])
+def test_wkhtmltopdf_samma_utfall_med_och_utan_omrakningen(bolag, tmp_path, monkeypatch):
+    """CTM-omräkningen är neutral för wkhtmltopdf: samma layouttext och samma kontrollutfall med och utan den. Förut
+    slog den till och en verklig fjolårsfil gick från 149 till 133 avprickade belopp; i testfilen från 122 till 22."""
+    from sifferkontroll.inlasning import pdftext
+
+    ar, fjol = _wk(bolag, AR, tmp_path, "ar"), _wk(bolag, FG, tmp_path, "fjol")
+
+    def kor():
+        lay = [[pdftext.layouttext(s) for s in pdftext.oppna(p).pages] for p in (ar, fjol)]
+        inlast = las(fjol)
+        res = kontroller.kor(konvertera(las(ar)), fjolar=konvertera(inlast))
+        utfall = [(k["kontroll"], k["text"], k["kolumn"], k["status"], k.get("angivet"), k.get("beraknat"))
+                  for k in res["kontroller"]]
+        return lay, utfall, res["sammanfattning"], inlast.lagningar
+
+    med = kor()
+    assert not any("skalad CTM" in rad for rad in med[3]), med[3]
+    monkeypatch.setattr(pdftext, "_normalisera_ctm", lambda sida, ops=None: False)
+    utan = kor()
+    assert med[0] == utan[0]
+    assert med[1] == utan[1]
+    assert med[2] == utan[2]
+    assert med[2]["belopp_avprickade"] > 100

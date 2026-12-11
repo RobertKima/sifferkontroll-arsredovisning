@@ -204,6 +204,68 @@ def esignerad(sokvag, mal, stampel="ID: 7F3C9A2E41B05D68 Status: Signerat av all
         w.write(fh)
     return mal
 
+
+WK_SKALA = 0.24
+WK_FORSKJUTNING = (28.32, 813.68)
+
+
+def wkhtmltopdf_lik(sokvag, mal, fetstil=True):
+    """Skriver om pdf:en som wkhtmltopdf 0.12 (Qt 4.8) skriver sina sidor (issue #77, uppföljning): sidan skalar 0,24
+    och speglar y ("0.24 0 0 -0.24 28.32 813.68 cm"), och varje textbit skrivs tecken för tecken i ett BT med
+    teckenstorlek runt 35 till 50: "BT /F1 35.4 Tf 1 0 0 -1 0 0 Tm x y Td (N) Tj 28.27 0 Td (e) Tj ... ET".
+    Mellanslag skrivs inte; nästa tecken flyttas bara längre. Med fetstil skrivs rubrikerna (en rad med ett enda fält)
+    två gånger med en liten förskjutning, som Qt fejkar fetstil. Sidan ser likadan ut; bara sättet att skriva den
+    skiljer."""
+    import pypdf
+    from pypdf.generic import ContentStream, FloatObject, NameObject, NumberObject, TextStringObject
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+    def tal(v):
+        return FloatObject(round(v, 4))
+
+    k, (e, f) = WK_SKALA, WK_FORSKJUTNING
+    r = pypdf.PdfReader(str(sokvag))
+    w = pypdf.PdfWriter()
+    for sida in r.pages:
+        ny = w.add_page(sida)
+        bitar, typsnitt, storlek, tm = [], None, None, None
+        for operander, op in ContentStream(ny.get_contents(), None).operations:
+            if op == b"Tf" and len(operander) == 2:
+                typsnitt, storlek = operander[0], float(operander[1])
+            elif op == b"Tm" and len(operander) == 6:
+                tm = (float(operander[4]), float(operander[5]))
+            elif op == b"Tj" and tm is not None:
+                bitar.append((typsnitt, storlek, tm[0], tm[1], str(operander[0])))
+        per_rad = {}
+        for b in bitar:
+            per_rad.setdefault(b[3], []).append(b)
+        ops = [([], b"q"), ([tal(k), tal(0), tal(0), tal(-k), tal(e), tal(f)], b"cm")]
+        for b in bitar:
+            namn, grad, x, y, txt = b
+            tf = grad / k
+            ganger = [(0.0, 0.0)]
+            if fetstil and len(per_rad[y]) == 1 and not any(c.isdigit() for c in txt):
+                ganger.append((0.3 / k, 0.0))  # fejkad fetstil: samma text en gång till, förskjuten
+            for dx, dy in ganger:
+                ops += [([], b"BT"), ([namn, tal(tf)], b"Tf"),
+                        ([NumberObject(1), NumberObject(0), NumberObject(0), NumberObject(-1), NumberObject(0),
+                          NumberObject(0)], b"Tm"),
+                        ([tal((x - e) / k + dx), tal(-((f - y) / k + dy))], b"Td")]
+                for i, c in enumerate(txt):
+                    if i:
+                        ops.append(([tal(stringWidth(txt[i - 1], "Helvetica", tf)), tal(0)], b"Td"))
+                    ops.append(([TextStringObject(c)], b"Tj"))
+                ops.append(([], b"ET"))
+        ops.append(([], b"Q"))
+        innehall = ContentStream(None, None)
+        innehall.operations = ops
+        ny[NameObject("/Contents")] = w._add_object(innehall)
+    w.add_metadata({"/Producer": "Qt 4.8.7", "/Creator": "wkhtmltopdf 0.12.6.1"})
+    with open(str(mal), "wb") as fh:
+        w.write(fh)
+    return mal
+
+
 def ett_textobjekt(sokvag, mal, flytt="Tm"):
     """Skriver om pdf:en så att all text på en sida står i ett enda textobjekt (BT ... ET), som en del
     bokslutsprogram skriver sina sidor (issue #80). reportlab sätter varje textbit i ett eget textobjekt.
@@ -234,6 +296,68 @@ def ett_textobjekt(sokvag, mal, flytt="Tm"):
             text.append((operander, op))
         ny = ContentStream(None, None)
         ny.operations = fore + [([], b"BT")] + text + [([], b"ET")]
+        sida[NameObject("/Contents")] = ny
+        w.add_page(sida)
+    with open(str(mal), "wb") as fh:
+        w.write(fh)
+    return mal
+
+
+WK_CTM = (0.24, 0, 0, -0.24, 28.32, 813.68)  # som wkhtmltopdf: skala 0,24 och y-axeln vänd
+
+
+def teckenvis(sokvag, mal, fetstil=None, forskjutning=0.4):
+    """Skriver om pdf:en som wkhtmltopdf skriver sina sidor (issue #80, prövat mot en verklig fil från wkhtmltopdf
+    0.12.6.1 med Qt 4.8.7): sidan har "0.24 0 0 -0.24 28.32 813.68 cm", all text står i ett textobjekt med
+    "1 0 0 -1 0 0 Tm", och texten skrivs tecken för tecken, en Tj per tecken med Td till nästa. Teckenstorleken
+    står i den skalade rymden (8,5 punkter blir 35,4). Geometrin är densamma som i originalet.
+
+    fetstil(text) -> bool: text som skrivs två gånger, den andra förskjuten `forskjutning` punkter åt höger
+    ("fejkad fetstil")."""
+    import pypdf
+    from pypdf.generic import ContentStream, FloatObject, NameObject, TextStringObject
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+    a, _, _, d, e, f = WK_CTM
+    r = pypdf.PdfReader(str(sokvag))
+    w = pypdf.PdfWriter()
+    for sida in r.pages:
+        ops = ContentStream(sida.get_contents(), None).operations
+        ut = [([FloatObject(v) for v in WK_CTM], b"cm"), ([], b"BT"),
+              ([FloatObject(v) for v in (1, 0, 0, -1, 0, 0)], b"Tm")]
+        tlm = [0.0, 0.0]  # radens början i textrymden (Td räknas från den)
+        storlek, typsnitt, satt = 10.0, "/F1", None
+        lage = None
+
+        def flytta(tx, ty):
+            ut.append(([FloatObject(round(tx - tlm[0], 4)), FloatObject(round(ty - tlm[1], 4))], b"Td"))
+            tlm[:] = [tx, ty]
+
+        def skriv(text, x, y):
+            nonlocal satt
+            g = storlek / a
+            if satt != (typsnitt, g):
+                ut.append(([NameObject(typsnitt), FloatObject(round(g, 4))], b"Tf"))
+                satt = (typsnitt, g)
+            tx, ty = (x - e) / a, (y - f) / -d  # Tm [1 0 0 -1] vänder y en gång till
+            for tecken in text:
+                flytta(tx, ty)
+                ut.append(([TextStringObject(tecken)], b"Tj"))
+                tx += stringWidth(tecken, "Helvetica", g)
+
+        for operander, op in ops:
+            if op == b"Tf":
+                typsnitt, storlek = str(operander[0]), float(operander[1])
+            elif op == b"Tm":
+                lage = (float(operander[4]), float(operander[5]))
+            elif op == b"Tj" and lage:
+                t = str(operander[0])
+                skriv(t, *lage)
+                if fetstil and fetstil(t):
+                    skriv(t, lage[0] + forskjutning, lage[1])
+        ut.append(([], b"ET"))
+        ny = ContentStream(None, None)
+        ny.operations = ut
         sida[NameObject("/Contents")] = ny
         w.add_page(sida)
     with open(str(mal), "wb") as fh:

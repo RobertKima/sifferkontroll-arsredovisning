@@ -62,9 +62,31 @@ def kolumnens_ar(namn):
     return ar[-1][1]
 
 
+def rubrikens_antal_ar(namn):
+    """Antalet olika år som rubriken namnger (ett intervall räknas som sitt slutår)."""
+    return len({slut for _, slut in rubrikens_ar(namn)})
+
+
+def belopp_per_rad(tabell):
+    """Typiskt antal belopp på en rad i tabellen (median bland raderna med belopp, den högre vid lika): så många
+    beloppskolumner gick att skilja åt. Kolumnerna kan vara fler, när belopp som klistrats ihop ("640 520") hamnat i
+    olika kluster, och en enstaka rad kan få två belopp ändå ("-328 -230", "38 42")."""
+    import statistics
+
+    antal = [n for r in tabell.get("rader", []) if r["typ"] == "belopp"
+             for n in [sum(1 for c in r.get("celler", []) if c["varde"] is not None or c["osaker"])] if n]
+    return statistics.median_high(antal) if antal else 0
+
+
 def hopklistrad_rubrik(tabell):
-    """Kolumnrubriken i tabellen som är flera år i ett fält (hopklistrad), annars None."""
-    return next((k["namn"] for k in tabell["kolumner"] if hopklistrad(k["namn"])), None)
+    """Kolumnrubriken i tabellen som är flera år i ett fält (hopklistrad), när kolumnerna verkligen inte gick att
+    skilja åt: raderna har typiskt färre belopp än rubriken har år, alltså står två belopp i samma cell. Annars None.
+    En rubrikrad som bara klistrats ihop i texten ("2026-01-01–2026-12-31Not 2025-01-01–2025-12-31") över två
+    tydliga beloppskolumner räknas inte."""
+    for k in tabell["kolumner"]:
+        if hopklistrad(k["namn"]) and rubrikens_antal_ar(k["namn"]) > belopp_per_rad(tabell):
+            return k["namn"]
+    return None
 
 
 def dokumentets_ar(dokument):
