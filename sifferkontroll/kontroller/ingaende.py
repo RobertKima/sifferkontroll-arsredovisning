@@ -169,8 +169,17 @@ def _mot_fjolaret(dokument, fjolar, ar, fg):
         for x, (a, t, ri), _ in par:
             n = sedda.get(x, 0)
             sedda[x] = n + 1
-            ki = _arskolumn(t, ar, 0)
-            if ki is None or cell(ri, ki)[0] == "tom":
+            hop = jamforelse._hopklistrad(a, t)
+            ki = None if hop else _arskolumn(t, ar, 0)
+            if ki is None:
+                kh = next((c["kolumn"] for c in ri.get("celler", []) if c["varde"] is not None or c["osaker"]), None)
+                if hop and kh is not None:  # issue #77: kolumnerna gick inte att skilja åt
+                    p = post("S11", a, t, ri, kh, text=f"{ri['text']}: mot utgående värde i fjolårets not",
+                             jamfort_med=f"fjolårets not ({rubrik})")
+                    ut.append(dict(p, status="kan_ej_kontrolleras",
+                                   orsak=jamforelse.HOPKLISTRAD.format(vems="årets", vad=f"not ({rubrik})", namn=hop)))
+                continue
+            if cell(ri, ki)[0] == "tom":
                 continue
             kandidater = fg_utg.get(x, [])
             if len(kandidater) != antal[x]:
@@ -183,8 +192,14 @@ def _mot_fjolaret(dokument, fjolar, ar, fg):
                 ut.append(dict(p, status="kan_ej_kontrolleras", orsak=orsak))
                 continue
             fa, ft, fr = kandidater[n]
-            kf = _arskolumn(ft, fg, 0)
+            hop = jamforelse._hopklistrad(fa, ft)
+            kf = None if hop else _arskolumn(ft, fg, 0)
             if kf is None:
+                if hop:  # issue #77: fjolårets kolumner gick inte att skilja åt, jämför inte med en av dem
+                    p = post("S11", a, t, ri, ki, text=f"{ri['text']}: mot {fr['text'].lower()} i fjolårets not",
+                             jamfort_med=f"fjolårets not ({rubrik})", fjolar=jamforelse._fjolref(fa, ft, fr, None))
+                    ut.append(dict(p, status="kan_ej_kontrolleras", orsak=jamforelse.HOPKLISTRAD.format(
+                        vems="fjolårets", vad=f"not ({rubrik})", namn=hop)))
                 continue
             if cell(fr, kf)[0] == "tom":
                 if cell(ri, ki) == ("varde", 0):

@@ -38,8 +38,9 @@ from ..belopp import formatera, normalisera_namn
 from ..namn import namnnyckel, samma_namn
 from .eget_kapital import INGANG, UTGANG, balansar
 from .enheter import obestamd, tabellernas_enheter, varifran
-from .gemensamt import (annan_enhet_an_tabellen, ar_belopp, cell, dokumentets_ar, faktor, jamfor, kolumn_for_ar, kolumnens_ar,
-                        omraknat, post, radens_belopp_ar_kronor, ref, tolerans_avrundning)
+from .gemensamt import (annan_enhet_an_tabellen, ar_belopp, cell, dokumentets_ar, faktor, hopklistrad,
+                        hopklistrad_rubrik, jamfor, kolumn_for_ar, kolumnens_ar, omraknat, post,
+                        radens_belopp_ar_kronor, ref, rubrikens_ar, tolerans_avrundning)
 from .noter import _ar_del
 
 DELAR = {"resultatrakning": "resultaträkning", "balansrakning": "balansräkning"}
@@ -200,7 +201,7 @@ def _oparade_fg(fg_rader, parade_f, kol_f):
         if j in parade_f:
             continue
         fa, ft, fr, _ = y
-        k_f = kol_f(ft)
+        k_f = None if _hopklistrad(fa, ft) else kol_f(ft)
         c = cell(fr, k_f) if k_f is not None else ("tom",)
         if c[0] != "varde" or c[1] == 0 or _ensam_summarad(ft, fr):
             continue
@@ -214,6 +215,35 @@ DEL_UTAN_FJOL = ("raden är en del av posten och finns inte i {var}; "
                  "0 i jämförelsekolumnen kan inte stämmas av mot fjolåret")
 
 
+_KOLUMNRAD_ORD = re.compile(r"(?i)belopp|tusental|kronor|t?kr|mkr|t?sek|msek|not|\bi\b|(?:19|20)\d\d(?:-\d\d-\d\d)?"
+                            r"|[\d()\s:–—/.,-]")
+
+
+def _hopklistrad(a, t):
+    """Kolumnrubriken med flera år i ett fält för tabellen t i avsnittet a, annars None (issue #77). Det är en
+    kolumnrubrik (hopklistrad_rubrik), eller, när ingen kolumn har ett år, närmaste rubrikrad ovanför tabellen i
+    avsnittets text: blev rubrikraden ingen kolumnrubrik ("Belopp i tkr Not2025-12-31 2024-12-31"), fick tabellen
+    en kolumn utan namn som annars lästes efter läge."""
+    namn = hopklistrad_rubrik(t)
+    if namn or any(kolumnens_ar(k["namn"]) for k in t["kolumner"]):
+        return namn
+    forsta = {}
+    for r in t["rader"]:
+        forsta[r["sida"]] = min(r["radnr"], forsta.get(r["sida"], r["radnr"]))
+    for sida, radnr in forsta.items():
+        ovanfor = [x["text"] for x in a.get("text", []) if x["sida"] == sida and x["radnr"] < radnr
+                   and rubrikens_ar(x["text"]) and not _KOLUMNRAD_ORD.sub("", x["text"])]
+        if ovanfor and hopklistrad(ovanfor[-1]):
+            return ovanfor[-1]
+    return None
+
+
+# Issue #77: en kolumnrubrik med flera år i ett fält ("2024-12-312023-12-31") betyder att inläsningen tappade
+# avståndet mellan kolumnerna, och beloppen under står ihop på samma sätt. Tabellen jämförs då inte alls.
+HOPKLISTRAD = ("kolumnrubriken i {vems} {vad} är flera år i ett fält ({namn!r}): kolumnerna gick inte att skilja åt "
+               "när årsredovisningen lästes, så det går inte att se vilket belopp som avser vilket år")
+
+
 def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, enh, saknas_fg=True, notrubrik=None,
                   nyckel=namnnyckel, beskrivning=None, anmarkning=None):
     """Para raderna och jämför. kol_a(tabell) och kol_f(tabell) ger kolumnen för jämförelseåret. notrubrik anges
@@ -225,16 +255,30 @@ def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, enh, 
     oparade = _oparade_fg(fg_rader, parade_f, kol_f)
     for i, x in enumerate(ar_rader):
         a, t, r, _ = x
-        k_a = kol_a(t)
+        hop = _hopklistrad(a, t)
+        k_a = None if hop else kol_a(t)
         if k_a is None:
+            ki = next((c["kolumn"] for c in r.get("celler", []) if c["varde"] is not None or c["osaker"]), None)
+            if hop and ki is not None:  # kolumnerna gick inte att skilja åt: ingen cell är jämförelseåret
+                ut.append(dict(post("S8", a, t, r, ki, text=f"{_etikett(r)}: "
+                                    f"{beskrivning or 'jämförelsetal mot fjolårets ' + vad}",
+                                    jamfort_med=f"fjolårets {vad}"),
+                               status="kan_ej_kontrolleras", orsak=HOPKLISTRAD.format(vems="årets", vad=vad, namn=hop)))
             continue
         c = cell(r, k_a)
         if c[0] == "tom":
             continue
         if i in par:
             y = fg_rader[par[i]]
-            k_f = kol_f(y[1])
+            hop = _hopklistrad(y[0], y[1])
+            k_f = None if hop else kol_f(y[1])
             if k_f is None:
+                if hop:  # fjolårets kolumner gick inte att skilja åt: jämför inte med en av dem
+                    p = post("S8", a, t, r, k_a, text=f"{_etikett(r)}: "
+                             f"{beskrivning or 'jämförelsetal mot fjolårets ' + vad}",
+                             fjolar=_fjolref(y[0], y[1], y[2], None), jamfort_med=f"fjolårets {vad}")
+                    ut.append(dict(p, status="kan_ej_kontrolleras",
+                                   orsak=HOPKLISTRAD.format(vems="fjolårets", vad=vad, namn=hop)))
                 continue
             p = _jamfor_rad(x, k_a, y, k_f, tecken_fritt, vad, enh, beskrivning)
             if anmarkning and p["status"] != "kan_ej_kontrolleras":
@@ -396,6 +440,8 @@ def _flerars_ar(t, dok_ar):
     """({kolumnindex: år}, i_ordning) för en tabell i flerårsöversikten. i_ordning är True när tabellen saknar
     årsrubriker och åren lästs i ordning (räkenskapsåret först). Kolumner utan år och år som står i flera kolumner
     tas inte med."""
+    if hopklistrad_rubrik(t):
+        return {}, False  # flera år i en kolumnrubrik (issue #77): läs aldrig kolumnerna i ordning
     rubriker = {k["index"]: kolumnens_ar(k["namn"]) for k in t["kolumner"]}
     if any(rubriker.values()):
         antal = list(rubriker.values())
@@ -427,11 +473,28 @@ def _en_rad_for_alla(celler, text, orsak):
 def _flerar(dok, fjol, ar, ut, enh):
     def tabeller(d):
         d_ar = dokumentets_ar(d)
-        return [(a, t, *_flerars_ar(t, d_ar)) for a in d["avsnitt"] if a["typ"] == "flerarsoversikt"
-                for t in a["tabeller"]]
+        return [(a, t, *(({}, False) if _hopklistrad(a, t) else _flerars_ar(t, d_ar))) for a in d["avsnitt"]
+                if a["typ"] == "flerarsoversikt" for t in a["tabeller"]]
 
     ta, tf = tabeller(dok), tabeller(fjol)
     if not ta or ar is None:
+        return
+    # Issue #77: en tabell vars kolumnrubrik är flera år i ett fält går inte att knyta till år. I årets översikt blir
+    # dess belopp en rad som inte kan kontrolleras; i fjolårets kan de äldre åren inte jämföras med den.
+    for a, t, _, _ in ta:
+        hop = _hopklistrad(a, t)
+        celler = [(a, t, r, c["kolumn"]) for r in t["rader"] if r["typ"] == "belopp" for c in r.get("celler", [])
+                  if c["varde"] is not None or c["osaker"]] if hop else []
+        if celler:
+            ut.append(_en_rad_for_alla(celler, "Flerårsöversiktens äldre år mot fjolårets flerårsöversikt",
+                                       HOPKLISTRAD.format(vems="årets", vad="flerårsöversikt", namn=hop)))
+    hop_f = next((h for a, t, _, _ in tf for h in [_hopklistrad(a, t)] if h), None)
+    if hop_f:
+        celler = _aldre_celler(ta, ar - 1)
+        if celler:
+            ut.append(_en_rad_for_alla(celler, "Flerårsöversiktens äldre år mot fjolårets flerårsöversikt",
+                                       HOPKLISTRAD.format(vems="fjolårets", vad="flerårsöversikt", namn=hop_f)
+                                       + "; de äldre åren kan inte jämföras med den"))
         return
     if not tf:
         # Ingen översikt att jämföra med. Jämförelseåret prövas ändå mot räkningarna (S6); de äldre åren får skälet.

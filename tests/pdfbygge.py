@@ -128,3 +128,78 @@ def bygg_pdf(text, sokvag, typsnitt="Helvetica", storlek=8.5, rubrikstorlek=None
         c.showPage()
     c.save()
     return sokvag
+
+
+ESIGN_TF = 327.68
+ESIGN_YTTRE = 0.75
+
+
+def esignerad(sokvag, mal, stampel="ID: 7F3C9A2E41B05D68 Status: Signerat av alla", per_textbit=False):
+    """Skriver om pdf:en som e-signeringstjänsten i issue #77 (OpenPDF, modifierad med iText 5.5.8): varje sida blir
+    ett formulärobjekt som speglar y och skalar 0,75 ("0.75 0 0 -0.75 0 <höjd> cm"). Texten ritas med teckenstorlek
+    327,68 och en liten skala s i CTM som bär den verkliga storleken: "q s 0 0 s 0 0 cm BT /F1 327.68 Tf
+    1 0 0 -1 x y Tm (...) Tj ... ET Q". På varje rad ritas textbitarna med samma storlek i samma BT, var och en med
+    egen Tm. per_textbit=True ger en BT per textbit, som utdraget i issuen. Sidan ser likadan ut; bara sättet att
+    skriva den skiljer. Med stampel får varje sida en sidfot med ett id, som signeringstjänstens."""
+    import pypdf
+    from pypdf.generic import (ArrayObject, ContentStream, DecodedStreamObject, DictionaryObject, FloatObject,
+                               NameObject, NumberObject, TextStringObject)
+
+    def tal(v):
+        return FloatObject(round(v, 6))
+
+    r = pypdf.PdfReader(str(sokvag))
+    w = pypdf.PdfWriter()
+    for sida in r.pages:
+        ny = w.add_page(sida)
+        hojd = float(ny.mediabox.height)
+        res = ny["/Resources"].get_object()
+        bitar, typsnitt, storlek, tm = [], None, None, None
+        for operander, op in ContentStream(ny.get_contents(), None).operations:
+            if op == b"Tf" and len(operander) == 2:
+                typsnitt, storlek = operander[0], float(operander[1])
+            elif op == b"Tm" and len(operander) == 6:
+                tm = (float(operander[4]), float(operander[5]))
+            elif op == b"Tj" and tm is not None:
+                bitar.append((typsnitt, storlek, tm[0], tm[1], operander[0]))
+        if stampel and typsnitt is not None:
+            bitar.append((typsnitt, 6.0, 40.0, 20.0, TextStringObject(stampel)))
+        grupper = []  # textbitar som ritas i samma q s cm BT ... ET Q
+        for b in bitar:
+            if not per_textbit and grupper and grupper[-1][-1][:2] == b[:2] and grupper[-1][-1][3] == b[3]:
+                grupper[-1].append(b)
+            else:
+                grupper.append([b])
+        form_ops = [([], b"q"), ([tal(ESIGN_YTTRE), tal(0), tal(0), tal(-ESIGN_YTTRE), tal(0), tal(hojd)], b"cm")]
+        for g in grupper:
+            namn, grad = g[0][:2]
+            s = grad / (ESIGN_YTTRE * ESIGN_TF)
+            k = ESIGN_YTTRE * s
+            form_ops.extend([([], b"q"), ([tal(s), tal(0), tal(0), tal(s), tal(0), tal(0)], b"cm"), ([], b"BT"),
+                             ([namn, tal(ESIGN_TF)], b"Tf")])
+            for _, _, x, y, txt in g:
+                form_ops.append(([NumberObject(1), NumberObject(0), NumberObject(0), NumberObject(-1), tal(x / k),
+                                  tal((hojd - y) / k)], b"Tm"))
+                form_ops.append(([txt], b"Tj"))
+            form_ops.extend([([], b"ET"), ([], b"Q")])
+        form_ops.append(([], b"Q"))
+        innehall = ContentStream(None, None)
+        innehall.operations = form_ops
+        form = DecodedStreamObject()
+        form.set_data(innehall.get_data())
+        form.update({
+            NameObject("/Type"): NameObject("/XObject"),
+            NameObject("/Subtype"): NameObject("/Form"),
+            NameObject("/BBox"): ArrayObject([FloatObject(float(v)) for v in ny.mediabox]),
+            NameObject("/Resources"): res,
+        })
+        ref = w._add_object(form)
+        ny[NameObject("/Resources")] = DictionaryObject(
+            {NameObject("/XObject"): DictionaryObject({NameObject("/Xf1"): ref})})
+        sidans = ContentStream(None, None)
+        sidans.operations = [([], b"q"), ([NameObject("/Xf1")], b"Do"), ([], b"Q")]
+        ny[NameObject("/Contents")] = w._add_object(sidans)
+    w.add_metadata({"/Producer": "OpenPDF 1.3.30; modified using iText 5.5.8"})
+    with open(str(mal), "wb") as fh:
+        w.write(fh)
+    return mal

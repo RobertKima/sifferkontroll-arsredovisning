@@ -518,6 +518,176 @@ def _normalisera_textmatris(sida, ops=None):
     return True
 
 
+CTM_TOLERANS = 1e-3  # relativ skillnad mellan CTM:ens x- och y-skala som ändå räknas som likformig
+# Textlägesoperationer som Q återställer (textläge och grafikläge) och som därför sätts igen efter en omskriven
+# BT ... ET: Tf, Tc, Tw, Tz, TL, Ts, Tr och färger, linjer och /gs. Positionering och textutskrift tas inte med.
+_ATERSTALLS_AV_Q = {b"Tf", b"Tc", b"Tw", b"Tz", b"TL", b"Ts", b"Tr", b"gs", b"w", b"J", b"j", b"M", b"d", b"ri",
+                    b"i", b"CS", b"cs", b"SC", b"SCN", b"sc", b"scn", b"G", b"g", b"RG", b"rg", b"K", b"k"}
+_TEXTLAGE = {b"Tf", b"Tc", b"Tw", b"Tz", b"TL", b"Ts", b"Tr"}
+_INTE_I_BT = {b"q", b"Q", b"cm", b"Do", b"BT", b"BI", b"INLINE IMAGE"}
+
+
+def _ctm_skala(m):
+    """Skalan i en CTM [a b c d e f] som skalar likformigt (y får vara speglad), annars None."""
+    a, b, c, d = m[:4]
+    if abs(b) > 1e-9 or abs(c) > 1e-9 or a == 0 or d == 0:
+        return None
+    if abs(abs(a) - abs(d)) > CTM_TOLERANS * max(abs(a), abs(d)):
+        return None
+    return abs(a)
+
+
+def _normalisera_ctm(sida, ops=None):
+    """Flyttar en skalad CTM:s skala in i teckenstorleken, block för block (issue #77, e-signerade fjolårsfiler från
+    OpenPDF + iText 5.5.8).
+
+    Sidan speglar y och skalar 0,75 ("0.75 0 0 -0.75 0 841.92 cm"), och varje rad text ritas som
+    "q 0.044759 0 0 0.044758 0 0 cm BT /F1 327.68 Tf 1 0 0 -1 x y Tm (...) Tj ... ET Q": teckenstorleken 327,68 gånger
+    CTM:ens skala 0,0336 blir 11 punkter. pypdf:s layoutläge räknar bredden på ett mellanslag i textrymd (327,68 x
+    0,28 = 91 enheter) men avståndet mellan två textbitar i samma BT i sidans enheter (några tiotal punkter). Kvoten
+    blir 30 gånger för liten, så kolumnerna klistrades ihop: "Not2025-12-31 2024-12-31", "(Tkr) 2024 2023 2022 2021"
+    och två belopp i en cell. _normalisera_textmatris tar samma fel när skalan sitter i textmatrisen; här sitter den i
+    CTM:en, som också gäller linjer och bilder och därför inte kan skrivas om för hela sidan.
+
+    Varje BT ... ET vars CTM skalar likformigt med skalan c långt från 1, och vars teckenstorlek blir rimlig först med
+    c, skrivs om till "q 1/c 0 0 1/c 0 0 cm BT ... ET Q" med teckenstorlek, flyttningar (Tm:s e och f, Td, TD) och
+    avstånd (TL, Tc, Tw, Ts) gånger c. Textmatrisens lutning och spegling står kvar. Geometrin är oförändrad; CTM:en
+    inne i blocket skalar 1 och textrymden blir sidans enheter. Efter Q sätts textläget som blocket satte igen,
+    eftersom Q återställer det. Linjer och bilder utanför textblocken rörs inte.
+
+    Sidan skrivs om bara när varje block som behöver det går att räkna om säkert: inget q, Q, cm eller Do inne i BT
+    och ett typsnitt är satt. True om sidan ändrades. ops: sidans operationer om de redan är tolkade."""
+    from pypdf.generic import ContentStream, FloatObject, NameObject, NumberObject
+
+    ops = _operationer(sida) if ops is None else ops
+    if ops is None or not any(op == b"BT" for _, op in ops):
+        return False
+
+    def tal(v):
+        v = float(v)
+        return NumberObject(int(v)) if v.is_integer() else FloatObject(round(v, 6))
+
+    # Första genomgången: CTM och textläge vid varje BT, och om blocket ska räknas om.
+    ctm, stack = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], []
+    lage = {}  # textläget som det står (op -> operander), sparas och återställs med q/Q
+    block = {}  # index för BT -> (index för ET, c, textläget före BT)
+    i, n = 0, len(ops)
+    try:
+        while i < n:
+            operander, op = ops[i]
+            if op == b"q":
+                stack.append((ctm, dict(lage)))
+            elif op == b"Q":
+                if stack:
+                    ctm, lage = stack.pop()
+            elif op == b"cm" and len(operander) == 6:
+                ctm = _mult6([float(v) for v in operander], ctm)
+            elif op in _TEXTLAGE:
+                lage[op] = operander
+            elif op == b"BT":
+                j = i + 1
+                while j < n and ops[j][1] != b"ET":
+                    if ops[j][1] in _INTE_I_BT:
+                        return False  # blocket går inte att räkna om säkert: rör inte sidan
+                    j += 1
+                if j >= n:
+                    return False
+                fore = dict(lage)
+                grader = [float(o[1]) for o, x in ops[i + 1:j] if x == b"Tf" and len(o) == 2]
+                if not grader and b"Tf" in fore and len(fore[b"Tf"]) == 2:
+                    grader = [float(fore[b"Tf"][1])]
+                grader = [g for g in grader if g > 0]
+                c = _ctm_skala(ctm)
+                if (c is not None and (c < 1 / MINSTA_MATRISSKALA or c > MINSTA_MATRISSKALA) and grader
+                        and not all(MINSTA_RIMLIGA_GRAD <= g <= STORSTA_RIMLIGA_GRAD for g in grader)):
+                    # Teckenstorleken är orimlig utan CTM:ens skala; med den ska varje storlek bli rimlig.
+                    if not all(MINSTA_RIMLIGA_GRAD <= g * c <= STORSTA_RIMLIGA_GRAD for g in grader):
+                        return False
+                    block[i] = (j, c, fore)
+                for o, x in ops[i + 1:j]:
+                    if x in _TEXTLAGE:
+                        lage[x] = o
+                i = j
+            i += 1
+        if not block:
+            return False
+    except (TypeError, ValueError, IndexError):
+        return False
+
+    I_TEXTRYMD = {b"Td": (0, 1), b"TD": (0, 1), b"TL": (0,), b"Tc": (0,), b"Tw": (0,), b"Ts": (0,)}
+
+    def skalad(operander, op, c):
+        if op == b"Tf" and len(operander) == 2:
+            return [operander[0], tal(float(operander[1]) * c)]
+        if op == b"Tm" and len(operander) == 6:
+            return [tal(operander[0]), tal(operander[1]), tal(operander[2]), tal(operander[3]),
+                    tal(float(operander[4]) * c), tal(float(operander[5]) * c)]
+        if op in I_TEXTRYMD:
+            ny = list(operander)
+            for k in I_TEXTRYMD[op]:
+                if k < len(ny):
+                    ny[k] = tal(float(ny[k]) * c)
+            return ny
+        if op == b'"' and len(operander) == 3:
+            return [tal(float(operander[0]) * c), tal(float(operander[1]) * c), operander[2]]
+        return operander
+
+    nya, i = [], 0
+    while i < n:
+        if i not in block:
+            nya.append(ops[i])
+            i += 1
+            continue
+        j, c, fore = block[i]
+        nya.append(([], b"q"))
+        nya.append(([tal(1 / c), tal(0), tal(0), tal(1 / c), tal(0), tal(0)], b"cm"))
+        for op in (b"Tf", b"Tc", b"Tw", b"TL", b"Ts"):  # textläget före blocket, i textrymden inne i blocket
+            if op in fore:
+                nya.append((skalad(fore[op], op, c), op))
+        nya.append(ops[i])  # BT
+        # Varje textbit med egen position får ett eget BT med absolut Tm, som i en vanlig pdf: pypdf räknar
+        # mellanslagen inne i ett BT ur mellanslagets bredd men mellan BT ur sidans teckenrutnät, och då hamnade
+        # två rubriker på samma rad ("Balanserat" och "Årets resultat") i ett fält.
+        tlm, visat = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], False
+        ledning = float(skalad(fore[b"TL"], b"TL", c)[0]) if b"TL" in fore and fore[b"TL"] else 0.0
+        satta = []
+        for operander, op in ops[i + 1:j]:
+            ny = skalad(operander, op, c)
+            if op in (b"Tm", b"Td", b"TD", b"T*"):
+                if op == b"Tm":
+                    tlm = [float(v) for v in ny]
+                elif op == b"T*":
+                    tlm = _mult6([1, 0, 0, 1, 0, -ledning], tlm)
+                else:
+                    tlm = _mult6([1, 0, 0, 1, float(ny[0]), float(ny[1])], tlm)
+                    if op == b"TD":
+                        ledning = -float(ny[1])
+                        nya.append(([tal(ledning)], b"TL"))
+                        satta.append(([tal(-float(operander[1]))], b"TL"))
+                if visat:
+                    nya.extend([([], b"ET"), ([], b"BT")])
+                    visat = False
+                nya.append(([tal(v) for v in tlm], b"Tm"))
+                continue
+            if op == b"TL" and ny:
+                ledning = float(ny[0])
+            if op in (b"'", b'"'):
+                tlm = _mult6([1, 0, 0, 1, 0, -ledning], tlm)  # nästa rad, sedan text
+            if op in (b"Tj", b"TJ", b"'", b'"'):
+                visat = True
+            nya.append((ny, op))
+            if op in _ATERSTALLS_AV_Q:
+                satta.append((operander, op))
+        nya.append(ops[j])  # ET
+        nya.append(([], b"Q"))
+        nya.extend(satta)  # Q återställde textläget och färgerna som blocket satte: sätt dem igen som de stod
+        i = j + 1
+    ny = ContentStream(None, None)
+    ny.operations = nya
+    sida[NameObject("/Contents")] = ny
+    return True
+
+
 UTANFOR_MARGINAL = 10  # punkter utanför sidans kant innan text räknas som osynlig
 
 
@@ -884,6 +1054,12 @@ def oppna(path):
         except Exception:
             pass
         try:
+            if _normalisera_ctm(sida, ops):
+                lag.setdefault("ctm", []).append(nr)
+                ops = _operationer(sida)
+        except Exception:
+            pass
+        try:
             if ops is not None and _ta_bort_text_utanfor_sidan(sida, ops):
                 lag.setdefault("utanfor", []).append(nr)
                 ops = _operationer(sida)
@@ -940,6 +1116,8 @@ def beskrivning(reader):
         delar.append(f"{len(lag['formular'])} sidor som formulärobjekt lades direkt på sidan")
     if lag.get("textmatris"):
         delar.append(f"{len(lag['textmatris'])} sidor med skalad textmatris räknades om till teckenstorlek")
+    if lag.get("ctm"):
+        delar.append(f"{len(lag['ctm'])} sidor med skalad CTM och stor teckenstorlek räknades om till teckenstorlek")
     if lag["typsnitt"]:
         delar.append(f"{lag['typsnitt']} felkodade bokstäver (å, ä, ö) lagades")
     if lag.get("vridna"):

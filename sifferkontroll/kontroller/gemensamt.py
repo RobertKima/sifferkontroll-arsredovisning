@@ -24,19 +24,47 @@ def faktor(enhet):
 
 # ---------- år och kolumner ----------
 
+# En års- eller datumrubrik: ett år, ett datum, ett intervall ("2025-01-01–2025-12-31", "2025/2026", "2025-01-01–" när
+# slutdatumet står på raden under) eller ett brutet år ("2025/26"). Hopklistrade rubriker ("2025-12-312024-12-31")
+# blir två träffar, eftersom ett datum slutar efter dagen.
+_ARSRUBRIK = re.compile(r"((?:19|20)\d\d)\s*/\s*(\d\d)(?!\d)"
+                        r"|((?:19|20)\d\d)(?:-\d\d-\d\d)?(?:\s*[–—/-]+\s*(?:((?:19|20)\d\d)(?:-\d\d-\d\d)?)?)?")
+
+
+def rubrikens_ar(namn):
+    """[(första år, sista år)] för varje års- eller datumrubrik i fältet, i ordning."""
+    ut = []
+    for m in _ARSRUBRIK.finditer(namn or ""):
+        if m.group(1):
+            ut.append((int(m.group(1)), int(m.group(1)[:2] + m.group(2))))
+        else:
+            ut.append((int(m.group(3)), int(m.group(4) or m.group(3))))
+    return ut
+
+
+def hopklistrad(namn):
+    """True när kolumnrubriken är flera års- eller datumrubriker i ett fält: "2025-12-31 2024-12-31",
+    "2024-12-312023-12-31" eller "(Tkr) 2024 2023 2022 2021" (issue #77). Det händer när inläsningen tappar
+    avståndet mellan kolumnerna; beloppen under står då också ihop, och kolumnen får aldrig läsas som ett år."""
+    ar = rubrikens_ar(namn)
+    if any(slut < start for start, slut in ar):
+        return True  # "2025-01-01–2024-01-01–": två rubriker, inget intervall
+    return len({slut for _, slut in ar}) > 1
+
+
 def kolumnens_ar(namn):
     """Året som en kolumnrubrik avser (räkenskapsårets slut): "2026", "2026-12-31", "2025-07-01–2026-06-30",
-    "2025/26" ger 2026. None när rubriken inte anger ett år, och när fältet har flera år utan att vara ett
-    brutet år ("2025-12-31 2024-12-31" är två hopklistrade rubriker): något år väljs aldrig tyst."""
-    if not namn:
+    "2025/26" ger 2026. None när rubriken inte anger ett år, och när fältet har flera hopklistrade rubriker
+    ("2025-12-31 2024-12-31", "2025-12-312024-12-31"; se hopklistrad): något år väljs aldrig tyst."""
+    ar = rubrikens_ar(namn)
+    if not ar or hopklistrad(namn):
         return None
-    m = re.search(r"((?:19|20)\d\d)\s*/\s*(\d\d)(?!\d)", namn)
-    if m:
-        return int(m.group(1)[:2] + m.group(2))
-    ar = re.findall(r"(?<!\d)((?:19|20)\d\d)(?!\d)", namn)
-    if len(set(ar)) > 1 and not re.search(r"(?<!\d)(?:19|20)\d\d(?:-\d\d-\d\d)?\s*[–—/-]+\s*(?:19|20)\d\d", namn):
-        return None
-    return int(ar[-1]) if ar else None
+    return ar[-1][1]
+
+
+def hopklistrad_rubrik(tabell):
+    """Kolumnrubriken i tabellen som är flera år i ett fält (hopklistrad), annars None."""
+    return next((k["namn"] for k in tabell["kolumner"] if hopklistrad(k["namn"])), None)
 
 
 def dokumentets_ar(dokument):
@@ -52,8 +80,10 @@ def dokumentets_ar(dokument):
 
 def kolumn_for_ar(tabell, ar, lage):
     """Kolumnindex för året. Har tabellen årsrubriker gäller de; annars läget (0 = årets, 1 = jämförelseåret).
-    None när året inte finns i tabellen."""
+    None när året inte finns i tabellen, och när en kolumnrubrik är flera hopklistrade år (hopklistrad_rubrik)."""
     kol = tabell["kolumner"]
+    if hopklistrad_rubrik(tabell):
+        return None  # kolumnerna gick inte att skilja åt (issue #77): ingen kolumn kan knytas till ett år
     arsrubriker = {k["index"]: kolumnens_ar(k["namn"]) for k in kol}
     if any(arsrubriker.values()):
         traff = [i for i, a in arsrubriker.items() if a == ar]
