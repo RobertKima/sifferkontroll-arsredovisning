@@ -53,7 +53,7 @@ Femårsöversikt, Nyckeltal eller Ekonomisk översikt (issue #52). Står rubrike
 | `id` | `t1`, `t2`, ... unikt i dokumentet |
 | `rubrik`, `not` | notens rubrik och nummer för en nottabell, annars `null` |
 | `enhet` | tabellens enhet: från kolumnrubriken ("Belopp i tkr"), raden före tabellen, delens rubrik, radernas enhetsfält (när alla anger samma) eller dokumentet |
-| `enhet_kalla` | varifrån enheten kommer: `tabell` (kolumnrubriken eller raden före tabellen), `avsnitt` (delens rubrik), `rader` (radernas enhetsfält) eller `dokument` (ingen enhet vid tabellen, så den är ärvd från dokumentets `enhet`) |
+| `enhet_kalla` | varifrån enheten kommer: `tabell` (kolumnrubriken eller raden före tabellen), `avsnitt` (delens rubrik), `rader` (radernas enhetsfält), `tidigare` (en not utan egen enhet som ärver närmast föregående enhetsangivelse i notavsnittet: en rad som bara anger enheten, "Tkr" under rubriken Noter, eller en tidigare nots enhet, också över sidbrott) eller `dokument` (ingen enhet vid tabellen, så den är ärvd från dokumentets `enhet`) |
 | `notkolumn` | `true` när tabellen har en kolumn med notnummer |
 | `kolumner` | `{index, namn, hoger}`: beloppskolumnerna från vänster; `namn` från kolumnrubrikerna (`null` när rubriken inte säkert hör till kolumnen), `hoger` = högerkantens läge |
 | `rader` | se nedan |

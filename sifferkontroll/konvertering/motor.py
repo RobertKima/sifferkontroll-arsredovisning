@@ -292,18 +292,41 @@ def _textrader(avsnitt, stycken):
             and (id(r) in lopande or not r.beloppsfalt)]
 
 
-def _ny_tabell(rubrik=None, not_=None):
-    return {"rubrik": rubrik, "not": not_, "huvud": [], "rader": [], "fore": []}
+_ENHETSORD = r"(?:hela kronor|kronor|kr|sek|tkr|tsek|ksek|kkr|tusen(?:tal|tals)? kronor|mkr|msek|miljoner kronor)"
+_BARA_ENHET = re.compile(rf"(?:(?:alla )?belopp (?:redovisas |anges )?i )?\(?{_ENHETSORD}\)?"
+                         r"(?: om inget annat anges)?\.?", re.I)
+
+
+def _bara_enhet(text):
+    """Enheten när raden inte säger något annat än den ("Tkr", "Belopp i tkr", "(Mkr)"), annars None. En mening som
+    råkar nämna tkr ("Banklånet om 1 250 tkr fördelas enligt följande.") är ingen enhetsrad."""
+    t = (text or "").strip()
+    return enhet(t) if _BARA_ENHET.fullmatch(t) else None
+
+
+def _ny_tabell(rubrik=None, not_=None, stand=(None, 0)):
+    """stand är (enhet, löpnummer) för den senaste fristående enhetsraden i notavsnittet när tabellen började."""
+    return {"rubrik": rubrik, "not": not_, "huvud": [], "rader": [], "fore": [], "stand": stand}
 
 
 def _gruppera(avsnitt):
     """Delar avsnittets rader i tabeller. Returnerar (tabeller, stycken)."""
     tabeller, stycken, cur, vantande = [], [], None, []
     huvud_senast = False
+    stand = (None, 0)
     for slag, r in avsnitt["rader"]:
+        if (avsnitt["typ"] == "noter" and slag != "notrubrik" and not r.beloppsfalt
+                and _bara_enhet(r.etikett)):
+            # En rad som bara anger enheten ("Tkr" under rubriken Noter, issue #79) gäller noterna som följer, också
+            # över sidbrott, tills en annan enhet anges. Står den under notrubriken, före notens första belopp, gäller
+            # den noten (som raden före tabellen) och sedan noterna som följer.
+            if cur is not None and cur["not"] is not None and not any(x.beloppsfalt for x in cur["rader"]):
+                cur["fore"].append(r)
+            else:
+                stand = (_bara_enhet(r.etikett), stand[1] + 1)
         if slag == "notrubrik":
             nr, titel = notrubrik(r.etikett)
-            cur = _ny_tabell(_notetikett(r), nr)
+            cur = _ny_tabell(_notetikett(r), nr, stand)
             cur["notrad"] = (r.sida, r.radnr)
             tabeller.append(cur)
             vantande, huvud_senast = [], False
@@ -335,7 +358,7 @@ def _gruppera(avsnitt):
             elif cur is not None and cur["rader"] and r.sida != cur["rader"][-1].sida:
                 cur["huvud_upprepat"] = cur.get("huvud_upprepat", []) + [r]  # samma tabell på nästa sida
             else:
-                cur = _ny_tabell()
+                cur = _ny_tabell(stand=stand)
                 cur["huvud"].append(r)
                 if vantande and _rubrikrad_ovanfor(vantande[-1], r):
                     cur["huvud"].insert(0, vantande.pop())
@@ -347,7 +370,7 @@ def _gruppera(avsnitt):
         huvud_senast = False
         if r.beloppsfalt:
             if cur is None:
-                cur = _ny_tabell()
+                cur = _ny_tabell(stand=stand)
                 cur["fore"] = vantande
                 tabeller.append(cur)
                 vantande = []
@@ -852,6 +875,7 @@ def konvertera(inlast):
     for ai, a in enumerate(_dela_i_avsnitt(rader), start=1):
         tabeller, stycken = _gruppera(a)
         tab_ut = []
+        lopande, sedd = None, 0  # notavsnittets senaste enhet (issue #79)
         for t in tabeller:
             tnr += 1
             if a["typ"] == "noter" and t["not"] is not None and ar_principnot(t["rubrik"]):
@@ -869,6 +893,13 @@ def konvertera(inlast):
                                       "i filen. Beloppen är placerade i kolumnerna efter avstånden mellan dem; "
                                       "jämför raden med sidbilden."})
             enhet_, enhet_kalla = _tabellens_enhet(t, a, meta["enhet"])
+            if a["typ"] == "noter":
+                if t["stand"][1] != sedd:  # en enhetsrad har kommit sedan förra tabellen och gäller före dess enhet
+                    lopande, sedd = t["stand"][0], t["stand"][1]
+                if enhet_kalla != "dokument":
+                    lopande = enhet_
+                elif lopande:
+                    enhet_, enhet_kalla = lopande, "tidigare"
             tab_ut.append({"id": f"t{tnr}", "rubrik": t["rubrik"], "not": t["not"],
                            "enhet": enhet_, "enhet_kalla": enhet_kalla, "notkolumn": har_not,
                            "kolumner": kolumner, "rader": rad_ut})
