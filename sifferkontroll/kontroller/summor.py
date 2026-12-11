@@ -19,6 +19,10 @@ from ..belopp import normalisera_namn
 # Sätten prövas i den här ordningen. "namn": beloppen saknar minustecken, och raderna vars namn säger att de är
 # kostnader (kostnad, skatt, avskrivning, nedskrivning, förlust) dras av medan övriga läggs till.
 SATT = ("plus", "absolut", "minus", "namn")
+# I balansräkningen är Årets resultat alltid en post under Fritt eget kapital, aldrig en summa av raden ovanför.
+# Räknades den som summa (Balanserat resultat lika stort som Årets resultat, eller med motsatt tecken) togs
+# Balanserat resultat bort ur stacken och Summa fritt eget kapital prövades mot Årets resultat ensamt (issue #81).
+ARETS_RESULTAT = re.compile(r"^(?:årets|periodens) resultat$")
 KOSTNAD = re.compile(r"kostnad|skatt på|skatt\b|avskrivning|nedskrivning|förlust")
 
 
@@ -116,6 +120,9 @@ def kontrollera_tabell(avsnitt, tabell, kontroll="S1", enradig=False):
             rubriker.append((normalisera_namn(r["text"]), len(stack)))
             continue
         if not r.get("summaord"):
+            stack.append(ri)
+            continue
+        if avsnitt["typ"] == "balansrakning" and ARETS_RESULTAT.match(normalisera_namn(r["text"])):
             stack.append(ri)
             continue
         alternativ = []
