@@ -56,15 +56,60 @@ def test_soliditet_utan_definition_rakas_med_vanliga_definitionen(kor):
     assert not [k for k in res["kontroller"] if k["status"] == "avviker"]
 
 
-def test_soliditet_utan_definition_som_inte_stammer_avviker_aldrig(kor):
-    rad = ("Soliditet: justerat eget kapital (eget kapital och 79,4 % av obeskattade reserver) i procent av "
+DEF_RAD = ("Soliditet: justerat eget kapital (eget kapital och 79,4 % av obeskattade reserver) i procent av "
            "balansomslutningen.\n")
-    t = _byt(_byt(HAN, rad, ""), "Soliditet (%)                                                     61,1",
-             "Soliditet (%)                                                     53,4")
+SOL_RAD = "Soliditet (%)                                                     61,1"
+
+
+def _sol_utan_definition(kor, varde, text_=None, kolumn=0):
+    t = _byt(text_ or HAN, DEF_RAD, "")
+    t = _byt(t, SOL_RAD, SOL_RAD[:-len("61,1")] + varde)
     _, res = kor(t)
-    sol = [k for k in res["kontroller"] if k["kontroll"] == "S6" and k["text"].startswith("Soliditet")
-           and k["kolumn"] == 0]
-    assert sol and all(k["status"] == "kan_ej_kontrolleras" for k in sol), sol
+    return [k for k in res["kontroller"] if k["kontroll"] == "S6" and k["text"].startswith("Soliditet")
+            and k["kolumn"] == kolumn]
+
+
+def test_soliditet_utan_definition_enbart_eget_kapital_stammer_med_anmarkning(kor):
+    # 5 886 248 / 11 029 248 = 53,4 % (utan obeskattade reserver)
+    sol = _sol_utan_definition(kor, "53,4")
+    assert sol and all(k["status"] == "stammer" for k in sol), sol
+    assert "utan obeskattade reserver" in sol[0]["anmarkning"]
+
+
+def test_soliditet_utan_definition_som_inte_stammer_med_ingen_avviker(kor):
+    sol = _sol_utan_definition(kor, "31,0")
+    assert sol and all(k["status"] == "avviker" for k in sol), sol
+    orsak = sol[0]["orsak"]
+    assert "61,1" in orsak and "53,4" in orsak  # vad varje definition gav
+
+
+def test_soliditet_utan_definition_vanliga_stammer_oforandrat(kor):
+    sol = _sol_utan_definition(kor, "61,1")
+    assert sol and all(k["status"] == "stammer" for k in sol), sol
+    assert "79,4 %" in sol[0]["anmarkning"]
+
+
+def test_skattesats_per_ar():
+    from sifferkontroll.kontroller.flerar import _skattesats
+    assert [_skattesats(a) for a in (2026, 2021, 2020, 2019, 2018, 2013, 2012, None)] == [
+        0.206, 0.206, 0.214, 0.214, 0.22, 0.22, None, None]
+
+
+def _ar_2020():
+    t = HAN
+    for gammal, ny in (("2026", "2020"), ("2025", "2019"), ("2024", "2018"), ("2023", "2017")):
+        t = t.replace(gammal, ny)
+    return t
+
+
+def test_soliditet_aldre_ar_anvander_arets_skattesats(kor):
+    # 2020: (5 886 248 + 78,6 % av 1 070 000) / 11 029 248 = 61,0 % (med 20,6 % hade det blivit 61,1 %)
+    sol = _sol_utan_definition(kor, "61,0", _ar_2020())
+    assert sol and all(k["status"] == "stammer" for k in sol), sol
+    assert "78,6 %" in sol[0]["anmarkning"]
+    # Samma ar med 20,6 %-talet: 61,1 stammer inte med 2020 ars sats och inte med enbart eget kapital
+    sol = _sol_utan_definition(kor, "61,1", _ar_2020())
+    assert sol and all(k["status"] == "avviker" for k in sol), sol
 
 
 # --- Nyckeltal med olika många decimaler ---
