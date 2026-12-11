@@ -19,14 +19,18 @@ Rader paras på namn, aldrig på belopp. Ett namn som förekommer lika många g�
 med rubriken ovanför. En rad med jämförelsetal som inte finns i fjolårets årsredovisning kan inte kontrolleras (med
 skäl); är beloppet 0 stämmer det, men bara när fjolårets del (noten, räkningen) inte har någon rad med belopp som
 inte kunde paras: då kan 0 vara just det beloppet under ett nytt namn. Detsamma gäller en not som är ny i år.
+Undantag i noterna (issue #84): ett jämförelsetal som inte är 0 på en ny rad avviker när fjolåret är läst som text,
+noten finns där och alla andra rader i noten paras; har en av fjolårets oparade rader samma belopp räknas den som
+samma rad under ett nytt namn. En ny not med jämförelsetal som inte är 0 avviker när fjolårets noter säkert går att
+para (_noterna_sakra) och ingen not med belopp i fjol saknas i år.
 En notrad som bara är en del av posten ("varav", "som avser", koncernföretag) blir aldrig grön av 0 (issue #7). En rad
 eller not i fjolårets årsredovisning som saknas i år redovisas också.
 
 Undantag som bara minskar bruset, aldrig täckningen:
 - En summarad (Summa, Totalt eller ett belopp utan text under andra rader) som bara finns ena året redovisas inte:
   programmen skriver summarader olika, och raderna den summerar jämförs var för sig.
-- En not som inte finns i fjolårets årsredovisning ger en enda rad i listan, inte en per belopp. Beloppen i
-  jämförelsekolumnen är ändå inte kontrollerade mot fjolåret och blir gråa.
+- En not som inte finns i fjolårets årsredovisning och inte kan kontrolleras ger en enda rad i listan, inte en per
+  belopp. Beloppen i jämförelsekolumnen är ändå inte kontrollerade mot fjolåret och blir gråa.
 - Redovisningsprinciperna jämförs inte: siffrorna där är avskrivningstider och liknande (år, procent), inte
   belopp. Noten räknas som samma not även när rubriken skiljer ("Redovisningsprinciper" / "Redovisnings- och
   värderingsprinciper"), så att den inte heller redovisas som saknad.
@@ -245,15 +249,86 @@ HOPKLISTRAD = ("kolumnrubriken i {vems} {vad} är flera år i ett fält ({namn!r
                "när årsredovisningen lästes, så det går inte att se vilket belopp som avser vilket år")
 
 
+# Issue #84: ett jämförelsetal som inte är 0 på en notrad som inte finns i fjolårets not avviker, men bara när noten
+# säkert är samma not och allt annat i den gick att para. Annars är det troligare att paringen missade än att raden är
+# ny, och raden kan inte kontrolleras som förut. Har en av fjolårets oparade rader samma belopp räknas den som samma
+# rad under ett nytt namn (_namnbyten).
+
+def _namnbyten(ar_rader, par, oparade, kol_a, tecken_fritt, vad, enh):
+    """{i: n}: årets rad i, som inte parades på namn, har samma jämförelsetal (inte 0) som fjolårets oparade rad
+    oparade[n], och ingen annan av årets eller fjolårets oparade rader har det beloppet (issue #84)."""
+    traffar = {}
+    for i, x in enumerate(ar_rader):
+        a, t, r, _ = x
+        if i in par or _hopklistrad(a, t) or _ensam_summarad(t, r):
+            continue
+        k_a = kol_a(t)
+        c = cell(r, k_a) if k_a is not None else ("tom",)
+        if c[0] != "varde" or c[1] == 0:
+            continue
+        traffar[i] = [n for n, (y, k_f, _) in enumerate(oparade)
+                      if _jamfor_rad(x, k_a, y, k_f, tecken_fritt, vad, enh)["status"] == "stammer"]
+    return {i: ns[0] for i, ns in traffar.items()
+            if len(ns) == 1 and sum(ns[0] in m for m in traffar.values()) == 1}
+
+
+def _har_belopp(r):
+    return any(c["varde"] is not None or c["osaker"] for c in r.get("celler", []))
+
+
+def _oparade_ar(ar_rader, upptagna, kol_a):
+    """Index för årets rader som inte parades och vars jämförelsetal inte är 0: ett belopp, ett osäkert belopp, eller
+    en rad i en tabell där jämförelsekolumnen inte går att hitta. Summarader som bara finns i år räknas inte."""
+    ut = []
+    for i, (a, t, r, _) in enumerate(ar_rader):
+        if i in upptagna or _ensam_summarad(t, r):
+            continue
+        k_a = None if _hopklistrad(a, t) else kol_a(t)
+        c = cell(r, k_a) if k_a is not None else (("osaker",) if _har_belopp(r) else ("tom",))
+        if c[0] == "osaker" or (c[0] == "varde" and c[1] != 0):
+            ut.append(i)
+    return ut
+
+
+def _oklara_fg(fg_rader, upptagna, kol_f):
+    """True när fjolårets del har en rad utan par vars belopp inte går att läsa: osäkert belopp, hopklistrade
+    kolumner eller ingen kolumn för året. En sådan rad kan vara årets rad under ett annat namn."""
+    for j, (fa, ft, fr, _) in enumerate(fg_rader):
+        if j in upptagna:
+            continue
+        k_f = None if _hopklistrad(fa, ft) else kol_f(ft)
+        if (k_f is None and _har_belopp(fr)) or (k_f is not None and cell(fr, k_f)[0] == "osaker"):
+            return True
+    return False
+
+
+SAKNAS_I_FJOL_NOT = ("raden finns inte i fjolårets {vad}: noten finns där och dess övriga rader paras med årets, men "
+                     "ingen rad motsvarar den här, så jämförelsetalet {belopp} står inte i fjolårets årsredovisning")
+
+
 def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, enh, saknas_fg=True, notrubrik=None,
-                  nyckel=namnnyckel, beskrivning=None, anmarkning=None):
+                  nyckel=namnnyckel, beskrivning=None, anmarkning=None, saker=False):
     """Para raderna och jämför. kol_a(tabell) och kol_f(tabell) ger kolumnen för jämförelseåret. notrubrik anges
     för en not: en rad som bara är en del av posten blir då inte grön av att 0 saknas i fjol (issue #7). nyckel ger
     namnet som raderna paras på, beskrivning vad som jämförs ("2023 mot samma år i fjolårets flerårsöversikt") och
-    anmarkning läggs till varje jämförelse som gick att göra."""
+    anmarkning läggs till varje jämförelse som gick att göra. saker anges för en not som säkert är samma not båda
+    åren och vars fjolår är läst som text: en ny rad med jämförelsetal som inte är 0 avviker då (issue #84)."""
     par = dict(para(ar_rader, fg_rader, nyckel))
     parade_f = set(par.values())
     oparade = _oparade_fg(fg_rader, parade_f, kol_f)
+    namnbyte = {}
+    if notrubrik is not None:  # namnbyte med samma belopp i en not (issue #84)
+        namnbyte = {i: oparade[n] for i, n in _namnbyten(ar_rader, par, oparade, kol_a, tecken_fritt, vad,
+                                                          enh).items()}
+        bytta = {id(y[2]) for y, _, _ in namnbyte.values()}
+        oparade = [o for o in oparade if id(o[0][2]) not in bytta]
+    ny_rad = None  # årets enda nya rad med jämförelsetal, när den avviker (issue #84)
+    if saker and notrubrik is not None and (par or namnbyte) and not oparade:
+        upptagna_f = parade_f | {j for j, y in enumerate(fg_rader) if id(y[2]) in {id(z[2]) for z, _, _ in
+                                                                                   namnbyte.values()}}
+        nya = _oparade_ar(ar_rader, set(par) | set(namnbyte), kol_a)
+        if len(nya) == 1 and not _oklara_fg(fg_rader, upptagna_f, kol_f):
+            ny_rad = nya[0]
     for i, x in enumerate(ar_rader):
         a, t, r, _ = x
         hop = _hopklistrad(a, t)
@@ -286,6 +361,14 @@ def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, enh, 
                 p["anmarkning"] = f"{p['anmarkning']}; {anmarkning}" if p.get("anmarkning") else anmarkning
             ut.append(p)
             continue
+        if i in namnbyte:
+            y, k_f, _ = namnbyte[i]
+            p = _jamfor_rad(x, k_a, y, k_f, tecken_fritt, vad, enh, beskrivning)
+            byte = (f"raden heter {y[2]['text']!r} i fjolårets {vad}; den räknas som samma rad eftersom beloppet är "
+                    "detsamma och ingen annan rad utan par har det beloppet")
+            p["anmarkning"] = f"{p['anmarkning']}; {byte}" if p.get("anmarkning") else byte
+            ut.append(p)
+            continue
         if _ensam_summarad(t, r):
             continue  # summaraden finns inte i fjol; raderna den summerar jämförs var för sig
         p = post("S8", a, t, r, k_a, text=f"{_etikett(r)}: {beskrivning or 'jämförelsetal mot fjolårets ' + vad}",
@@ -301,6 +384,9 @@ def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, enh, 
             ut.append(dict(p, status="kan_ej_kontrolleras",
                            orsak=f"raden finns inte under samma namn i fjolårets {vad}, och där finns rader med "
                                  f"belopp som inte kunde paras: {namn}; 0 kan vara samma post under ett nytt namn"))
+        elif i == ny_rad and c[0] == "varde" and not _ar_del(r["text"], notrubrik):
+            ut.append(dict(p, status="avviker", angivet=c[1],
+                           orsak=SAKNAS_I_FJOL_NOT.format(vad=vad, belopp=formatera(c[1]))))
         else:
             orsak = f"raden finns inte i fjolårets {vad} (eller kan inte paras säkert)"
             ovriga = [y[2]["text"] for j, y in enumerate(fg_rader) if j not in parade_f and kol_f(y[1]) is not None
@@ -337,9 +423,11 @@ def _notrubrik(n):
     return PRINCIPER if "principer" in nyckel else nyckel
 
 
-def _noter(dok):
-    """{titelnyckel: (nr, rubrik, [(avsnitt, tabell)])}; titlar som förekommer flera gånger tas inte med."""
-    ut, dubbla = {}, set()
+def _noter(dok, dubbla=None):
+    """{titelnyckel: (nr, rubrik, [(avsnitt, tabell)])}; titlar som förekommer flera gånger tas inte med (de läggs i
+    mängden dubbla när den anges)."""
+    ut = {}
+    dubbla = set() if dubbla is None else dubbla
     for a in dok["avsnitt"]:
         if a["typ"] != "noter":
             continue
@@ -356,8 +444,42 @@ def _noter(dok):
     return {k: v for k, v in ut.items() if k not in dubbla}
 
 
+def _last_som_text(d):
+    """True när hela årsredovisningen är läst ur textlagret: inga skannade sidor, varken olästa eller avlästa."""
+    return not d.get("skannade_sidor") and not d.get("avlasning")
+
+
+def _noterna_sakra(fjol, dubbla):
+    """Skälet till att fjolårets noter inte säkert går att para, eller None (issue #84). Noterna ska vara lästa som
+    text, ha ett notavsnitt, numreras utan lucka (en lucka är en notrubrik som inte lästes, till exempel en
+    hopklistrad), sakna rubriker som förekommer två gånger, och varje tabell i notavsnittet ska höra till en not och
+    ha kolumner som gick att skilja åt."""
+    if not _last_som_text(fjol):
+        return "fjolårets årsredovisning är inte läst som text"
+    notavsnitt = [a for a in fjol["avsnitt"] if a["typ"] == "noter"]
+    nummer = set()
+    for a in notavsnitt:
+        for n in a.get("noter", []):
+            if not str(n["nr"]).isdigit():
+                return "en notrubrik i fjolårets årsredovisning har inget nummer"
+            nummer.add(int(n["nr"]))
+        for t in a["tabeller"]:
+            if t.get("not") is None and any(_har_belopp(r) for r in t["rader"]):
+                return "fjolårets notavsnitt har en tabell som inte hör till någon not"
+            if _hopklistrad(a, t):
+                return "kolumnerna i en av fjolårets noter gick inte att skilja åt"
+    if not nummer:
+        return "inget notavsnitt hittades i fjolårets årsredovisning"
+    if nummer != set(range(min(nummer), max(nummer) + 1)):
+        return "fjolårets noter numreras med en lucka; en notrubrik kan ha lästs fel"
+    if dubbla:
+        return "två av fjolårets noter har samma rubrik"
+    return None
+
+
 def _jamfor_noter(dok, fjol, fg, ut, enh):
-    na, nf = _noter(dok), _noter(fjol)
+    dubbla_f = set()
+    na, nf = _noter(dok), _noter(fjol, dubbla_f)
     for n in (na, nf):
         n.pop(PRINCIPER, None)  # avskrivningstider och liknande är inga belopp
 
@@ -368,6 +490,9 @@ def _jamfor_noter(dok, fjol, fg, ut, enh):
     # Fjolårets noter med belopp som inte finns i år: en ny not i år kan vara någon av dem med ny rubrik, och då
     # säger 0 i jämförelsekolumnen inte att fjolåret var 0.
     saknade_fg = [rubrik for nyckel, (_, rubrik, t) in nf.items() if nyckel not in na and med_belopp(t)]
+    # En not som inte finns i fjol avviker bara när fjolårets noter säkert går att para och ingen not med belopp i
+    # fjol saknas i år (den kunde vara samma not med ny rubrik). Annars kan noten inte kontrolleras (issue #84).
+    ny_not_avviker = not saknade_fg and _noterna_sakra(fjol, dubbla_f) is None
     for nyckel, (nr, rubrik, tabeller) in na.items():
         if nyckel not in nf:
             ej = []  # (avsnitt, tabell, rad, kolumn) med jämförelsetal som inte kan kontrolleras
@@ -384,6 +509,12 @@ def _jamfor_noter(dok, fjol, fg, ut, enh):
                                  jamfort_med="fjolårets noter")
                         ut.append(dict(p, status="stammer", beraknat=0, differens=0,
                                        anmarkning="noten finns inte i fjolårets årsredovisning; 0 stämmer"))
+                    elif ny_not_avviker and c[0] == "varde" and c[1] != 0:
+                        p = post("S8", a, t, r, k_a, text=f"{_etikett(r)}: jämförelsetal mot fjolårets not",
+                                 jamfort_med="fjolårets noter")
+                        ut.append(dict(p, status="avviker", angivet=c[1],
+                                       orsak=f"noten ({rubrik}) finns inte i fjolårets årsredovisning, så "
+                                             f"jämförelsetalet {formatera(c[1])} står inte där"))
                     else:
                         ej.append((a, t, r, k_a))
             if ej:  # en rad för hela noten, inte en per belopp
@@ -399,7 +530,7 @@ def _jamfor_noter(dok, fjol, fg, ut, enh):
         _, _, fg_tabeller = nf[nyckel]
         _jamfor_rader(_rader(dok, "noter", tabeller), _rader(fjol, "noter", fg_tabeller),
                       lambda t: kolumn_for_ar(t, fg, 1), lambda t: kolumn_for_ar(t, fg, 0), False,
-                      f"not ({rubrik})", ut, enh, notrubrik=rubrik)
+                      f"not ({rubrik})", ut, enh, notrubrik=rubrik, saker=_last_som_text(fjol))
     for nyckel, (nr, rubrik, fg_tabeller) in nf.items():
         # En not som bara är text (händelser efter årets slut) får skifta mellan åren; en not med belopp redovisas.
         if nyckel not in na and med_belopp(fg_tabeller):
