@@ -24,8 +24,9 @@ def test_brutet_rakenskapsar_med_startdatum_i_en_kolumn_byter_inte_kolumnernas_a
     inte årets slutår, så den hopklistrade kolumnen får inte det andra slutåret (då hamnar kolumnerna i fel ordning)."""
     for glued in ("2023-07-01 -2025-06-30 -2024-06-30", "2024-07-01 -2025-06-30 2023-07-01 -2024-06-30"):
         t = _tabell(["2024-07-01 Tkr", glued])
-        assert kolumnernas_ar(t)[1] is None, glued
-        assert kolumn_for_ar(t, 2025, 0) is None
+        assert kolumnernas_ar(t) == {0: None, 1: None}, glued
+        # Inget år knyts till en kolumn: jämförelseåret 2024 får aldrig årets kolumn (startåret 2024 i kolumn 0)
+        assert kolumn_for_ar(t, 2024, 1) != 0, glued
 
 
 def test_vanliga_rubriker_ar_oforandrade():

@@ -121,7 +121,11 @@ def kolumnernas_ar(tabell):
         # startåret inte årets slutår.
         startar = startar or any(_BRUTET_START.match(k["namn"] or "") for k in kol if k is not oklara[0])
         kvar = {slut for _, slut in perioder} - set(ar.values())
-        if len(kvar) == 1 and not startar:
+        if startar:
+            # Kolumnernas år kommer ur startdatum och kan vara ombytta: ingen kolumn knyts till något år, så att
+            # jämförelseårets uppslag inte heller får årets kolumn.
+            return {k["index"]: None for k in kol}
+        if len(kvar) == 1:
             ar[oklara[0]["index"]] = kvar.pop()
     return ar
 
