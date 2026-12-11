@@ -879,6 +879,220 @@ def _dela_textobjekt(sida, ops=None):
     return True
 
 
+STOR_FORSKJUTNING = 1000  # tusendelar av teckenstorleken (en em): större lucka i en TJ är ett nytt fält (issue #86)
+TJ_ANDEL = 0.5  # minst så stor del av sidans textvisningar ska vara TJ
+
+
+def _teckenbredder(font):
+    """(bredd(kod) -> tusendelar eller None, byte per kod, mellanslagskod) för typsnittet, eller None när bredderna
+    inte går att läsa säkert. Type0 med /Identity-H: två byte per kod, kod = CID, bredd ur /W och /DW. Enkla typsnitt
+    (Type1, TrueType): en byte per kod, bredd ur /FirstChar och /Widths, annars /MissingWidth. Type3 och andra
+    kodningar ger None."""
+    font = font.get_object()
+    slag = font.get("/Subtype")
+    if slag == "/Type0":
+        if font.get("/Encoding") != "/Identity-H":
+            return None
+        under = font.get("/DescendantFonts")
+        under = under.get_object() if under is not None else None
+        if not under:
+            return None
+        cid = under[0].get_object()
+        dw = float(cid.get("/DW", 1000))
+        w = cid.get("/W")
+        w = list(w.get_object()) if w is not None else []
+        tabell, i = {}, 0
+        while i < len(w):
+            a = int(w[i])
+            nasta = w[i + 1].get_object() if i + 1 < len(w) else None
+            if isinstance(nasta, list):
+                for k, b in enumerate(nasta):
+                    tabell[a + k] = float(b)
+                i += 2
+            else:
+                for k in range(a, int(nasta) + 1):
+                    tabell[k] = float(w[i + 2])
+                i += 3
+        return (lambda kod: tabell.get(kod, dw)), 2, None
+    if slag in ("/Type1", "/TrueType", "/MMType1"):
+        bredder = font.get("/Widths")
+        if bredder is None:
+            return None
+        bredder = [float(b) for b in bredder.get_object()]
+        forsta = int(font.get("/FirstChar", 0))
+        fd = font.get("/FontDescriptor")
+        saknas = fd.get_object().get("/MissingWidth") if fd is not None else None
+        saknas = float(saknas) if saknas is not None else None
+
+        def bredd(kod):
+            return bredder[kod - forsta] if 0 <= kod - forsta < len(bredder) else saknas
+        return bredd, 1, 32
+    return None
+
+
+def _strangens_byte(v):
+    if isinstance(v, str):
+        return getattr(v, "original_bytes", None) or v.encode("latin-1")
+    return bytes(v)
+
+
+def _dela_tj(sida, ops=None):
+    """Delar en TJ med stora luckor till ett textobjekt per fält, med fältets x räknat ur teckenbredderna och
+    förskjutningarna (issue #86, e-signerade filer av samma typ som i #77).
+
+    E-signeringstjänsten skriver varje textrad som "BT 0 Tr /F1 11 Tf 1 0 0 -1 x y Tm [...] TJ ET" med en enda TJ för
+    hela raden, en sträng per tecken (Type0, Identity-H) och små förskjutningar emellan. Cellerna i en tabellrad
+    skiljs åt av stora negativa förskjutningar i TJ-matrisen (till exempel -34920 och -7490 tusendelar av
+    teckenstorleken), och en tom cell har ett ensamt blanktecken. pypdf:s layoutläge mäter avståndet mellan
+    strängarna i samma textobjekt i mellanslag (space_tx), inte i sidans gemensamma teckenbredd. Ett mellanslag är
+    ungefär hälften så brett som ett tecken, så cellerna efter en tom cell hamnade längre åt höger: i eget
+    kapital-tabellen fick "Balanseras i ny räkning" sina belopp en kolumn för långt till höger.
+
+    Ett textobjekt delas när alla villkor gäller:
+    - sidan har minst en textvisning och minst hälften av dem är TJ (TJ_ANDEL);
+    - textobjektet (BT ... ET) har exakt en textvisning, och den är en TJ;
+    - TJ:n har minst en förskjutning på -STOR_FORSKJUTNING (en em) eller mer åt höger, och ingen på
+      +STOR_FORSKJUTNING eller mer åt vänster;
+    - typsnittet ger bredden för varje kod i TJ:n (_teckenbredder).
+    TJ:n delas vid varje sådan stor förskjutning. Första delen står kvar i textobjektet; varje följande del får ett
+    eget "ET BT" med en Tm som är textmatrisen flyttad det stycke som TJ:n hade flyttat fram till delen (bredder,
+    Tc, Tw, Tz och förskjutningar). En del som bara är förskjutningar ritar inget och tas bort. Geometrin är oförändrad. Går en TJ som borde delas inte att räkna (okänt
+    typsnitt eller bredd) rörs inte sidan alls. True om sidan ändrades. ops: sidans operationer om de redan är
+    tolkade.
+
+    Sidor från wkhtmltopdf, llPDFLib och ReportLab skriver texten med Tj och har inga TJ, och rörs inte."""
+    from pypdf.generic import ArrayObject, ContentStream, FloatObject, NameObject, NumberObject
+
+    ops = _operationer(sida) if ops is None else ops
+    if ops is None:
+        return False
+    visningar = [op for _, op in ops if op in TEXTVISNING]
+    if not visningar or visningar.count(b"TJ") < TJ_ANDEL * len(visningar):
+        return False
+    if not any(op == b"TJ" and operander and any(
+            isinstance(v, (int, float)) and not isinstance(v, bool) and -float(v) >= STOR_FORSKJUTNING
+            for v in operander[0]) for operander, op in ops):
+        return False
+
+    res = sida.get("/Resources")
+    res = res.get_object() if res is not None else {}
+    fonter = res.get("/Font")
+    fonter = fonter.get_object() if fonter is not None else {}
+
+    def tal(v):
+        v = float(v)
+        return NumberObject(int(v)) if v.is_integer() else FloatObject(round(v, 6))
+
+    # Första genomgången: textobjekten som ska delas, med textläget vid TJ:n.
+    lage = {b"Tc": 0.0, b"Tw": 0.0, b"Tz": 100.0, b"Tf": None}
+    stack, dela = [], {}  # index för TJ -> (textmatris, [(x, delens element)])
+    n = len(ops)
+    i = 0
+    try:
+        while i < n:
+            operander, op = ops[i]
+            if op == b"q":
+                stack.append(dict(lage))
+            elif op == b"Q":
+                lage = stack.pop() if stack else lage
+            elif op in (b"Tc", b"Tw", b"Tz") and operander:
+                lage[op] = float(operander[0])
+            elif op == b"Tf" and len(operander) == 2:
+                lage[b"Tf"] = (operander[0], float(operander[1]))
+            elif op == b"BT":
+                j = i + 1
+                while j < n and ops[j][1] != b"ET":
+                    j += 1
+                visa = [k for k in range(i + 1, j) if ops[k][1] in TEXTVISNING]
+                tlm, leading, inre = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], 0.0, dict(lage)
+                kandidat = len(visa) == 1 and ops[visa[0]][1] == b"TJ"
+                for k in range(i + 1, j):
+                    o, x = ops[k]
+                    if x in (b"Tc", b"Tw", b"Tz") and o:
+                        inre[x] = float(o[0])
+                    elif x == b"Tf" and len(o) == 2:
+                        inre[b"Tf"] = (o[0], float(o[1]))
+                    elif x == b"TL" and o:
+                        leading = float(o[0])
+                    elif x == b"Tm" and len(o) == 6:
+                        tlm = [float(v) for v in o]
+                    elif x in (b"Td", b"TD") and len(o) == 2:
+                        tlm = _mult6([1, 0, 0, 1, float(o[0]), float(o[1])], tlm)
+                        if x == b"TD":
+                            leading = -float(o[1])
+                    elif x == b"T*":
+                        tlm = _mult6([1, 0, 0, 1, 0, -leading], tlm)
+                    elif x in (b"q", b"Q", b"cm"):
+                        kandidat = False  # ogiltigt i ett textobjekt: rör det inte
+                    if kandidat and k == visa[0]:
+                        delar = _tj_delar(o[0] if o else [], inre, fonter)
+                        if delar is False:
+                            return False  # en TJ som borde delas går inte att räkna: rör inte sidan
+                        if delar:
+                            dela[k] = (tlm, delar)
+                lage = inre
+                i = j
+            i += 1
+    except (TypeError, ValueError, IndexError, KeyError, AttributeError):
+        return False
+    if not dela:
+        return False
+
+    ut = []
+    for k, (operander, op) in enumerate(ops):
+        if k not in dela:
+            ut.append((operander, op))
+            continue
+        tlm, delar = dela[k]
+        for nr, (x, element) in enumerate(delar):
+            if nr:
+                ut.extend([([], b"ET"), ([], b"BT")])
+            if nr or x:  # första delen står kvar, utom när TJ:n börjar med en stor förskjutning
+                ut.append(([tal(v) for v in _mult6([1, 0, 0, 1, x, 0], tlm)], b"Tm"))
+            ut.append(([ArrayObject(element)], b"TJ"))
+    ny = ContentStream(None, None)
+    ny.operations = ut
+    sida[NameObject("/Contents")] = ny
+    return True
+
+
+def _tj_delar(matris, lage, fonter):
+    """[(x, element)] för en TJ som ska delas vid stora förskjutningar, x i textrymd från TJ:ns början. None när TJ:n
+    inte ska delas, False när den borde delas men inte går att räkna (typsnitt eller bredd saknas)."""
+    tal = [float(v) for v in matris if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    if not any(-v >= STOR_FORSKJUTNING for v in tal) or any(v >= STOR_FORSKJUTNING for v in tal):
+        return None
+    if lage[b"Tf"] is None or lage[b"Tf"][0] not in fonter:
+        return False
+    namn, storlek = lage[b"Tf"]
+    bredder = _teckenbredder(fonter[namn])
+    if bredder is None:
+        return False
+    bredd, steg, mellanslag = bredder
+    th = lage[b"Tz"] / 100
+    delar, x = [(0.0, [])], 0.0  # (delens x, delens element)
+    for v in matris:
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            x -= float(v) / 1000 * storlek * th
+            if -float(v) >= STOR_FORSKJUTNING:
+                delar.append((x, []))  # nästa del börjar efter luckan
+            else:
+                delar[-1][1].append(v)
+            continue
+        b = _strangens_byte(v)
+        if len(b) % steg:
+            return False
+        for p in range(0, len(b), steg):
+            kod = int.from_bytes(b[p:p + steg], "big")
+            w = bredd(kod)
+            if w is None:
+                return False
+            x += (w / 1000 * storlek + lage[b"Tc"] + (lage[b"Tw"] if kod == mellanslag else 0)) * th
+        delar[-1][1].append(v)
+    delar = [(x0, element) for x0, element in delar if element]
+    return delar if len(delar) > 1 else None
+
+
 class PdfFel(ValueError):
     """En pdf som inte går att öppna alls (0.6.46: lösenord, AES utan paketet cryptography, trasig fil).
     kod och text används på FRÅGA-raden: FRÅGA (<kod>): <text>."""
@@ -1170,6 +1384,12 @@ def oppna(path):
         except Exception:
             pass
         try:
+            if _dela_tj(sida, ops):
+                lag.setdefault("tj", []).append(nr)
+                ops = _operationer(sida)
+        except Exception:
+            pass
+        try:
             if ops is not None and _ta_bort_text_utanfor_sidan(sida, ops):
                 lag.setdefault("utanfor", []).append(nr)
                 ops = _operationer(sida)
@@ -1230,6 +1450,8 @@ def beskrivning(reader):
         delar.append(f"{len(lag['ctm'])} sidor med skalad CTM och stor teckenstorlek räknades om till teckenstorlek")
     if lag.get("textobjekt"):
         delar.append(f"{len(lag['textobjekt'])} sidor med flera fält i samma textobjekt delades upp per fält")
+    if lag.get("tj"):
+        delar.append(f"{len(lag['tj'])} sidor med flera fält i samma TJ delades upp per fält")
     if lag["typsnitt"]:
         delar.append(f"{lag['typsnitt']} felkodade bokstäver (å, ä, ö) lagades")
     if lag.get("vridna"):

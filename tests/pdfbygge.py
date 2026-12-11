@@ -363,3 +363,150 @@ def teckenvis(sokvag, mal, fetstil=None, forskjutning=0.4):
     with open(str(mal), "wb") as fh:
         w.write(fh)
     return mal
+
+
+TJ_KERNAR = (-17, 13, -6, 9, 0, -11, 4)  # små förskjutningar mellan tecknen, som e-signeringstjänstens TJ (issue #86)
+TJ_LUCKA = 60.0  # punkter: en lucka mellan två fält som är bredare än så får en tom cell (ett ensamt blanktecken)
+
+
+def _cid_typsnitt(w, tecken):
+    """Ett Type0-typsnitt med Identity-H (två byte per tecken) och /W ur Helveticas bredder, utan inbäddad typsnittsfil.
+    CID 1, 2, 3 ... är tecknen i `tecken` i tur och ordning, som i ett delmängdstypsnitt. /ToUnicode ger tecknet."""
+    from pypdf.generic import (ArrayObject, DecodedStreamObject, DictionaryObject, NameObject, NumberObject,
+                               TextStringObject)
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+    bredder = ArrayObject([NumberObject(1), ArrayObject([NumberObject(round(stringWidth(t, "Helvetica", 1000)))
+                                                         for t in tecken])])
+    cmap = ["/CIDInit /ProcSet findresource begin", "12 dict begin", "begincmap",
+            "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def",
+            "/CMapName /Adobe-Identity-UCS def", "/CMapType 2 def", "1 begincodespacerange", "<0000> <FFFF>",
+            "endcodespacerange", f"{len(tecken)} beginbfchar"]
+    cmap += [f"<{i + 1:04X}> <{ord(t):04X}>" for i, t in enumerate(tecken)]
+    cmap += ["endbfchar", "endcmap", "CMapName currentdict /CMap defineresource pop", "end", "end"]
+    tu = DecodedStreamObject()
+    tu.set_data("\n".join(cmap).encode("ascii"))
+    besk = DictionaryObject({NameObject("/Type"): NameObject("/FontDescriptor"),
+                             NameObject("/FontName"): NameObject("/ABCDEF+Helvetica"),
+                             NameObject("/Flags"): NumberObject(32),
+                             NameObject("/FontBBox"): ArrayObject([NumberObject(v) for v in (-166, -225, 1000, 931)]),
+                             NameObject("/ItalicAngle"): NumberObject(0), NameObject("/Ascent"): NumberObject(718),
+                             NameObject("/Descent"): NumberObject(-207), NameObject("/CapHeight"): NumberObject(718),
+                             NameObject("/StemV"): NumberObject(88)})
+    cid = DictionaryObject({
+        NameObject("/Type"): NameObject("/Font"), NameObject("/Subtype"): NameObject("/CIDFontType2"),
+        NameObject("/BaseFont"): NameObject("/ABCDEF+Helvetica"),
+        NameObject("/CIDSystemInfo"): DictionaryObject({NameObject("/Registry"): TextStringObject("Adobe"),
+                                                        NameObject("/Ordering"): TextStringObject("Identity"),
+                                                        NameObject("/Supplement"): NumberObject(0)}),
+        NameObject("/FontDescriptor"): w._add_object(besk), NameObject("/DW"): NumberObject(1000),
+        NameObject("/W"): bredder, NameObject("/CIDToGIDMap"): NameObject("/Identity")})
+    return DictionaryObject({
+        NameObject("/Type"): NameObject("/Font"), NameObject("/Subtype"): NameObject("/Type0"),
+        NameObject("/BaseFont"): NameObject("/ABCDEF+Helvetica"), NameObject("/Encoding"): NameObject("/Identity-H"),
+        NameObject("/DescendantFonts"): ArrayObject([w._add_object(cid)]), NameObject("/ToUnicode"): w._add_object(tu)})
+
+
+def esignerad_tj(sokvag, mal):
+    """Skriver om pdf:en som e-signeringstjänsten i issue #86 (samma filtyp som i #77): varje sida är ett
+    formulärobjekt som speglar y och skalar 0,75, och varje textrad ritas som "q s 0 0 s 0 0 cm BT 0 Tr /F1 327.68 Tf
+    1 0 0 -1 x y Tm [...] TJ ET Q" med en enda TJ för hela raden. Typsnittet är Type0 med Identity-H (två byte per
+    tecken) och /W. I TJ-matrisen står en sträng per tecken med små förskjutningar emellan (TJ_KERNAR), och fälten
+    på raden skiljs åt av stora negativa förskjutningar, räknade ur teckenbredderna så att varje fält börjar där det
+    stod. Efter varje fält utom det sista står ett blanktecken före förskjutningen, och en lucka bredare än TJ_LUCKA
+    punkter får ett ensamt blanktecken mitt i (en tom cell). Sidan ser likadan ut; bara sättet att skriva den skiljer."""
+    import pypdf
+    from pypdf.generic import (ArrayObject, ByteStringObject, ContentStream, DecodedStreamObject, DictionaryObject,
+                               FloatObject, NameObject, NumberObject)
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+    def tal(v):
+        return FloatObject(round(v, 6))
+
+    r = pypdf.PdfReader(str(sokvag))
+    sidor = []
+    for sida in r.pages:
+        bitar, storlek, tm = [], None, None
+        for operander, op in ContentStream(sida.get_contents(), None).operations:
+            if op == b"Tf" and len(operander) == 2:
+                storlek = float(operander[1])
+            elif op == b"Tm" and len(operander) == 6:
+                tm = (float(operander[4]), float(operander[5]))
+            elif op == b"Tj" and tm is not None:
+                bitar.append((storlek, tm[0], tm[1], str(operander[0])))
+        sidor.append(bitar)
+    tecken = sorted({t for bitar in sidor for b in bitar for t in b[3]} | {" "})
+    cid = {t: i + 1 for i, t in enumerate(tecken)}
+
+    def bredd(t):  # i tusendelar av teckenstorleken, som i /W
+        return round(stringWidth(t, "Helvetica", 1000))
+
+    w = pypdf.PdfWriter()
+    for sida, bitar in zip(r.pages, sidor):
+        ny = w.add_page(sida)
+        hojd = float(ny.mediabox.height)
+        font_ref = w._add_object(_cid_typsnitt(w, tecken))
+        rader = {}
+        for b in bitar:
+            rader.setdefault((b[0], b[2]), []).append(b)
+        form_ops = [([], b"q"), ([tal(ESIGN_YTTRE), tal(0), tal(0), tal(-ESIGN_YTTRE), tal(0), tal(hojd)], b"cm")]
+        for (grad, y), falt in rader.items():
+            falt.sort(key=lambda b: b[1])
+            s = grad / (ESIGN_YTTRE * ESIGN_TF)
+            k = ESIGN_YTTRE * s
+            x0 = falt[0][1]
+            matris, pos, n = [], 0.0, 0  # pos: punkter från radens början, efter det som står i matrisen
+
+            def visa(t):
+                nonlocal pos, n
+                if matris and isinstance(matris[-1], ByteStringObject):
+                    kern = TJ_KERNAR[n % len(TJ_KERNAR)]
+                    n += 1
+                    if kern:
+                        matris.append(NumberObject(kern))
+                        pos -= kern / 1000 * grad
+                matris.append(ByteStringObject(cid[t].to_bytes(2, "big")))
+                pos += bredd(t) / 1000 * grad
+
+            def flytta(till):
+                nonlocal pos
+                matris.append(NumberObject(-round((till - pos) / grad * 1000)))
+                pos += round((till - pos) / grad * 1000) / 1000 * grad
+
+            for i, (_, x, _, txt) in enumerate(falt):
+                if i:
+                    forra_slut = pos
+                    visa(" ")
+                    if x - x0 - forra_slut > TJ_LUCKA:  # tom cell: ett ensamt blanktecken mitt i luckan
+                        flytta((forra_slut + x - x0) / 2)
+                        visa(" ")
+                    flytta(x - x0)
+                for t in txt:
+                    visa(t)
+            form_ops += [([], b"q"), ([tal(s), tal(0), tal(0), tal(s), tal(0), tal(0)], b"cm"), ([], b"BT"),
+                         ([NumberObject(0)], b"Tr"), ([NameObject("/F1"), tal(ESIGN_TF)], b"Tf"),
+                         ([NumberObject(1), NumberObject(0), NumberObject(0), NumberObject(-1), tal(x0 / k),
+                           tal((hojd - y) / k)], b"Tm"),
+                         ([ArrayObject(matris)], b"TJ"), ([], b"ET"), ([], b"Q")]
+        form_ops.append(([], b"Q"))
+        innehall = ContentStream(None, None)
+        innehall.operations = form_ops
+        form = DecodedStreamObject()
+        form.set_data(innehall.get_data())
+        form.update({
+            NameObject("/Type"): NameObject("/XObject"),
+            NameObject("/Subtype"): NameObject("/Form"),
+            NameObject("/BBox"): ArrayObject([FloatObject(float(v)) for v in ny.mediabox]),
+            NameObject("/Resources"): DictionaryObject(
+                {NameObject("/Font"): DictionaryObject({NameObject("/F1"): font_ref})}),
+        })
+        ref = w._add_object(form)
+        ny[NameObject("/Resources")] = DictionaryObject(
+            {NameObject("/XObject"): DictionaryObject({NameObject("/Xf1"): ref})})
+        sidans = ContentStream(None, None)
+        sidans.operations = [([], b"q"), ([NameObject("/Xf1")], b"Do"), ([], b"Q")]
+        ny[NameObject("/Contents")] = w._add_object(sidans)
+    w.add_metadata({"/Producer": "OpenPDF 1.3.30; modified using iText 5.5.8"})
+    with open(str(mal), "wb") as fh:
+        w.write(fh)
+    return mal
