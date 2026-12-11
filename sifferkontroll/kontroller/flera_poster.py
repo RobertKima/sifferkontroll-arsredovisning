@@ -61,9 +61,15 @@ def _ar_summarad(r):
     return r.get("summaord") == "stark" or not jamforelsenamn(r["text"])
 
 
+def _ar_rubrikrad(x):
+    """En rubrikrad, också när notnumret står på den ("Långfristiga skulder  9") och raden därför läses som en
+    beloppsrad utan belopp (issue #85)."""
+    return x["typ"] == "rubrik" or (x["typ"] == "belopp" and x.get("not") and not x["celler"])
+
+
 def _rubrik_ovanfor(t, r):
     """Närmaste rubrikrad (utan belopp) ovanför raden i samma tabell, eller None."""
-    fore = [x for x in t["rader"] if x["nr"] < r["nr"] and x["typ"] == "rubrik"]
+    fore = [x for x in t["rader"] if x["nr"] < r["nr"] and _ar_rubrikrad(x)]
     return fore[-1] if fore else None
 
 
@@ -83,8 +89,12 @@ def _para(dokument, t, r):
     br = _balansrader(dokument)
     lika = [x for x in br if x[2]["typ"] == "belopp" and samma_namn(x[2]["text"], r["text"])]
     rubrik = _rubrik_ovanfor(t, r)
-    if len(lika) > 1 and rubrik is not None:
+    antal = len(lika)
+    if antal > 1 and rubrik is not None:
         lika = [x for x in lika if _samma_rubrik(x[1], x[2], rubrik)]
+        if not lika:  # raden finns flera gånger men ingen rubrik i balansräkningen passar (issue #85)
+            return None, (f"{r['text']} står {antal} gånger i balansräkningen och rubriken {rubrik['text']} går "
+                          "inte att para med någon av rubrikerna ovanför raderna där")
     if len(lika) == 1:
         rub = _rubrik_ovanfor(lika[0][1], lika[0][2])
         return lika[0], (rub["text"] if rub else None)
