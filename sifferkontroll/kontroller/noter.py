@@ -67,7 +67,7 @@ större än posten, eftersom den inte går att skilja från en delnot i tkr som 
 import copy
 import re
 
-from ..belopp import formatera, normalisera_namn
+from ..belopp import normalisera_namn
 from ..namn import jamforelsenamn
 from . import flera_poster
 from ..namn import namnnyckel

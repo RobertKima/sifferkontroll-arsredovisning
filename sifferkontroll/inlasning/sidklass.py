@@ -204,7 +204,7 @@ def klassa(pdf_path, sidtexter=None, tolkade=None):
     alla = [sidtexter.get(nr, "") if sidtexter is not None else (sida.extract_text() or "")
             for nr, sida in enumerate(reader.pages, start=1)]
     # 0.6.51: en signeringsstämpel på varje sida räknas inte som text. Scrive skriver "Transaktion … Signerat …"
-    # ovanpå skannade sidor (HSB Firrarna AB 2024); sidorna blev textsidor och bildavlästes aldrig.
+    # ovanpå skannade sidor; sidorna blev textsidor och bildavlästes aldrig.
     stampel = pdftext.stamplar(alla)
     for nr, sida in enumerate(reader.pages, start=1):
         text = pdftext.utan_stamplar(alla[nr - 1], stampel)

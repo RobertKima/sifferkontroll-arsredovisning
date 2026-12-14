@@ -284,7 +284,7 @@ def _ar_formular(x):
 def _expandera(ops, res, prefix, ut_res, djup, tolkade=None):
     """Operationerna med formulärobjekt inlagda (rekursivt) och resursnamn med prefix, så att namn från olika
     formulär inte krockar. Resurserna samlas i ut_res."""
-    from pypdf.generic import ContentStream, DictionaryObject, FloatObject, NameObject
+    from pypdf.generic import DictionaryObject, FloatObject, NameObject
 
     def nytt_namn(slag, namn):
         d = res.get(slag)
@@ -722,7 +722,7 @@ def _ta_bort_text_utanfor_sidan(sida, ops=None):
     if not any(op in (b"Tj", b"TJ", b"'", b'"') for _, op in ops):
         return False
     box = sida.mediabox
-    x0, y0 = min(float(box.left), float(box.right)), min(float(box.bottom), float(box.top))
+    y0 = min(float(box.bottom), float(box.top))
     x1, y1 = max(float(box.left), float(box.right)), max(float(box.bottom), float(box.top))
     ctm, stack = [1, 0, 0, 1, 0, 0], []
     tm = tlm = [1, 0, 0, 1, 0, 0]
@@ -1292,7 +1292,7 @@ def vanlig_text(sida):
 # 0.6.51 (formattestet 2026-12-02): signeringstjänsternas stämpel på varje sida. Penneo ("Penneo dokumentnyckel:
 # XXXXX-…") står i marginalen på samma layoutrad som sidans sista beloppsrad, så raden lästes inte (Årets resultat i
 # Hallandshärad, en notrad i Björkäng). Scrive ("Transaktion 0922… Signerat DB, EK") skrivs ovanpå skannade sidor,
-# så sidorna räknades som textsidor och bildavlästes aldrig (HSB Firrarna AB). Capego SmartSign ("Document ID:
+# så sidorna räknades som textsidor och bildavlästes aldrig. Capego SmartSign ("Document ID:
 # <uuid>") och GetAccept ("… signeringstjänsten GetAccept.", "Fingerprint: <hex>") gör likadant.
 STAMPEL_ID = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b|\b[0-9a-f]{16,}\b|\b\d{12,}\b"
                         r"|\b[A-Z0-9]{4,}(?:-[A-Z0-9]{4,}){3,}\b", re.I)
