@@ -28,7 +28,7 @@ from openpyxl.utils import get_column_letter
 
 from . import __version__
 from .belopp import formatera
-from .kontroller.gemensamt import dokumentets_ar, kolumnens_ar, kolumnernas_ar
+from .kontroller.gemensamt import dokumentets_ar, kolumnernas_ar
 
 UTKAST = ("UTKAST. Underlag för den ansvariga medarbetarens granskning. Rapporten intygar inte att årsredovisningen "
           "är korrekt och bildar ingen revisionsuppfattning.")
