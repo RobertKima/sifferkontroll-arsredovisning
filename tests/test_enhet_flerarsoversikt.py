@@ -137,3 +137,31 @@ def test_fortsattningssida_med_annan_enhet_blir_egen_tabell(tmp_path):
     br = _tabeller(dok, "balansrakning")
     assert [(x["enhet"], x["enhet_kalla"], sorted({r["sida"] for r in x["rader"]})) for x in br] == [
         ("kr", "tabell", [4]), ("tkr", "tabell", [5])]
+
+
+def _tkr_utan_enhetsrader():
+    """Tkr, där ingen tabell anger sin enhet ("Belopp i tkr" borttaget överallt) och bara inledningens mening gör det."""
+    t = _till_tkr(HAN)
+    assert "tusentals kronor (tkr)" in t
+    return t.replace("Belopp i tkr", " " * len("Belopp i tkr"))
+
+
+def test_enhetsmening_efter_flerarsoversiktens_tabell_ger_tkr(tmp_path):
+    """Enhetsmeningen står som löptext i flerårsöversikten, efter tabellen, och räkningarna anger ingen enhet. Det är
+    flerårsöversiktens tabellrader som inte räknas, inte löptexten i delen (granskningens fynd i #109)."""
+    t = _tkr_utan_enhetsrader()
+    mening = "Om inte annat särskilt anges, redovisas alla belopp i tusentals kronor (tkr)."
+    t = _byt(t, INLEDNING.replace("hela kronor (kr)", "tusentals kronor (tkr)"), "")
+    t = _byt(t, "Soliditet: justerat", f"{mening}\nSoliditet: justerat")
+    dok = _dok(t, "text", tmp_path)
+    assert dok["enhet"] == "tkr"
+    assert _avviker(kontroller.kor(dok)) == []
+
+
+def test_enhetsfalt_i_en_rad_i_resultatrakningen_slaar_inte_ut_inledningens_tkr(tmp_path):
+    """En rad med eget enhetsfält ("Resultat per aktie   kr   2,35") är ingen enhetsangivelse för räkningen: inledningens
+    tkr gäller (granskningens fynd i #109)."""
+    t = _tkr_utan_enhetsrader()
+    t = _byt(t, "Rörelseresultat", "Resultat per aktie                         kr           2,35\nRörelseresultat")
+    dok = _dok(t, "text", tmp_path)
+    assert dok["enhet"] == "tkr"

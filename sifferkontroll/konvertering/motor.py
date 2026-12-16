@@ -68,15 +68,24 @@ def _dokumentets_enhet(delar):
 
     En enhetsrad som hör till en del blir inte dokumentets enhet (issue #106): flerårsöversikten kan stå i tkr i en
     årsredovisning i hela kronor. Enheten tas därför i den här ordningen:
-    1. Den enhet som räkningarna (resultat- och balansräkningen) själva anger vid sina tabeller, när de anger en.
-    2. Den första enhetsangivelsen i texten utanför flerårsöversikten ("Om inte annat anges redovisas alla belopp i
-       tusentals kronor", "Belopp i kr").
+    1. Den enhet som räkningarna (resultat- och balansräkningen) själva anger vid sina tabeller (källa `tabell` eller
+       `avsnitt`), när de anger en. En enhet som bara kan läsas ur raders enhetsfält ("Resultat per aktie   kr   2,35")
+       räknas inte: den får inte gå före en enhetsmening.
+    2. Den första enhetsangivelsen i texten utanför flerårsöversiktens tabeller ("Om inte annat anges redovisas alla
+       belopp i tusentals kronor", "Belopp i kr"). Löptext i flerårsöversiktens del räknas med.
     3. Annars kronor: dokumentet blir inte tkr på en gissning."""
     rakningar = {e for a, tabeller in delar if a["typ"] in RAKNINGAR for t in tabeller
-                 for e, kalla in [_tabellens_enhet(t, a, None)] if kalla != "dokument"}
+                 for e, kalla in [_tabellens_enhet(t, a, None)] if kalla in ("tabell", "avsnitt")}
     if len(rakningar) == 1:
         return rakningar.pop()
-    text = " ".join(" ".join(r.ra.split()) for a, _ in delar if a["typ"] != "flerarsoversikt" for _, r in a["rader"])
+    rader = []
+    for a, tabeller in delar:
+        # I flerårsöversikten hör tabellernas rader och enhetsraderna till tabellerna, inte till dokumentet.
+        undan = {id(x) for t in tabeller for x in t["huvud"] + t["fore"] + t.get("huvud_upprepat", [])
+                 + [x for x in t["rader"] if x.beloppsfalt]} if a["typ"] == "flerarsoversikt" else set()
+        rader += [r for _, r in a["rader"] if id(r) not in undan
+                  and not (a["typ"] == "flerarsoversikt" and _bara_enhet(r.etikett))]
+    text = " ".join(" ".join(r.ra.split()) for r in rader)
     m = _ENHET_I_TEXTEN.search(text)
     return (enhet(m.group(1)) or "kr") if m else "kr"
 
