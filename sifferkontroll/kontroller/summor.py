@@ -163,7 +163,8 @@ def kontrollera_tabell(avsnitt, tabell, kontroll="S1", enradig=False, fortsatter
 
     Rubriken med samma namn som summan ("Fordringar" ... "Summa fordringar") avgränsar raderna: rader ovanför den
     räknas inte med. En summarad stäms av med samma rader och samma sätt i alla kolumner, den följd som stämmer i
-    flest kolumner; de kolumner där den inte stämmer avviker (issue #74). En summa som stämmer bara när tecknet byts
+    flest kolumner; de kolumner där den inte stämmer avviker (issue #74). Stämmer flera följder i lika många
+    kolumner väljs raderna under närmaste rubrik om de är en av följderna, annars den längsta. En summa som stämmer bara när tecknet byts
     på någon rad får en anmärkning som säger vilka rader."""
     if _decimaltabell(tabell):
         return []
@@ -206,6 +207,13 @@ def kontrollera_tabell(avsnitt, tabell, kontroll="S1", enradig=False, fortsatter
                 m, satt = ankare, SATT[bas]
             else:
                 m, satt = max(basta)
+                # Stämmer flera följder i lika många kolumner, och en av dem är just raderna under närmaste rubrik,
+                # är det den summan avser (pilotfynd 2026-12-16: delsumman för de finansiella posterna var 1 kr
+                # fel i jämförelseåret, prövades med Rörelseresultat ovanför rubriken och gav differensen 4 999,
+                # och Resultat efter finansiella poster fick följdfelet -5 000).
+                under_rubrik = len(stack) - rubriker[-1][1] if rubriker else 0
+                if len(basta) > 1 and (under_rubrik, SATT[bas]) in basta:
+                    m, satt = under_rubrik, SATT[bas]
             valda = [(m, satt)]
             grund = "rader"
         elif ankare is not None:

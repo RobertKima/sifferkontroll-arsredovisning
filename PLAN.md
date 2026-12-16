@@ -293,6 +293,7 @@ utanför testbanken (`inkommande/`, aldrig i git):
 | #94 Skannade fjolårsfiler (G1, G3) | Rättat i 0.4.15 och prövat på pilotens tre skannade fjolårsfiler. Väntar på pilotens omkörning |
 | #95, #96, #97, #106 Falsklarm i fas 4-materialet | Rättade i 0.4.16. #106 är inte prövad på de skannade filerna där felet syntes |
 | #110 Grått i stället för rött när ena enheten är ärvd (S3, S7) | Punkt 3 ur #106. Inte påbörjad |
+| Pilotfynd 2026-12-16, inget issue än: delsumma prövad mot en rad för mycket (S1) | En delsumma i resultaträkningen som var 1 kr fel i jämförelseåret gav differensen 4 999 och följdfelet -5 000 på summan under. Rättat efter 0.4.17: vid lika väljs raderna under närmaste rubrik. Kvar på pilotens fil: 1 kr på delsumman, som är en verklig differens i utkastet. Fjolårsfilen (14 skannade sidor) är inte avläst här. Väntar på version och pilotens omkörning |
 
 Mål 5 i avsnitt 2 är inte nått: piloten har inte godkänt verktyget för en större testgrupp.
 
