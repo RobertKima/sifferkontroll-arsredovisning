@@ -88,7 +88,18 @@ def test_koncernranta_mindre_an_posten_stammer_men_blir_inte_gron(tmp_path):
     rad = [k for k in s13 if k["text"].startswith(f"Not 7: {KONCERNRANTA}")]
     assert {k["kolumnnamn"] for k in rad} == {"2026", "2025"}
     assert all(k["mot"]["text"] == RANTEKOSTNADER and k["jamfort_med"] == "resultaträkningen" for k in s13)
+    # S5 prövar summaraden mot notens enda rad (issue #90): blå ränder, aldrig grönt
     for c in _notceller(res, KONCERNRANTA) + _notceller(res, ""):
+        assert c["status"] == "bara_i_summa", c
+
+
+def test_koncernranta_utan_summarad_forblir_gra(tmp_path):
+    _, res = _kor(tmp_path, _med_not(RANTEKOSTNADER, [(KONCERNRANTA, "7 616", "6 500")]))
+    s13 = _s13(res, "7")
+    assert len(s13) == 2 and {k["status"] for k in s13} == {"stammer"}, s13
+    celler = _notceller(res, KONCERNRANTA)
+    assert len(celler) == 2
+    for c in celler:
         assert c["status"] == "ej_kontrollerad", c
         assert "inte är större än" in c["orsak"] and "visar inte att beloppet är rätt" in c["orsak"], c
 
