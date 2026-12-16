@@ -97,16 +97,17 @@ def git_repo(sokvag):
     return None
 
 
-def _dokument(fil, bas, saknas, hoppa_over=None, meddelanden=None):
+def _dokument(fil, bas, saknas, hoppa_over=None, meddelanden=None, mapptillagg=""):
     """dokument/1 för filen. Har den skannade sidor utan färdig avläsning läggs de till i saknas och None returneras.
-    hoppa_over (en lista): skannad fil som inte ska läsas av; den läggs i listan i stället för i saknas."""
+    hoppa_over (en lista): skannad fil som inte ska läsas av; den läggs i listan i stället för i saknas.
+    mapptillagg läggs till i namnet på avläsningsmappen (när årets och fjolårets fil heter lika)."""
     inl = avbryt(las(fil))  # sidor efter underskrifterna läses och avläses inte
     if not inl.skannade_sidor:
         return konvertera(inl)
     if hoppa_over is not None:
         hoppa_over.append((fil, len(inl.skannade_sidor)))
         return None
-    mapp = avlasning.mapp_for(fil, bas)
+    mapp = avlasning.mapp_for(fil, bas, mapptillagg)
     repo = git_repo(mapp)
     if repo is not None:
         raise Spard(f"Sidbilderna och läsningarna av {Path(fil).name} skulle hamna i git-repot {repo}. En kunds "
@@ -208,7 +209,10 @@ def main(argv=None):
         saknas = []
         dok = _dokument(a.fil, a.avlasning, saknas, meddelanden=meddelanden)
         hoppad = []
-        fjol = (_dokument(a.fjolar, a.avlasning, saknas, hoppad if a.utan_avlasning_fjolar else None, meddelanden)
+        # Samma filnamn i två mappar ger annars samma avläsningsmapp, och den ena filen rensar den andras läsningar.
+        lika_namn = bool(a.fjolar) and Path(a.fil).stem.casefold() == Path(a.fjolar).stem.casefold()
+        fjol = (_dokument(a.fjolar, a.avlasning, saknas, hoppad if a.utan_avlasning_fjolar else None, meddelanden,
+                          "_fjolar" if lika_namn else "")
                 if a.fjolar else None)
     except LasFel as e:
         print(f"Filen går inte att läsa ({e.kod}): {e.text}")

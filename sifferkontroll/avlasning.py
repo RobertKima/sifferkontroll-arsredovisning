@@ -74,10 +74,11 @@ inlämnad läsning kan inte ändras.
 """
 
 
-def mapp_for(fil, bas=None):
-    """Mappen för en fils avläsning: <bas>/<namn>_avlasning, där bas som standard är filens egen mapp."""
+def mapp_for(fil, bas=None, tillagg=""):
+    """Mappen för en fils avläsning: <bas>/<namn><tillagg>_avlasning, där bas som standard är filens egen mapp.
+    tillagg skiljer två filer med samma namn åt när de delar bas (årets och fjolårets)."""
     fil = Path(fil)
-    return Path(bas or fil.resolve().parent) / f"{fil.stem}_avlasning"
+    return Path(bas or fil.resolve().parent) / f"{fil.stem}{tillagg}_avlasning"
 
 
 def _sha1(fil):

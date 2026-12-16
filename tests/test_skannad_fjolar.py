@@ -175,6 +175,23 @@ def test_skannad_arsfil_och_skannad_fjolar_ber_om_bada_filernas_sidor(tmp_path, 
     assert not (tmp_path / "r.xlsx").exists()
 
 
+def test_lika_filnamn_i_tva_mappar_ger_var_sin_avlasningsmapp(tmp_path, capsys):
+    """Årets och fjolårets fil heter lika (olika mappar): de får egna avläsningsmappar, så att den ena filens
+    förberedelse inte rensar den andras läsningar och körningen kan bli klar."""
+    (tmp_path / "2025").mkdir()
+    (tmp_path / "2026").mkdir()
+    ars = skannad_pdf(text("HAN-REN", "arsredovisning_2026.txt"), tmp_path / "2026" / "ar.pdf")
+    fjol = skannad_pdf(text("HAN-REN", "fg_arsredovisning_2025.txt"), tmp_path / "2025" / "ar.pdf")
+    argv = [str(ars), "--fjolar", str(fjol), "--avlasning", str(tmp_path / "avl")]
+    assert main(argv) == 5
+    capsys.readouterr()
+    assert (tmp_path / "avl" / "ar_avlasning" / "sida01.png").is_file()
+    assert (tmp_path / "avl" / "ar_fjolar_avlasning" / "sida01.png").is_file()
+    assert main(argv) == 5  # andra körningen rensar ingenting
+    assert (tmp_path / "avl" / "ar_avlasning" / "sida01.png").is_file()
+    assert (tmp_path / "avl" / "ar_fjolar_avlasning" / "sida01.png").is_file()
+
+
 def test_skannad_arsfil_och_skannad_fjolar_utan_fjolarsavlasning(tmp_path, capsys):
     ars = skannad_pdf(text("HAN-REN", "arsredovisning_2026.txt"), tmp_path / "ar.pdf")
     fjol = _fjolar_pdf("bild", tmp_path)
