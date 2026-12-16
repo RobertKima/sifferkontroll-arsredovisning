@@ -334,3 +334,13 @@ def test_ore_i_kronor_ger_inget_flytfelslarm(tmp_path):
     n9 = _decimalnot(9, "Maskiner", "-0,3")
     _, res = _kor(tmp_path, n7, n8, n9)
     assert {k["status"] for k in _s12(res)} == {"stammer"}, _s12(res)
+
+
+def test_decimaler_raknas_som_de_star_tryckta(tmp_path):
+    # "5,0" och "-4,0" mkr skiljer 1,0 mkr: avviker, trots att flyttalen 5.0 och -4.0 är heltal.
+    _, res = _kor(tmp_path, _decimalnot(7, "Byggnader och mark", "5,0"), _decimalnot(8, "Pågående nyanläggningar", "-4,0"),
+                  andra=_i_tkr_enhet("mkr", "7", "8"))
+    assert [k["status"] for k in _s12(res)] == ["avviker", "avviker"], _s12(res)
+    _, res = _kor(tmp_path, _decimalnot(7, "Byggnader och mark", "5,0"), _decimalnot(8, "Pågående nyanläggningar", "-5,0"),
+                  andra=_i_tkr_enhet("mkr", "7", "8"))
+    assert [k["status"] for k in _s12(res)] == ["stammer", "stammer"], _s12(res)
