@@ -8,6 +8,10 @@
 *.docx
 !tests/testkorpus/**
 
+# Testbanker med verkliga årsredovisningar (har också en egen .gitignore med *)
+testbank/
+testbank-fas4/
+
 # Arbetsfiler och rapporter från körningar
 arbetsfiler/
 rapporter/
