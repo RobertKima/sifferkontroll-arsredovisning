@@ -95,20 +95,26 @@ KRONOR = re.compile(r"lön|ersättning|arvode|social|pension|kostnad|avgift|skat
 ANTAL_SKAL = "antal anställda, jämförs inte med resultaträkningen"
 
 
+def _antalsrubrik(n):
+    """Är rubriken en rubrik för antal personer? En rubrik som också nämner kronor ("Medelantalet anställda samt
+    löner, andra ersättningar och sociala kostnader") startar inget block: raderna under är oftast kronor."""
+    return bool(ANTAL.search(n)) and not KRONOR.search(n)
+
+
 def _antalsrader(t):
     """id för tabellens rader som är antal personer (issue #96): rader som själva säger det (ANTAL), och raderna under
     en rubrik som säger det (också notens egen rubrik, "Not 2 Medelantal anställda"), till och med blockets första
     summarad. En annan rubrik eller en rad med kronor (KRONOR) avslutar blocket."""
-    ut, i_block = set(), bool(ANTAL.search(normalisera_namn(t.get("rubrik") or "")))
+    ut, i_block = set(), _antalsrubrik(normalisera_namn(t.get("rubrik") or ""))
     for r in t["rader"]:
         n = normalisera_namn(r["text"])
         if r["typ"] != "belopp":
             if n:
-                i_block = bool(ANTAL.search(n))
+                i_block = _antalsrubrik(n)
             continue
         if ANTAL.search(n):
             ut.add(id(r))
-            i_block = True
+            i_block = r.get("summaord") != "stark"
         elif KRONOR.search(n):
             i_block = False
         elif i_block:
@@ -172,11 +178,16 @@ def _summarader(tabeller, posttext=None):
 
 def _ar_del(text, posttext):
     """Säger raden i noten att den är en del av posten? DELMANGD, eller en rad om koncernföretag när posten själv
-    inte gäller koncernföretag. "Varav män" är antal personer, ingen del av posten (issue #96)."""
+    inte gäller koncernföretag."""
     n = normalisera_namn(text)
-    if ANTAL.search(n):
-        return False
     return bool(DELMANGD.search(n) or (KONCERN.search(n) and not KONCERN.search(normalisera_namn(posttext))))
+
+
+def _ar_kronedel(text, posttext):
+    """Som _ar_del, men "varav män/kvinnor" är antal personer och ingen del av posten (issue #96). Bara S4 använder
+    den: S8 (jämförelsen med föregående år) behåller _ar_del och regeln att en "varav"-rad utan förra året inte
+    kan kontrolleras (issue #7)."""
+    return not ANTAL.search(normalisera_namn(text)) and _ar_del(text, posttext)
 
 
 def _bara_delar(tabeller, kandidater, posttext):
@@ -184,7 +195,7 @@ def _bara_delar(tabeller, kandidater, posttext):
     summor = {id(x[2]) for x in kandidater}
     ovriga = [r for _, t in tabeller for r in t["rader"] if r["typ"] == "belopp" and id(r) not in summor
               and r.get("summaord") != "stark" and jamforelsenamn(r["text"])]
-    return bool(ovriga) and all(_ar_del(r["text"], posttext) for r in ovriga)
+    return bool(ovriga) and all(_ar_kronedel(r["text"], posttext) for r in ovriga)
 
 
 def _delar(tabeller, nr, artal, lage, a, t, r, ki, enheter):
@@ -197,7 +208,7 @@ def _delar(tabeller, nr, artal, lage, a, t, r, ki, enheter):
         return ut
     helhet = abs(c[1])
     for na, nt, nrad in [(x, y, z) for x, y in tabeller for z in y["rader"] if z["typ"] == "belopp"]:
-        if nrad.get("summaord") == "stark" or not _ar_del(nrad["text"], r["text"]):
+        if nrad.get("summaord") == "stark" or not _ar_kronedel(nrad["text"], r["text"]):
             continue
         nk = kolumn_for_ar(nt, artal, lage)
         d = cell(nrad, nk) if nk is not None else ("tom",)
