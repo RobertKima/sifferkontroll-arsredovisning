@@ -111,7 +111,9 @@ också som pdf, och en stämpel där en kvalitetsgranskare går i god för årsr
    Capego, Penneo eller pdf:er.
 3. **Kod räknar, AI räknar aldrig.** Alla kontroller är deterministiska Python. AI används bara för att starta
    körningen och för att läsa av skannade sidor: två oberoende läsningar som koden jämför, och bara belopp som
-   lästs lika används.
+   lästs lika används. Tillval sedan 2026-12-16 (`--ai-kommentar`, beslut efter pilotens falsklarm i #93): AI får
+   skriva en trolig orsak bredvid en avvikelse. Kommentaren är märkt som AI, är inte prövad och ändrar aldrig en
+   status, ett belopp eller ett antal; den ansvariga medarbetaren avgör. Inte prövat i piloten än.
 4. **Gissa aldrig.** Ett belopp som kan tolkas på flera sätt blir *kunde inte kontrolleras*, inte ett antagande.
 5. **Liten kärna.** En skill, ett kommando, en rapport. Kärnan är ett Python-paket utan beroende till Claude, så att
    den kan flyttas till en tjänst med databas senare utan omskrivning.

@@ -26,7 +26,7 @@ from openpyxl.comments import Comment
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
-from . import __version__
+from . import __version__, kommentarer
 from .belopp import formatera
 from .kontroller.gemensamt import dokumentets_ar, kolumnernas_ar
 
@@ -115,6 +115,20 @@ def _jamfort_med(k):
     if k["kontroll"] == "S8" and k.get("fjolar") and not k.get("enhetsbyte"):
         return "i fjolårets årsredovisning"
     return "beräknat"  # också när fjolårets belopp är omräknat till årets enhet
+
+
+def beskriv(k):
+    """Avvikelsens förklaring som den står i rapporten (för uppdraget om AI-kommentarer)."""
+    return _beskriv(k)
+
+
+def _ai(k):
+    """AI-kommentaren på en avvikelse, med märkningen, eller None."""
+    return f"{kommentarer.MARKNING}: {k['ai_kommentar']}" if k.get("ai_kommentar") else None
+
+
+def _med_ai(k):
+    return _beskriv(k) + (f"\n{_ai(k)}" if _ai(k) else "")
 
 
 def _beskriv(k):
@@ -452,7 +466,7 @@ def _arsredovisning(wb, dok, res):
                         _kommentar(x, "\n\n".join(_beskriv_for(k, nyckel) for k in berorda
                                                     if k["status"] == "stammer"))
                     elif b["status"] == "avviker":
-                        _kommentar(x, "\n\n".join(_beskriv(k) for k in _egna_avvikelser(berorda, nyckel)))
+                        _kommentar(x, "\n\n".join(_med_ai(k) for k in _egna_avvikelser(berorda, nyckel)))
                     elif b["status"] == "ej_kontrollerad":
                         _kommentar(x, _ej_kontrollerat(b, berorda, nyckel))
                     if notsvans and x.comment:
@@ -480,16 +494,18 @@ def _lista(ws, rad, rubrik, poster, plats):
     if not poster:
         ws.cell(row=rad, column=1, value="Inga.")
         return rad + 2
-    _rubrikrad(ws, rad, ["Kontroll", "Sida", "Vad", "Kolumn", "Står", "Beräknat", "Differens", "Förklaring"])
+    med_ai = any(k.get("ai_kommentar") for k in poster)
+    _rubrikrad(ws, rad, ["Kontroll", "Sida", "Vad", "Kolumn", "Står", "Beräknat", "Differens", "Förklaring"]
+               + ([kommentarer.MARKNING] if med_ai else []))
     rad += 1
     for k in poster:
         decimal = isinstance(k.get("angivet"), float)
         varden = [_namn(k["kontroll"]), k.get("sida"), k["text"], k.get("kolumnnamn"),
                   _tal(k.get("angivet"), decimal), _tal(k.get("beraknat"), decimal),
-                  _tal(k.get("differens"), decimal), _beskriv(k)]
+                  _tal(k.get("differens"), decimal), _beskriv(k)] + ([k.get("ai_kommentar")] if med_ai else [])
         for i, v in enumerate(varden, start=1):
             c = ws.cell(row=rad, column=i, value=v)
-            c.alignment = Alignment(wrap_text=i in (1, 3, 8), vertical="top")
+            c.alignment = Alignment(wrap_text=i in (1, 3, 8, 9), vertical="top")
         ref = plats.get((k.get("tabell"), k.get("rad"), k.get("kolumn")))
         if ref:
             c = ws.cell(row=rad, column=3)
@@ -509,6 +525,7 @@ def rakenskapsar_text(rar):
 def _oversikt(ws, dok, res, plats):
     _utkastrad(ws, 8)
     s = res["sammanfattning"]
+    antal_ai = sum(1 for k in res["kontroller"] if k.get("ai_kommentar"))
     info = [
         ("Bolag", dok.get("bolag") or "okänt"),
         ("Organisationsnummer", dok.get("orgnr")),
@@ -518,7 +535,9 @@ def _oversikt(ws, dok, res, plats):
          else res["fjolar_ej_last"] + "; jämförelsetalen är inte kontrollerade mot fjolåret" if res.get("fjolar_ej_last")
          else "angavs inte; jämförelsetalen är inte kontrollerade mot fjolåret"),
         ("Verktyg", f"sifferkontroll {__version__}; alla belopp är räknade av kod, ingen AI"),
-    ] + ([("Läge", "PROTOTYP (issue #64, inte beslutat): notnumret grönt i stället för beloppet när noten stämmer")]
+    ] + ([("AI-kommentarer", f"{antal_ai} avvikelser har en kommentar om trolig orsak, skriven av AI. Kommentarerna är "
+                             "inte prövade och ändrar inget resultat; den ansvariga medarbetaren avgör")]
+         if antal_ai else []) + ([("Läge", "PROTOTYP (issue #64, inte beslutat): notnumret grönt i stället för beloppet när noten stämmer")]
          if res.get("notmarkering") else [])
     rad = 3
     for namn, varde in info:
@@ -568,24 +587,26 @@ def _oversikt(ws, dok, res, plats):
     rad += 2
     rad = _lista(ws, rad, f"Kontroller som avviker ({len(avvikelser)})", avvikelser, plats)
     _lista(ws, rad, f"Kontroller som inte kunde göras ({len(kan_ej)})", kan_ej, plats)
-    for kol, bredd in zip("ABCDEFGH", (24, 7, 50, 22, 13, 13, 13, 70)):
+    for kol, bredd in zip("ABCDEFGHI", (24, 7, 50, 22, 13, 13, 13, 70, 60 if antal_ai else 9)):
         ws.column_dimensions[kol].width = bredd
 
 
 def _kontrollflik(wb, res):
     ws = wb.create_sheet("Kontroller")
     _utkastrad(ws, 9)
-    _rubrikrad(ws, 3, ["Kontroll", "Status", "Sida", "Vad", "Kolumn", "Står", "Beräknat", "Differens", "Förklaring"])
+    med_ai = any(k.get("ai_kommentar") for k in res["kontroller"])
+    _rubrikrad(ws, 3, ["Kontroll", "Status", "Sida", "Vad", "Kolumn", "Står", "Beräknat", "Differens", "Förklaring"]
+               + ([kommentarer.MARKNING] if med_ai else []))
     for i, k in enumerate(res["kontroller"], start=4):
         decimal = isinstance(k.get("angivet"), float)
         varden = [_namn(k["kontroll"]), STATUSTEXT[k["status"]], k.get("sida"), k["text"], k.get("kolumnnamn"),
                   _tal(k.get("angivet"), decimal), _tal(k.get("beraknat"), decimal), _tal(k.get("differens"), decimal),
-                  _beskriv(k)]
+                  _beskriv(k)] + ([k.get("ai_kommentar")] if med_ai else [])
         for j, v in enumerate(varden, start=1):
             ws.cell(row=i, column=j, value=v)
         ws.cell(row=i, column=2).fill = PatternFill("solid", fgColor={"stammer": GRON, "avviker": ROD}.get(
             k["status"], GRA))
-    for kol, bredd in zip("ABCDEFGHI", (30, 22, 6, 60, 22, 13, 13, 13, 80)):
+    for kol, bredd in zip("ABCDEFGHIJ", (30, 22, 6, 60, 22, 13, 13, 13, 80, 60 if med_ai else 9)):
         ws.column_dimensions[kol].width = bredd
     ws.freeze_panes = "A4"
 
