@@ -124,8 +124,14 @@ def _envardes(rader, ri, stack):
     (issue #90): en envärdesnot med en rad och en summarad utan text under. En rad med eget namn under
     den enda raden, eller en rad med en rubrik emellan, är ingen sådan summa."""
     r = rader[ri]
-    return (len(stack) == 1 and stack[-1] == ri - 1
-            and (r.get("summaord") == "stark" or (not r["text"].strip() and bool(r.get("summaord")))))
+    if not (len(stack) == 1 and stack[-1] == ri - 1):
+        return False
+    if r.get("summaord") == "stark":
+        return True
+    # En rad utan text är bara en summa när inget belopp följer efter den; annars är den en post vars namn
+    # gick förlorat, och en Summa längre ner summerar den (som förut).
+    return (not r["text"].strip() and bool(r.get("summaord"))
+            and not any(x["typ"] == "belopp" for x in rader[ri + 1:]))
 
 
 def kontrollera_tabell(avsnitt, tabell, kontroll="S1", enradig=False):

@@ -73,15 +73,18 @@ def _envardes(ar_rader, i):
     if not _ensam_summarad(t, r):
         return None
     pos = next(n for n, x in enumerate(t["rader"]) if x is r)
+    if (r.get("summaord") != "stark"
+            and any(x["typ"] == "belopp" for x in t["rader"][pos + 1:])):
+        return None  # en rad utan text med belopp efter sig är en post, inte en summa (som i S5)
     if pos == 0 or [x for x in t["rader"][:pos] if x["typ"] == "belopp"] != [t["rader"][pos - 1]]:
         return None
     return next((j for j, x in enumerate(ar_rader) if x[2] is t["rader"][pos - 1]), None)
 
 
-def _foljs_av_summarad(ft, fr):
-    """True när fjolårets rad fr följs direkt av en summarad i samma tabell."""
-    pos = next(n for n, x in enumerate(ft["rader"]) if x is fr)
-    return pos + 1 < len(ft["rader"]) and _ensam_summarad(ft, ft["rader"][pos + 1])
+def _enda_beloppsrad(ft, fr):
+    """True när fjolårets rad fr är den enda beloppsraden i sin tabell: då har fjolårets not ingen summarad, vare sig
+    under raden eller längre ner."""
+    return [x for x in ft["rader"] if x["typ"] == "belopp"] == [fr]
 
 
 ENVARDES = ("fjolårets not har ingen summarad; summaraden är lika med raden ovanför och jämförs med den raden i "
@@ -399,7 +402,7 @@ def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, enh, 
             # Summaraden under notens enda rad finns inte i fjol: jämför den med fjolårets rad (issue #90).
             y = fg_rader[par[j]]
             k_f = None if _hopklistrad(y[0], y[1]) else kol_f(y[1])
-            if k_f is not None and not _foljs_av_summarad(y[1], y[2]):
+            if k_f is not None and _enda_beloppsrad(y[1], y[2]):
                 p = _jamfor_rad(x, k_a, y, k_f, tecken_fritt, vad, enh, beskrivning)
                 if p["status"] != "kan_ej_kontrolleras":
                     p["anmarkning"] = f"{p['anmarkning']}; {ENVARDES}" if p.get("anmarkning") else ENVARDES

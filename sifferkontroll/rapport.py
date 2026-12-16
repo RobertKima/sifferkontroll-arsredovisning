@@ -110,7 +110,9 @@ def _fjolarets(k, decimal):
 def _jamfort_med(k):
     """Vad det angivna beloppet jämfördes med i en avvikelse: "i fjolårets årsredovisning" när beloppet är fjolårets
     och inte uträknat (S8, issue #93), annars "beräknat"."""
-    return "i fjolårets årsredovisning" if k["kontroll"] == "S8" and k.get("fjolar") else "beräknat"
+    if k["kontroll"] == "S8" and k.get("fjolar") and not k.get("enhetsbyte"):
+        return "i fjolårets årsredovisning"
+    return "beräknat"  # också när fjolårets belopp är omräknat till årets enhet
 
 
 def _beskriv(k):
@@ -159,7 +161,7 @@ def _vad(k, nyckel):
     i_rader = nyckel[0] == k.get("tabell") and nyckel[1] in (k.get("rader") or [])
     notnr = re.match(r"Not (\S+?):", text)
     if kod == "S8":
-        if k["status"] == "stammer" and not k.get("fjolar"):
+        if k["status"] == "stammer" and not k.get("fjolar") and k.get("avsnittstyp") != "flerarsoversikt":
             # inget belopp i fjolåret parades: raden finns inte där, och 0 stämmer med det (issue #89)
             return "raden finns inte i fjolårets årsredovisning, och 0 i jämförelsekolumnen stämmer med det"
         if k.get("avsnittstyp") == "flerarsoversikt":

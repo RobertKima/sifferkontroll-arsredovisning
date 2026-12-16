@@ -205,3 +205,42 @@ def test_andra_kontroller_sager_fortfarande_beraknat():
     k = dict(S8_AVVIKER, kontroll="S1", text="Summa kortfristiga fordringar")
     k.pop("fjolar")
     assert "beräknat 1 080 000" in rapport._beskriv(k)
+
+
+# ---------- granskningens fynd: rad utan text under en rad, summa längre ner; fjolårets not med fler rader ----------
+
+def test_rad_utan_text_som_inte_ar_notens_sista_ar_en_post_som_forut(tmp_path):
+    """En rad utan text med ett annat belopp, och en riktig Summa under: raden är en post vars namn gick förlorat och
+    Summa stämmer mot båda raderna. Ingen S5 avviker."""
+    rader = "\n".join([RAD_AR, _rad(RAD_AR, "", "500 000", "500 000"), _rad(RAD_AR, "Summa", "3 500 000", "3 500 000")])
+    res = _kor(tmp_path, _byt(HAN, RAD_AR, rader), HAN_FJOL)
+    s5 = [k for k in res["kontroller"] if k["kontroll"] == "S5" and k["text"] in (RAD, "", "Summa", "summarad utan text")
+          and k["avsnittstyp"] == "noter"]
+    assert not [k for k in s5 if k["status"] == "avviker"], s5
+    assert any(k["text"] == "Summa" and k["status"] == "stammer" for k in s5), s5
+
+
+def test_fjolarets_not_med_summa_langre_ner_ger_ingen_gron_summarad(tmp_path):
+    """Fjolårets not har två rader och summan 3 500 000 ett par rader ned. Årets summarad utan text (3 000 000) är då
+    inte lika med fjolårets summa, och får inte bli grön mot fjolårets första rad."""
+    fjol = _byt(HAN_FJOL, RAD_FJOL, "\n".join([RAD_FJOL, _rad(RAD_FJOL, "Fastighetsinteckningar", "500 000", "500 000"),
+                                              _rad(RAD_FJOL, "Summa", "3 500 000", "3 500 000")]))
+    res = _kor(tmp_path, _med_summarad(), fjol)
+    s8 = _summarad_s(res, "S8", 1)
+    assert not [k for k in s8 if k["status"] == "stammer"], s8
+    assert not [k for k in res["kontroller"] if k["kontroll"] == "S8" and "ingen summarad" in (k.get("anmarkning") or "")]
+
+
+# ---------- granskningens fynd: texten i flerårsöversikt och vid enhetsbyte ----------
+
+def test_noll_i_aldre_ar_i_flerarsoversikt_sager_mot_samma_ar():
+    k = {"kontroll": "S8", "text": "Soliditet: jämförelsetal mot fjolårets flerårsöversikt", "status": "stammer",
+         "beraknat": 0, "differens": 0, "tabell": "t1", "rad": 3, "kolumn": 2, "avsnittstyp": "flerarsoversikt",
+         "angivet": 0}
+    assert rapport._vad(k, ("t1", 3, 2)) == "mot samma år i fjolårets flerårsöversikt"
+
+
+def test_belopp_omraknat_till_arets_enhet_kallas_beraknat():
+    k = dict(S8_AVVIKER, enhetsbyte=True)
+    t = rapport._beskriv(k)
+    assert "beräknat 1 080 000" in t and "i fjolårets årsredovisning 1 080 000" not in t.split("differens")[0], t
