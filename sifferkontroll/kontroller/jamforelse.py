@@ -18,8 +18,9 @@ Står fjolårets årsredovisning i en annan enhet än årets räknas jämförels
 Rader paras på namn, aldrig på belopp. Ett namn som förekommer lika många gånger båda åren paras i ordning; annars
 med rubriken ovanför. En rad med jämförelsetal som inte finns i fjolårets årsredovisning kan inte kontrolleras (med
 skäl); är beloppet 0 stämmer det, men bara när fjolårets del (noten, räkningen) inte har någon rad med belopp som
-inte kunde paras: då kan 0 vara just det beloppet under ett nytt namn. Detsamma gäller en not som är ny i år.
-Undantag i noterna (issue #84): ett jämförelsetal som inte är 0 på en ny rad avviker när fjolåret är läst som text,
+inte kunde paras: då kan 0 vara just det beloppet under ett nytt namn. En not som är ny i år stämmer aldrig, inte heller
+med 0 (issue #89): noten kan vara en ny upplysning om belopp som fanns i fjol (en del av en post i räkningarna), och
+inget belopp i fjolåret har prövats. Undantag i noterna (issue #84): ett jämförelsetal som inte är 0 på en ny rad avviker när fjolåret är läst som text,
 noten finns där och alla andra rader i noten paras; har en av fjolårets oparade rader samma belopp räknas den som
 samma rad under ett nytt namn. En not som är ny i år avviker inte: jämförelsetalen i en ny not kan vara hämtade ur
 fjolårets räkningar (till exempel "Skulder som avser flera poster"), och de kan inte kontrolleras.
@@ -28,7 +29,8 @@ eller not i fjolårets årsredovisning som saknas i år redovisas också.
 
 Undantag som bara minskar bruset, aldrig täckningen:
 - En summarad (Summa, Totalt eller ett belopp utan text under andra rader) som bara finns ena året redovisas inte:
-  programmen skriver summarader olika, och raderna den summerar jämförs var för sig.
+  programmen skriver summarader olika, och raderna den summerar jämförs var för sig. Står den i år direkt under notens
+  enda rad, är lika med raden och saknas i fjolårets not, jämförs den med fjolårets rad (issue #90, _envardes).
 - En not som inte finns i fjolårets årsredovisning ger en enda rad i listan, inte en per belopp. Beloppen i
   jämförelsekolumnen är ändå inte kontrollerade mot fjolåret och blir gråa.
 - Redovisningsprinciperna jämförs inte: siffrorna där är avskrivningstider och liknande (år, procent), inte
@@ -61,6 +63,45 @@ def _ensam_summarad(t, r):
         return False
     rader = [x for x in t["rader"] if x["typ"] == "belopp"]
     return any(x is not r for x in rader[:rader.index(r)]) if r in rader else False
+
+
+def _envardes(ar_rader, i):
+    """Index för årets rad som summaraden ar_rader[i] upprepar, eller None (issue #90). Summaraden ska sakna text eller
+    heta "Summa ...", och stå direkt under tabellens enda beloppsrad: en envärdesnot med en rad och en summarad
+    utan text under. En rad med eget namn under raden, eller en rubrik emellan, gör den inte till en sådan summa."""
+    a, t, r, _ = ar_rader[i]
+    if not _ensam_summarad(t, r):
+        return None
+    pos = next(n for n, x in enumerate(t["rader"]) if x is r)
+    if r.get("summaord") != "stark" and _noten_rader(a, t)[-1] is not r:
+        return None  # en rad utan text med belopp efter sig i noten är en post, inte en summa (som i S5)
+    if pos == 0 or [x for x in t["rader"][:pos] if x["typ"] == "belopp"] != [t["rader"][pos - 1]]:
+        return None
+    return next((j for j, x in enumerate(ar_rader) if x[2] is t["rader"][pos - 1]), None)
+
+
+def _noten_rader(a, t):
+    """Notens beloppsrader med belopp från och med tabellen t: också senare tabeller i samma not. En ny kolumnrubrik
+    mitt i noten ger en tabell utan notnummer (se _ny_tabell), så noten räknas till nästa tabell med notnummer."""
+    tabeller = a["tabeller"]
+    i = next(n for n, x in enumerate(tabeller) if x is t)
+    rader = []
+    for n, u in enumerate(tabeller[i:]):
+        if n and u.get("not"):
+            break
+        rader.extend(x for x in u["rader"] if x["typ"] == "belopp"
+                     and any(c["varde"] is not None or c["osaker"] for c in x.get("celler", [])))
+    return rader
+
+
+def _enda_beloppsrad(fa, ft, fr):
+    """True när fjolårets rad fr är den enda beloppsraden i hela fjolårets not: då har noten ingen summarad, vare sig
+    under raden, längre ner eller i en senare tabell."""
+    return _noten_rader(fa, ft) == [fr]
+
+
+ENVARDES = ("fjolårets not har ingen summarad; summaraden är lika med raden ovanför och jämförs med den raden i "
+            "fjolårets not")
 
 
 def _fjolref(a, t, r, ki):
@@ -369,6 +410,17 @@ def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, enh, 
             p["anmarkning"] = f"{p['anmarkning']}; {byte}" if p.get("anmarkning") else byte
             ut.append(p)
             continue
+        j = _envardes(ar_rader, i) if notrubrik is not None else None
+        if j is not None and j in par and c[0] == "varde" and cell(ar_rader[j][2], k_a) == c:
+            # Summaraden under notens enda rad finns inte i fjol: jämför den med fjolårets rad (issue #90).
+            y = fg_rader[par[j]]
+            k_f = None if _hopklistrad(y[0], y[1]) else kol_f(y[1])
+            if k_f is not None and _enda_beloppsrad(y[0], y[1], y[2]):
+                p = _jamfor_rad(x, k_a, y, k_f, tecken_fritt, vad, enh, beskrivning)
+                if p["status"] != "kan_ej_kontrolleras":
+                    p["anmarkning"] = f"{p['anmarkning']}; {ENVARDES}" if p.get("anmarkning") else ENVARDES
+                ut.append(p)
+                continue
         if _ensam_summarad(t, r):
             continue  # summaraden finns inte i fjol; raderna den summerar jämförs var för sig
         p = post("S8", a, t, r, k_a, text=f"{_etikett(r)}: {beskrivning or 'jämförelsetal mot fjolårets ' + vad}",
@@ -456,26 +508,17 @@ def _jamfor_noter(dok, fjol, fg, ut, enh):
         return any(cell(r, k)[0] == "varde" and cell(r, k)[1] != 0 for _, t in fg_tabeller
                    for k in [kolumn_for_ar(t, fg, 0)] if k is not None for r in t["rader"])
 
-    # Fjolårets noter med belopp som inte finns i år: en ny not i år kan vara någon av dem med ny rubrik, och då
-    # säger 0 i jämförelsekolumnen inte att fjolåret var 0.
-    saknade_fg = [rubrik for nyckel, (_, rubrik, t) in nf.items() if nyckel not in na and med_belopp(t)]
     for nyckel, (nr, rubrik, tabeller) in na.items():
         if nyckel not in nf:
+            # Noten finns inte i fjolårets årsredovisning: inget jämförelsetal i den kan stämma, inte heller 0 och
+            # inte en summarad (issue #89). Noten kan vara en ny upplysning om belopp som fanns i fjol.
             ej = []  # (avsnitt, tabell, rad, kolumn) med jämförelsetal som inte kan kontrolleras
             for a, t in tabeller:
                 k_a = kolumn_for_ar(t, fg, 1)
                 if k_a is None:
                     continue
                 for r in t["rader"]:
-                    c = cell(r, k_a)
-                    if r["typ"] != "belopp" or c[0] == "tom":
-                        continue
-                    if c[0] == "varde" and c[1] == 0 and not saknade_fg and not _ar_del(r["text"], rubrik):
-                        p = post("S8", a, t, r, k_a, text=f"{_etikett(r)}: jämförelsetal mot fjolårets not",
-                                 jamfort_med="fjolårets noter")
-                        ut.append(dict(p, status="stammer", beraknat=0, differens=0,
-                                       anmarkning="noten finns inte i fjolårets årsredovisning; 0 stämmer"))
-                    else:
+                    if r["typ"] == "belopp" and cell(r, k_a)[0] != "tom":
                         ej.append((a, t, r, k_a))
             if ej:  # en rad för hela noten, inte en per belopp
                 a, t, r, k_a = ej[0]

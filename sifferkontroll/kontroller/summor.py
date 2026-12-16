@@ -119,11 +119,28 @@ def _ankare(rubriker, text, stack_len):
     return None
 
 
-def kontrollera_tabell(avsnitt, tabell, kontroll="S1", enradig=False):
+def _envardes(rader, ri, stack, fortsatter=False):
+    """True när raden ri är en summarad utan text eller "Summa ..." som står direkt under tabellens enda rad
+    (issue #90): en envärdesnot med en rad och en summarad utan text under. En rad med eget namn under
+    den enda raden, eller en rad med en rubrik emellan, är ingen sådan summa."""
+    r = rader[ri]
+    if not (len(stack) == 1 and stack[-1] == ri - 1):
+        return False
+    if r.get("summaord") == "stark":
+        return True
+    # En rad utan text är bara en summa när inget belopp följer efter den; annars är den en post vars namn
+    # gick förlorat, och en Summa längre ner summerar den (som förut), också i en senare tabell i noten (fortsatter).
+    return (not r["text"].strip() and bool(r.get("summaord")) and not fortsatter
+            and not any(x["typ"] == "belopp" for x in rader[ri + 1:]))
+
+
+def kontrollera_tabell(avsnitt, tabell, kontroll="S1", enradig=False, fortsatter=False):
     """Summakontrollen för en tabell. Med enradig (S5, en nots första tabell, issue #47) prövas en Summa-rad som har
     en enda rad ovanför sig mot den raden också när de inte stämmer i någon kolumn: summan kan då inte vara något
-    annat än raden, och den avviker. Utan enradig kan en sådan summa inte kontrolleras (raderna den summerar kan stå
-    utanför tabellen).
+    annat än raden, och den avviker. Detsamma gäller en summarad utan text direkt under notens enda rad (issue #90).
+    Fortsätter noten i en senare tabell med belopp (fortsatter) räknas en rad utan text inte som en sådan summa: den kan
+    vara en post, och Summan står då i den senare tabellen.
+    Utan enradig kan en sådan summa inte kontrolleras (raderna den summerar kan stå utanför tabellen).
 
     Rubriken med samma namn som summan ("Fordringar" ... "Summa fordringar") avgränsar raderna: rader ovanför den
     räknas inte med. En summarad stäms av med samma rader och samma sätt i alla kolumner, den följd som stämmer i
@@ -176,7 +193,7 @@ def kontrollera_tabell(avsnitt, tabell, kontroll="S1", enradig=False):
             m, satt = ankare, "plus"
             valda = [(m, satt)]
             grund = "rubrik"
-        elif enradig and r.get("summaord") == "stark" and len(stack) == 1:
+        elif enradig and len(stack) == 1 and (r.get("summaord") == "stark" or _envardes(rader, ri, stack, fortsatter)):
             m, satt = 1, "plus"
             valda = [(m, satt)]
             grund = "enda rad"
@@ -242,9 +259,12 @@ def kontrollera_tabell(avsnitt, tabell, kontroll="S1", enradig=False):
                 ut.append(dict(k, status="kan_ej_kontrolleras", orsak="en rad i summan kunde inte läsas säkert",
                                rader=[rader[i]["nr"] for i in stack[-m:]]))
             elif (kontroll == "S5" and resultat["status"] == "stammer" and len(resultat["rader"]) == 1
-                  and stack[-1] not in summor):
+                  and stack[-1] not in summor and not (enradig and _envardes(rader, ri, stack, fortsatter))):
                 # En not med en enda post: summan upprepar bara raden och stämmer av ingenting (issue #1). Ingen
-                # post, så att beloppen inte blir gröna av den; en kontroll mot räkningen (S4) får avgöra.
+                # post, så att beloppen inte blir gröna av den; en kontroll mot räkningen (S4) får avgöra. Undantag
+                # (issue #90): en summarad utan text eller "Summa ..." direkt under notens enda rad. Den prövas, men
+                # en summa med en enda term gör inte beloppen gröna av sig själv (kontroller._enda_term): de blir
+                # bara i summa, och gröna först när raden är prövad på annat sätt (S8 i jämförelsekolumnen).
                 continue
             else:
                 ut.append(resultat)
