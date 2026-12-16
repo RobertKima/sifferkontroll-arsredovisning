@@ -7,7 +7,7 @@ Ersätter sifferdelen av pluginet `granskningsstod-arsredovisning` med en enklar
 står i årsredovisningen, utan uppställningsmall. En konverteringsmotor gör om pdf:en till ett gemensamt format;
 verktyget integreras inte med bokslutsprogram eller signeringsverktyg.
 
-**Status:** fas 2 klar: inläsning, konverteringsmotor, kontrollerna S1–S11, Excel-rapport och plugin. Skannade
+**Status:** fas 2 klar: inläsning, konverteringsmotor, kontrollerna S1–S12, Excel-rapport och plugin. Skannade
 pdf:er läses av (två läsningar som koden jämför).
 Pilot pågår hos About Value och Grissle. Se [PLAN.md](PLAN.md).
 
@@ -157,7 +157,7 @@ Turer, anrop och programtid per steg, för textfil och skannad fil: [Hastighet](
 |---|---|---|
 | Inläsning | `sifferkontroll/inlasning/` | pdf, Excel eller layouttext till sidor med rader; lagar kända pdf-fel |
 | Konvertering | `sifferkontroll/konvertering/` | sidorna till [dokument/1](docs/dokument-1.md): delar, tabeller, kolumner, rader |
-| Kontroller | `sifferkontroll/kontroller/` | S1–S11, status per belopp ([kontroller/1](docs/kontroller-1.md)) |
+| Kontroller | `sifferkontroll/kontroller/` | S1–S12, status per belopp ([kontroller/1](docs/kontroller-1.md)) |
 | Rapport | `sifferkontroll/rapport.py` | Excel-rapporten |
 
 | Kod | Kontroll |
@@ -173,6 +173,7 @@ Turer, anrop och programtid per steg, för textfil och skannad fil: [Hastighet](
 | S9 | Belopp i förvaltningsberättelsens text mot RR/BR ("Nettoomsättningen uppgick till 22,4 Mkr") |
 | S10 | Summan av årets avskrivningar i anläggningsnoterna mot avskrivningsraden i resultaträkningen |
 | S11 | Årets ingående värden i noterna mot utgående: jämförelsekolumnen i samma not, och fjolårets not med `--fjolar` |
+| S12 | Omklassificeringarna i noterna tar ut varandra, bland anskaffningsvärden och avskrivningar var för sig |
 
 ## Tester
 

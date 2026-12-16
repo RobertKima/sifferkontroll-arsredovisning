@@ -10,7 +10,7 @@ from sifferkontroll import kontroller, rapport
 from sifferkontroll.inlasning import las
 from sifferkontroll.konvertering import konvertera
 
-KOD = re.compile(r"\bS(?:1[01]|[1-9])\b")  # S10 kom med issue #48, S11 med issue #70
+KOD = re.compile(r"\bS\d{1,2}\b")  # alla kontrollkoder S1–S99
 ETIKETT = "Skulder som förfaller senare än fem år efter balansdagen"
 
 
