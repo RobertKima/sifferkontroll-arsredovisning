@@ -80,12 +80,14 @@ def samma_namn(a: str, b: str) -> bool:
 
 
 # Rubriken i resultatdispositionen som skiljer medlen från hur de disponeras (issue #95): "disponeras så att",
-# "Styrelsen föreslår att medlen disponeras enligt följande:", "Vinstmedlen behandlas så att". Den står på en egen rad
-# utan belopp och slutar med frasen.
-DISPOSITIONSRUBRIK = re.compile(r"(?:^|\s)(?:disponeras|behandlas)(?: så att| enligt följande| på följande sätt)?$")
+# "Styrelsen och verkställande direktören föreslår att de till förfogande stående medlen disponeras enligt följande:",
+# "Vinstmedlen behandlas så att". Den står på en egen rad utan belopp och slutar med frasen; hur lång raden är spelar
+# ingen roll. Löpande text som bara nämner ordet ("... som disponeras av bolaget.") slutar inte med frasen.
+DISPOSITIONSRUBRIK = re.compile(r"(?:^|\s)(?:disponeras(?: så att| enligt följande| på följande sätt)?"
+                                r"|behandlas(?: så att| enligt följande| på följande sätt))$")
 
 
 def ar_dispositionsrubrik(text: str) -> bool:
-    """Raden är rubriken mellan medlen och dispositionen ("disponeras så att")."""
-    n = normalisera_namn(text)
-    return len(n.split()) <= 12 and bool(DISPOSITIONSRUBRIK.search(n))
+    """Raden är rubriken mellan medlen och dispositionen ("disponeras så att"). Anroparen ser till att raden saknar
+    belopp och står i resultatdispositionen."""
+    return bool(DISPOSITIONSRUBRIK.search(normalisera_namn(text)))

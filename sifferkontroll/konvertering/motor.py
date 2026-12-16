@@ -148,20 +148,39 @@ def _ar_rubrikrad(r):
     return bool(r.falt) and not r.beloppsfalt and not ar_kolumnhuvud(r)
 
 
+def _i_disposition(r, nu):
+    """Står raden i resultatdispositionen? nu är svaret för raden före. En avsnittsrubrik, en notrubrik eller ort och
+    datum (underskrifterna) byter avsnitt, som i `_dela_i_avsnitt`."""
+    if r.tom or not r.falt:
+        return nu
+    et = r.falt[0].text if r.falt[0].typ in ("text", "period") else ""
+    typ = avsnittstyp(et) if (not r.beloppsfalt or _rubrik_med_arskolumner(r)) else None
+    if typ:
+        return typ == "resultatdisposition"
+    if not r.beloppsfalt and (notrubrik(r.etikett) or ar_ort_och_datum(r.etikett)):
+        return False
+    return nu
+
+
 def _skarva_etiketter(rader):
     """En etikett utan belopp som fortsätter på nästa rad ("Av- och nedskrivningar av materiella och" /
     "immateriella anläggningstillgångar  -120 000  -110 000") blir en rad. Nästa rad ska börja med liten
     bokstav eller sakna etikett, och båda raderna ska stå direkt efter varandra på samma sida. Rubriken
-    "disponeras så att" i resultatdispositionen skarvas inte: den skiljer medlen från dispositionen (issue #95)."""
+    "disponeras så att" i resultatdispositionen skarvas inte: den skiljer medlen från dispositionen (issue #95). Det
+    gäller bara där; i räkningarna och noterna skarvas en etikett som slutar på "disponeras" som förut. Avsnitten är
+    inte delade ännu, så vilket avsnitt raden står i följs här som i `_dela_i_avsnitt`."""
     ut, i = [], 0
+    i_disposition = False
     while i < len(rader):
         a = rader[i]
         b = rader[i + 1] if i + 1 < len(rader) else None
+        i_disposition = _i_disposition(a, i_disposition)
         if (b is not None and a.sida == b.sida and b.radnr == a.radnr + 1 and _ar_rubrikrad(a)
                 and b.beloppsfalt and not ar_kolumnhuvud(b)):
             et_a, et_b = a.etikett, b.etikett
             if (len(et_a) < 100 and et_a[-1:] not in ".:" and not avsnittstyp(et_a) and not notrubrik(et_a)
-                    and not ar_dispositionsrubrik(et_a) and (not et_b or et_b[:1].islower())):
+                    and not (i_disposition and ar_dispositionsrubrik(et_a))
+                    and (not et_b or et_b[:1].islower())):
                 etikettfalt = [f for f in b.falt if f.typ not in ("belopp", "not")]
                 start = min([f.start for f in a.falt])
                 nytt = Falt(start, max([f.slut for f in a.falt] + [f.slut for f in etikettfalt]),

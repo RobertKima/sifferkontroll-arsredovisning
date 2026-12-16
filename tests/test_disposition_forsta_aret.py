@@ -147,3 +147,39 @@ def test_flera_rader_medel_utan_summa_jamfors_med_dispositionens_summa(tmp_path)
     assert {k["status"] for k in s7.values()} == {"stammer"}, s7
     assert s7["Summa disponerat"]["beraknat"] == 5_786_248
     assert s7["Disponerat belopp = summa till förfogande"]["beraknat"] == 5_786_248
+
+
+# Den vanliga långa formuleringen (14 ord). Rubriken känns igen på slutfrasen, oavsett hur lång raden är.
+LANG_RUBRIK = "Styrelsen och verkställande direktören föreslår att de till förfogande stående medlen disponeras enligt följande:"
+
+
+@pytest.mark.parametrize("fel", [False, True], ids=["rätt", "planterat_fel"])
+def test_lang_rubrik_skiljer_medlen_fran_dispositionen(tmp_path, fel):
+    ny = "119 774" if fel else "120 774"
+    t = _disposition([("till aktieägarna utdelas", "400 000"), ("i ny räkning överföres", ny), ("", "520 774")],
+                     rubrik=LANG_RUBRIK)
+    dok, res = _kor(tmp_path, _byt_disposition(t))
+    rader = _dispositionsrader(dok)
+    assert [r["typ"] for r in rader if "disponeras" in r["text"]] == ["rubrik"], rader
+    s7 = _s7(res)
+    assert not any(k.get("beraknat") in (2 * 520_774, 2 * 520_774 - 1_000) for k in s7), s7
+    if fel:
+        assert ("S7", "Summa disponerat", 520_774, 519_774) in _avviker(res), _avviker(res)
+    else:
+        assert _avviker(res) == []
+        assert {k["status"] for k in s7} == {"stammer"}, s7
+
+
+@pytest.mark.parametrize("forsta", ["Inköp som enligt investeringsplanen disponeras",
+                                    "Inköp som i redovisningen behandlas så att"])
+def test_etikett_i_not_som_slutar_pa_disponeras_skarvas_som_forut(tmp_path, forsta):
+    """Undantaget från skarvningen gäller bara resultatdispositionen: en etikett i en not vars första rad slutar på
+    "disponeras" eller "behandlas så att" blir en rad som förut."""
+    gammal = [x for x in HAN.splitlines() if x.startswith("Inköp ") and x.rstrip().endswith("210 000")]
+    assert len(gammal) == 1, gammal
+    ny = forsta + "\n" + "för nya inventarier" + gammal[0][len("för nya inventarier"):]
+    dok, res = _kor(tmp_path, HAN.replace(gammal[0], ny, 1))
+    texter = [r["text"] for a in dok["avsnitt"] if a["typ"] == "noter" for t in a["tabeller"] for r in t["rader"]]
+    assert f"{forsta} för nya inventarier" in texter, texter
+    assert forsta not in texter, texter
+    assert _avviker(res) == []
