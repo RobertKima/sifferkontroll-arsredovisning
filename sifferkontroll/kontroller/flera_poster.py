@@ -23,6 +23,13 @@ prövas:
    om att beloppet fördelas) kan summan inte kontrolleras mot texten, och skälet sägs, för årets kolumn (issue #71).
    Det blir aldrig en avvikelse. Text utan belopp, och en not utan inledande text, ger ingen jämförelse.
 
+**Brutto och avdrag** (pilotfynd 2026-12-16). Noten kan visa skulden före ett avdrag och summan efter det, per block:
+"Övriga skulder till kreditinstitut 399 750", "Förutbetalda låneomkostnader -492" och en namnlös summarad 399 258.
+När blockets summarad är lika med summan av blockets rader är det summaraden som prövas mot balansraden (punkt 1),
+en gång per block och år, och avdragsraden (bara belopp noll eller mindre) prövas inte för sig. Texten anger då
+oftast bruttot (punkt 2): summan räknas utan raderna som dras av, och summan efter avdrag godtas också. Stämmer
+summaraden inte med blockets rader prövas raderna som förut.
+
 **Enheten** (issue #33). Noten kan stå i kronor utan egen enhetsrubrik fast årsredovisningen säger tusental. Notens
 enhet bestäms som i S3 och S7 (`gemensamt.Enhet`), och raderna som är lika med sin rad i balansräkningen är det enda
 underlaget för härledningen (aldrig texten, som noten sedan prövas mot). Går enheten inte att fastställa:
@@ -155,24 +162,86 @@ def _jamforelser(dokument, ar, fg, nt, rader):
     return ut
 
 
-def _mot_balansraden(dokument, ar, fg, nr, na, nt, r, best):
+def _block(nt, r):
+    """(notens rader i samma block som r, blockets namnlösa summarad) när blocket slutar med en namnlös summarad,
+    annars None. Ett block är beloppsraderna mellan en rubrik (eller en tidigare summarad) och summaraden."""
+    rader = sorted(nt["rader"], key=lambda x: x["nr"])
+    i = next(k for k, x in enumerate(rader) if x is r)
+    start = i
+    while start > 0 and rader[start - 1]["typ"] == "belopp" and not _ar_summarad(rader[start - 1]):
+        start -= 1
+    slut = i
+    while slut + 1 < len(rader) and rader[slut + 1]["typ"] == "belopp" and not _ar_summarad(rader[slut + 1]):
+        slut += 1
+    if slut + 1 >= len(rader):
+        return None
+    s = rader[slut + 1]
+    if s["typ"] != "belopp" or jamforelsenamn(s["text"]):
+        return None
+    return rader[start:slut + 1], s
+
+
+def _delsumma(nt, r, nk):
+    """(blockets rader, summaraden) när r står i ett block med flera rader och blockets namnlösa summarad är lika
+    med summan av raderna i kolumnen nk, annars None. Det är noten som visar en skuld före och efter ett avdrag
+    ("Övriga skulder till kreditinstitut 399 750", "Förutbetalda låneomkostnader -492", summarad 399 258): det är
+    summaraden, inte bruttoraden, som är beloppet i balansräkningen."""
+    block = _block(nt, r)
+    if block is None or len(block[0]) < 2:
+        return None
+    rader, s = block
+    celler = [cell(x, nk) for x in rader]
+    sc = cell(s, nk)
+    if sc[0] != "varde" or any(c[0] not in ("varde", "tom") for c in celler):
+        return None
+    if abs(sum(c[1] for c in celler if c[0] == "varde") - sc[1]) > 1e-6:
+        return None
+    return rader, s
+
+
+def _ar_avdrag(r, nk):
+    """En rad som dras av i sitt block (Förutbetalda låneomkostnader): beloppet i kolumnen är mindre än noll."""
+    c = cell(r, nk)
+    return c[0] == "varde" and c[1] < 0
+
+
+def _ar_avdragsrad(r):
+    """Raden har bara belopp som är noll eller mindre, och minst ett som är mindre än noll."""
+    varden = [c[1] for c in (cell(r, x["kolumn"]) for x in r.get("celler", [])) if c[0] == "varde"]
+    return bool(varden) and all(v <= 0 for v in varden) and any(v < 0 for v in varden)
+
+
+def _mot_balansraden(dokument, ar, fg, nr, na, nt, r, best, gjorda=None):
     ut = []
+    gjorda = set() if gjorda is None else gjorda
     par, rubrik = _para(dokument, nt, r)  # utan par är rubrik skälet
     for artal, lage in ((ar, 0), (fg, 1)):
         nk = kolumn_for_ar(nt, artal, lage)
         if nk is None or cell(r, nk)[0] == "tom":
             continue
         text = f"Not {nr}: {r['text']}"
+        delsumma = _delsumma(nt, r, nk)
         if par is None:
+            if delsumma is not None and _ar_avdragsrad(r):
+                continue  # avdraget ingår i blockets summarad, som prövas mot balansräkningen
             ut.append(dict(post("S4", na, nt, r, nk, text=text), status="kan_ej_kontrolleras", orsak=rubrik))
             continue
         ba, bt, br = par
         bk = kolumn_for_ar(bt, artal, lage)
         b = cell(br, bk) if bk is not None else ("tom",)
-        d = cell(r, nk)
         namn = f"{br['text']} under {rubrik}" if rubrik else br["text"]
-        p = post("S4", na, nt, r, nk, text=f"{text} mot {namn} i balansräkningen", mot=ref(ba, bt, br, bk),
-                 jamfort_med="balansräkningen")
+        if delsumma is not None:
+            s = delsumma[1]
+            if (s["nr"], nk) in gjorda:
+                continue
+            gjorda.add((s["nr"], nk))
+            d = cell(s, nk)
+            p = post("S4", na, nt, s, nk, text=f"{text} efter avdrag (notens summarad) mot {namn} i balansräkningen",
+                     mot=ref(ba, bt, br, bk), jamfort_med="balansräkningen")
+        else:
+            d = cell(r, nk)
+            p = post("S4", na, nt, r, nk, text=f"{text} mot {namn} i balansräkningen", mot=ref(ba, bt, br, bk),
+                     jamfort_med="balansräkningen")
         if b[0] == "tom":
             ut.append(dict(p, status="kan_ej_kontrolleras",
                            orsak=f"{namn} har inget belopp för året i balansräkningen"))
@@ -311,6 +380,10 @@ def _mot_texten(a, nr, tabeller, ar, fg, enheter):
                      and cell(r, nk)[0] != "tom"]
             if not rader:
                 continue
+            # Texten anger oftast skulden före avdrag (Förutbetalda låneomkostnader), som bruttoraderna visar.
+            # Raderna som dras av i ett block med en summarad som stämmer räknas inte med i bruttot; summan efter
+            # avdrag godtas också.
+            brutto = [r for r in rader if not (_ar_avdrag(r, nk) and _delsumma(nt, r, nk) is not None)]
             summarader = [r for r in nt["rader"] if r["typ"] == "belopp" and r.get("summaord") == "stark"
                           and jamforelsenamn(r["text"]) in ("summa", "totalt", "")]
             egen = summarader[-1] if len(summarader) == 1 else None
@@ -351,6 +424,12 @@ def _mot_texten(a, nr, tabeller, ar, fg, enheter):
                 break
             nt = best.tabell(nt)
             ok, diff, beraknat = _summa_mot_text(varde, dec, enhet, summa, nt.get("enhet"))
+            if len(brutto) < len(rader):
+                summa_b = abs(sum(cell(r, nk)[1] for r in brutto))
+                ok_b, diff_b, beraknat_b = _summa_mot_text(varde, dec, enhet, summa_b, nt.get("enhet"))
+                if ok_b or not ok:
+                    ok, diff, beraknat, summa = ok_b, diff_b, beraknat_b, summa_b
+                    res["rader"] = [r["nr"] for r in brutto]
             res.update(angivet=angivet, beraknat=beraknat, status="stammer" if ok else "avviker",
                        differens=round(angivet - beraknat, dec) if dec else angivet - beraknat)
             if ok and diff:
@@ -412,7 +491,8 @@ def kontrollera(dokument, ar, fg, noter):
         for na, nt in tabeller:
             best = _enhet(dokument, ar, fg, na, nr, nt)
             enheter[nt["id"]] = best
+            gjorda = set()
             for r in _rader(nt):
-                ut.extend(_mot_balansraden(dokument, ar, fg, nr, na, nt, r, best))
+                ut.extend(_mot_balansraden(dokument, ar, fg, nr, na, nt, r, best, gjorda))
         ut.extend(_mot_texten(a, nr, tabeller, ar, fg, enheter))
     return ut

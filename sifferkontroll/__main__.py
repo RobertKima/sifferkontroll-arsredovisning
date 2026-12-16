@@ -81,7 +81,7 @@ def sammanfattning(dok, res):
                 rader.append(f"  AVVIKER {k['kontroll']} {_var(k)}: {k['text']} ({kol}): {k['orsak']}")
                 continue
             rader.append(f"  AVVIKER {k['kontroll']} {_var(k)}: {k['text']} ({kol})"
-                         f" står {_tal(k, 'angivet')}, beräknat {_tal(k, 'beraknat')}"
+                         f" står {_tal(k, 'angivet')}, {rapport._jamfort_med(k)} {_tal(k, 'beraknat')}"
                          f" (differens {_tal(k, 'differens')})")
     for k in res["kontroller"]:
         if k["status"] == "kan_ej_kontrolleras":

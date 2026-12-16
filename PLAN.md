@@ -287,7 +287,7 @@ utanför testbanken (`inkommande/`, aldrig i git):
 | #89, #90 Summarader i noter (S5, S8) | Rättat i 0.4.15. Väntar på att pilotens fil körs om |
 | #91 Omklassificeringar mot varandra | S12 i 0.4.15, inga falsklarm i testbanken. Väntar på att pilotens fil körs om |
 | #92 Delbelopp i noter syns som prövade (S4) | S13 i 0.4.15: delen prövas mot att den inte är större än posten och förblir grå med skälet |
-| #93 S8-text och skuldnoter | Texten rättad i 0.4.15. Skuldnoterna väntar på pilotens fil |
+| #93 S8-text och skuldnoter | Texten rättad i 0.4.15. Pilotens fil kom 2026-12-16: Not 8 ger inget falsklarm i 0.4.17. Noten Skulder som avser flera poster med brutto, avdrag (Förutbetalda låneomkostnader) och summarad gav fem falska avvikelser och fyra grå; rättat efter 0.4.17 (summaraden mot balansraden, bruttot mot texten). Väntar på version och pilotens omkörning |
 | #94 Skannade fjolårsfiler (G1, G3) | Rättat i 0.4.15 och prövat på pilotens tre skannade fjolårsfiler. Väntar på pilotens omkörning |
 | #95, #96, #97, #106 Falsklarm i fas 4-materialet | Rättade i 0.4.16. #106 är inte prövad på de skannade filerna där felet syntes |
 | #110 Grått i stället för rött när ena enheten är ärvd (S3, S7) | Punkt 3 ur #106. Inte påbörjad |
