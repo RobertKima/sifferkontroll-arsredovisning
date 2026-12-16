@@ -64,9 +64,11 @@ def test_delnot_med_summarad_lika_med_posten_ger_inget_resultat(tmp_path):
 def test_delnot_med_summarad_storre_an_posten_avviker(tmp_path):
     _, res = _kor(tmp_path, _not4("1 200 000"))
     fel = [k for k in res["kontroller"] if k["status"] == "avviker"]
-    assert len(fel) == 1, fel
-    assert fel[0]["kontroll"] == "S4" and "är en del av Övriga skulder till kreditinstitut" in fel[0]["text"]
-    assert "större än hela posten" in fel[0]["orsak"] and fel[0]["differens"] == 200_000
+    # raden och notens Summa-rad, som båda är delar av posten (S13 sedan issue #92, förr S4 och bara raden)
+    assert len(fel) == 2, fel
+    assert {k["kontroll"] for k in fel} == {"S13"}
+    assert all("är en del av Övriga skulder till kreditinstitut" in k["text"] for k in fel)
+    assert all("större än hela posten" in k["orsak"] and k["differens"] == 200_000 for k in fel)
 
 
 def test_delnot_med_summarad_mindre_an_posten_ger_inget_resultat(tmp_path):

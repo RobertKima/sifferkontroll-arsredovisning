@@ -1341,6 +1341,22 @@ def utan_stamplar(text, stampel):
     return "\n".join(ut)
 
 
+def ar_stampelfalt(falt):
+    """True när fältet ser ut som en signeringsstämpel: minst STAMPEL_MINST tecken och ett id eller ordet
+    signera/signatur, som i stamplar() men utan kravet att texten upprepas på flera sidor."""
+    nyckel = " ".join(falt.split())
+    return len(nyckel) >= STAMPEL_MINST and bool(STAMPEL_ID.search(nyckel) or STAMPEL_ORD.search(nyckel))
+
+
+def utan_stampelrader(text):
+    """Texten utan de rader där varje fält ser ut som en signeringsstämpel (issue #94). Används bara för sidor som en
+    bild täcker: en skannad sida vars textlager är en signeringsrad som skiljer sig mellan sidorna (sidnummer,
+    datum, id per sida) räknas då inte som text, fast stamplar() inte hittar samma rad på flera sidor."""
+    if not text:
+        return text
+    return "\n".join(r for r in text.splitlines() if not (_falt(r) and all(ar_stampelfalt(f) for f in _falt(r))))
+
+
 def oppna(path):
     """Upplåst PdfReader med lagade sidor och typsnitt. reader.lagningar = {"formular": [sidor], "typsnitt": antal,
     "vridna": [sidor], "uppslag": [sidor]}. En pdf som inte går att öppna ger PdfFel."""

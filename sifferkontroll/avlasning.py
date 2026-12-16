@@ -32,6 +32,7 @@ import difflib
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 from copy import deepcopy
@@ -58,22 +59,26 @@ och fyll aldrig i något som inte syns på sidan.
   notkolumn. Varje rad i en tabell har lika många beloppsfält som tabellen har beloppskolumner; en tom cell blir ett
   tomt fält, till exempel "Övriga fordringar | 12 000 |".
 - Kolumnrubriker: tomt först och sedan rubrikerna i beloppens ordning, till exempel "| Not | 2026-12-31 | 2025-12-31".
-  En rubrik på två rader blir två rader.
+  En rubrik på två rader blir två rader. Står en rubrik som "Balansräkning" på samma rad som kolumnrubrikerna, skriv
+  rubriken på en egen rad och kolumnrubrikerna på nästa.
 - Belopp som de står: tusental med mellanslag, minus som det står (-, − eller parentes), decimaltal med komma. Ett
   tankstreck för noll skrivs som tankstreck.
 - Ett belopp, notnummer eller tecken du inte kan läsa säkert skrivs [?]. Gissa aldrig.
-- Sidhuvud och sidfot (bolagsnamn, sidnummer) skrivs som vanliga rader.
+- Sidhuvud och sidfot (bolagsnamn, sidnummer) skrivs som vanliga rader, utan |.
+- Text som står lodrätt i marginalen (arkivnummer, stämplar) skrivs inte av.
 
 Läs bara den bild du har fått (läsning A: hela sidan; läsning B: de två inzoomade halvorna) och skriv bara den fil du
-har fått. Öppna inga andra filer i mappen. Programmet tar emot läsning B först när läsning A av sidan är inlämnad, och
-en inlämnad läsning kan inte ändras.
+har fått. Halvorna är sidans övre och nedre del och överlappar något i mitten: skriv varje tryckt rad en gång.
+Öppna inga andra filer i mappen. Programmet tar emot läsning B först när läsning A av sidan är inlämnad, och en
+inlämnad läsning kan inte ändras.
 """
 
 
-def mapp_for(fil, bas=None):
-    """Mappen för en fils avläsning: <bas>/<namn>_avlasning, där bas som standard är filens egen mapp."""
+def mapp_for(fil, bas=None, tillagg=""):
+    """Mappen för en fils avläsning: <bas>/<namn><tillagg>_avlasning, där bas som standard är filens egen mapp.
+    tillagg skiljer två filer med samma namn åt när de delar bas (årets och fjolårets)."""
     fil = Path(fil)
-    return Path(bas or fil.resolve().parent) / f"{fil.stem}_avlasning"
+    return Path(bas or fil.resolve().parent) / f"{fil.stem}{tillagg}_avlasning"
 
 
 def _sha1(fil):
@@ -117,7 +122,7 @@ def forbered(inlast, mapp):
     if upp_fil.is_file():
         upp = json.loads(upp_fil.read_text(encoding="utf-8"))
         if upp.get("sha1") == sha and all((mapp / s["bild"]).is_file() for s in upp["sidor"]):
-            return upp
+            return _gor_om_misslyckade(inlast, mapp, upp) if upp.get("fel") else upp
     for gammal in list(mapp.glob("sida*.png")) + list(mapp.glob("sida*_[AB].txt")):
         _ta_bort(gammal)
     _ta_bort(mapp / INLAMNAT)
@@ -127,6 +132,18 @@ def forbered(inlast, mapp):
     upp = {"schema": SCHEMA, "kalla": str(inlast.kalla), "sha1": sha, "instruktion": INSTRUKTION, "sidor": sidor,
            "fel": bilder["fel"], "lag_upplosning": bilder["lag_upplosning"]}
     upp_fil.write_text(json.dumps(upp, ensure_ascii=False, indent=1), encoding="utf-8")
+    return upp
+
+
+def _gor_om_misslyckade(inlast, mapp, upp):
+    """Ett misslyckat uttag (saknad Pillow, diskfel, minnesbrist) sparas inte som slutgiltigt: sidorna i fel tas ut
+    på nytt och läggs till i uppdraget. Redan uttagna sidor och inlämnade läsningar rörs inte."""
+    nya = sidbilder.ta_ut(inlast.kalla, [f["sida"] for f in upp["fel"]], mapp)
+    sidor = sorted(upp["sidor"] + [{**s, **{x: _lasningsfil(s["sida"], x) for x in LASNINGAR}} for s in nya["sidor"]],
+                   key=lambda s: s["sida"])
+    upp = {**upp, "sidor": sidor, "fel": nya["fel"],
+           "lag_upplosning": sorted(set(upp["lag_upplosning"]) | set(nya["lag_upplosning"]))}
+    (Path(mapp) / "uppdrag.json").write_text(json.dumps(upp, ensure_ascii=False, indent=1), encoding="utf-8")
     return upp
 
 
@@ -264,7 +281,7 @@ def identisk_text(sida, belopp):
 def _klara(upp, mapp):
     """{sida: [rader i läsning A]} för sidor där båda läsningarna är inlämnade."""
     lasta = inlamnade(upp, mapp)
-    return {s["sida"]: lasta[(s["sida"], "A")].splitlines() for s in upp["sidor"]
+    return {s["sida"]: normalisera(lasta[(s["sida"], "A")]) for s in upp["sidor"]
             if all((s["sida"], x) in lasta for x in LASNINGAR)}
 
 
@@ -294,6 +311,41 @@ def saknade(upp, mapp, inlast=None):
         x = next((x for x in LASNINGAR if (s["sida"], x) not in lasta), None)
         if x is not None:
             ut.append((s["sida"], x, Path(mapp) / s[x]))
+    return ut
+
+
+SIDNUMMER = re.compile(r"(sida\s*)?\d{1,3}\s*(\(\s*\d{1,3}\s*\)|(/|av)\s*\d{1,3})|sida\s*\d{1,3}", re.I)
+MARGINALNUMMER = re.compile(r"\d{9,}")
+KOLUMNRUBRIK = re.compile(r"not|\d{4}(/\d{2}|[-/]\d{2}[-/]\d{2})?(\s*[-–]\s*\d{4}([-/]\d{2}[-/]\d{2})?)?", re.I)
+
+
+def normalisera(text):
+    """Läsningens rader, med två skrivsätt som skiljer läsare åt fast de läst samma sak gjorda lika (issue #94):
+
+    - Sidhuvud eller sidfot med | före sidnumret ("Bolaget AB | 4 (18)") blir en vanlig rad. Annars blev sidnumret
+      ett belopp i en egen kolumn i den ena läsningen men inte i den andra, och tabellerna fick olika kolumner.
+    - En rubrik på samma tryckta rad som kolumnrubrikerna ("Balansräkning | Not | 2025-06-30 | 2024-06-30") delas i
+      rubriken och kolumnrubrikerna ("| Not | 2025-06-30 | 2024-06-30"), som instruktionen skriver dem.
+    - En rad utan | som bara är ett långt nummer (arkivnummer som står lodrätt i marginalen) eller en
+      signeringsstämpel ("Transaktion … Signerat …") tas bort. Den ena läsaren skriver av dem och den andra inte, och
+      numret lästes som ett belopp i en egen kolumn.
+
+    Båda läsningarna normaliseras på samma sätt, så ingen av dem väger tyngre och inget belopp ändras."""
+    from .inlasning.pdftext import ar_stampelfalt
+
+    ut = []
+    for rad in text.splitlines():
+        falt = [f.strip() for f in rad.split("|")] if "|" in rad else None
+        if falt is None and (MARGINALNUMMER.fullmatch(rad.strip()) or ar_stampelfalt(rad)):
+            continue
+        varden = [f for f in falt[1:] if f] if falt else []
+        if falt and falt[0] and len(varden) == 1 and SIDNUMMER.fullmatch(varden[0]):
+            ut.append(f"{falt[0]}    {varden[0]}")
+        elif (falt and falt[0] and len(varden) >= 2 and all(KOLUMNRUBRIK.fullmatch(f) for f in varden)
+              and any(f.lower() != "not" for f in varden)):
+            ut += [falt[0], "| " + " | ".join(falt[1:])]
+        else:
+            ut.append(rad)
     return ut
 
 
@@ -373,7 +425,7 @@ def kanter_i_texten(inlast, skannade):
 
 def _med_lasning(inlast, mapp, upp, lasning, ej_lasta=()):
     inl = inlamnade(upp, mapp)  # bara inlämnade, låsta läsningar; sidor efter underskrifterna behöver ingen läsning
-    lasta = {s["sida"]: inl[(s["sida"], lasning)].splitlines() for s in upp["sidor"] if (s["sida"], lasning) in inl}
+    lasta = {s["sida"]: normalisera(inl[(s["sida"], lasning)]) for s in upp["sidor"] if (s["sida"], lasning) in inl}
     lasta = rendera(lasta, kanter_i_texten(inlast, set(lasta) | {s["sida"] for s in upp["fel"]}))
     sidor = [(nr, lasta.get(nr, rader)) for nr, rader in inlast.sidor]
     olasta = sorted({s["sida"] for s in upp["fel"]} | set(ej_lasta))  # ej lästa: efter underskrifterna, kapas

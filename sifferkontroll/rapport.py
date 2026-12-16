@@ -14,7 +14,7 @@ Flikar:
 3. Kontroller: varje kontroll som kördes, för den som vill se hur ett belopp prickades av.
 
 Varje färgat belopp har en kommentar som börjar med kontrollens namn i klartext och säger vad beloppet jämfördes med.
-Koderna S1–S11 är utvecklarens arbetsnamn: de finns i kontroller/1 men visas inte i rapporten.
+Koderna (S1, S2 ...) är utvecklarens arbetsnamn: de finns i kontroller/1 men visas inte i rapporten.
 
 Rapporten räknar inget själv. Den visar bara dokument/1 och kontroller/1.
 """
@@ -69,8 +69,10 @@ KONTROLLNAMN = {"S1": "Summa", "S2": "Balansräkningen går ihop", "S3": "Årets
                 "S6": "Flerårsöversikten mot räkningarna", "S7": "Resultatdispositionen",
                 "S8": "Jämförelse med fjolårets årsredovisning", "S9": "Belopp i förvaltningsberättelsens text",
                 "S10": "Årets avskrivningar i noterna mot resultaträkningen",
-                "S11": "Ingående värden i noten mot utgående"}
-KOD = re.compile(r"\bS(?:1[01]|[1-9])\b")
+                "S11": "Ingående värden i noten mot utgående",
+                "S12": "Omklassificeringarna i noterna tar ut varandra",
+                "S13": "Delbelopp i noten mot posten"}
+KOD = re.compile(r"\bS\d{1,2}\b")
 FORSTA_BELOPPSKOLUMN = 4  # A sida, B text, C not, D ... belopp
 
 
@@ -107,6 +109,14 @@ def _fjolarets(k, decimal):
     return f"Samma som i {plats}: {belopp}." if k["status"] == "stammer" else f"I {plats}: {belopp}."
 
 
+def _jamfort_med(k):
+    """Vad det angivna beloppet jämfördes med i en avvikelse: "i fjolårets årsredovisning" när beloppet är fjolårets
+    och inte uträknat (S8, issue #93), annars "beräknat"."""
+    if k["kontroll"] == "S8" and k.get("fjolar") and not k.get("enhetsbyte"):
+        return "i fjolårets årsredovisning"
+    return "beräknat"  # också när fjolårets belopp är omräknat till årets enhet
+
+
 def _beskriv(k):
     """En kontroll i några meningar, för kommentarer och listor: kontrollens namn först, sedan vad som jämfördes."""
     decimal = isinstance(k.get("angivet"), float)
@@ -114,12 +124,14 @@ def _beskriv(k):
     if k["status"] == "avviker" and k.get("beraknat") is None and k.get("orsak"):
         delar.append(f"Avviker: {k['orsak']}.")  # inget belopp att jämföra med, till exempel en not som saknas
     elif k["status"] == "avviker":
-        delar.append(f"Står {_tal(k.get('angivet'), decimal)}, beräknat {_tal(k.get('beraknat'), decimal)}, "
+        delar.append(f"Står {_tal(k.get('angivet'), decimal)}, {_jamfort_med(k)} {_tal(k.get('beraknat'), decimal)}, "
                      f"differens {_tal(k.get('differens'), decimal)}.")
     elif k["status"] == "kan_ej_kontrolleras":
         delar.append(f"Kunde inte kontrolleras: {k.get('orsak')}.")
     if k.get("mot"):
         delar.append(f"Jämfört med {k['mot'].get('text')} (sida {k['mot'].get('sida')}).")
+    if k.get("ej_avprickad"):
+        delar.append(k["ej_avprickad"][0].upper() + k["ej_avprickad"][1:] + ".")
     if k.get("fjolar"):
         delar.append(_fjolarets(k, decimal))
     if k.get("formel"):
@@ -153,11 +165,17 @@ def _vad(k, nyckel):
     i_rader = nyckel[0] == k.get("tabell") and nyckel[1] in (k.get("rader") or [])
     notnr = re.match(r"Not (\S+?):", text)
     if kod == "S8":
+        if k["status"] == "stammer" and not k.get("fjolar") and k.get("avsnittstyp") != "flerarsoversikt":
+            # inget belopp i fjolåret parades: raden finns inte där, och 0 stämmer med det (issue #89)
+            return "raden finns inte i fjolårets årsredovisning, och 0 i jämförelsekolumnen stämmer med det"
         if k.get("avsnittstyp") == "flerarsoversikt":
             return "mot samma år i fjolårets flerårsöversikt"  # issue #62
         return "mot fjolårets årsredovisning"
     if kod == "S2":
         return "balansräkningen går ihop"
+    if kod == "S13" and egen and " är en del av " in text:
+        # bara att delen inte är större än posten (issue #92), aldrig "mot posten", som läses som lika
+        return f"inte större än {text.split(' är en del av ', 1)[1]} i {k.get('jamfort_med') or 'räkningarna'}"
     lika = text[0].lower() + text[1:].replace(" = ", " är lika med ") if " = " in text else None
     if i_rader:
         if k.get("jamfort_med") == "notens text":
@@ -258,7 +276,8 @@ def _kontrolltext(b, berorda, nyckel):
                 delar.append(f"Avviker: {k['orsak']}.")  # skälet säger själv vad som prövades
                 continue
             delar.append(f"Avviker ({_utan_koder(_vad(k, nyckel))}): står {_tal(k.get('angivet'), decimal)}, "
-                         f"beräknat {_tal(k.get('beraknat'), decimal)}, differens {_tal(k.get('differens'), decimal)}.")
+                         f"{_jamfort_med(k)} {_tal(k.get('beraknat'), decimal)}, "
+                         f"differens {_tal(k.get('differens'), decimal)}.")
         text = " ".join(delar + [_det_som_stamde(berorda, nyckel)]).strip()
     else:
         text = _ej_kontrollerat(b, berorda, nyckel, mellan=" ")

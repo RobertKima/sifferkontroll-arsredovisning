@@ -1,7 +1,7 @@
 """Startar sifferkontrollen från skillen. Räknar inget själv: allt görs av paketet sifferkontroll.
 
 Användning:
-    python kor.py <årets årsredovisning> [--fjolar <fjolårets årsredovisning>] [--avlas-fjolar]
+    python kor.py <årets årsredovisning> [--fjolar <fjolårets årsredovisning>] [--utan-avlasning-fjolar]
                   [--rapport <rapport.xlsx>]
 
 Utan --rapport skrivs rapporten som <namn>_sifferkontroll_UTKAST.xlsx i
@@ -11,14 +11,16 @@ Utan --rapport skrivs rapporten som <namn>_sifferkontroll_UTKAST.xlsx i
 
 Skannade sidor läses av i mappen <namn>_avlasning i samma mapp som rapporten (se SKILL.md).
 
-Är fjolårets fil skannad (eller har bara en signeringsstämpel i textlagret) läses den inte av om inte --avlas-fjolar
-anges. Årets kontroller körs ändå och rapporten skrivs; jämförelsen med fjolåret (S8) uteblir med ett skäl.
+Är fjolårets fil skannad (eller har bara en signeringsstämpel i textlagret) läses den av utan att någon ber om det
+(issue #94). Ingen rapport skrivs förrän fjolåret är avläst; när läsningarna är inlämnade ger samma kommando hela
+kontrollen. Misslyckas avläsningen blir det slutkod 3 utan rapport. Med --utan-avlasning-fjolar läses fjolåret inte
+av och S8 uteblir med ett skäl.
 
 Slutkod 0: inga avvikelser. 1: minst en avvikelse (också när jämförelsen med fjolåret uteblev). 3: filen gick inte
-att läsa. 4: Python, ett paket eller sifferkontrollens programkod saknas. 5: skannade sidor behöver läsas av (årets
-fil, eller fjolårets med --avlas-fjolar). 6: klart och inga avvikelser, men utan jämförelse med fjolåret eftersom
-fjolårets fil är skannad och inte lästes av. 7: en spärr stoppade körningen (en inlämnad läsning har ändrats, eller
-rapporten eller avläsningen skulle hamna i ett git-repo).
+att läsa eller läsas av (ingen rapport). 4: Python, ett paket eller sifferkontrollens programkod saknas. 5: skannade
+sidor behöver läsas av (årets fil och/eller fjolårets; ingen rapport än). 6: klart och inga avvikelser, men utan
+jämförelse med fjolåret eftersom fjolårets fil är skannad och --utan-avlasning-fjolar angavs. 7: en spärr stoppade
+körningen (en inlämnad läsning har ändrats, eller rapporten eller avläsningen skulle hamna i ett git-repo).
 """
 import os
 import sys

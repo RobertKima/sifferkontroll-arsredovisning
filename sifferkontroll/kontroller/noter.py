@@ -25,18 +25,16 @@ löner och sociala kostnader prövas bara kronbeloppen mot posten. Antalsraderna
 I resultaträkningen stämmer också samma belopp med omvänt tecken: noter visar ofta kostnader utan minus.
 
 **Delar av posten.** En not vars beloppsrader alla säger att de är en del av posten ("varav ...", "... som avser
-...", "förfaller senare än fem år", "skulder som ska betalas senare än fem år efter balansdagen") kan inte stämmas av
-mot posten, men delen kan aldrig vara större än helheten. Det gäller också när noten har en egen summarad: den är
-summan av delarna, inte av posten, och jämförs inte som lika (då kunde ett lika belopp bli grönt fast noten bara
-visar en del). Är delen större (till beloppet) avviker den; annars ger prövningen inget resultat (beloppet förblir
-grått, som andra belopp som ingen kontroll omfattar). Hänvisar en rubrik utan belopp till noten ("Långfristiga
-skulder  5") är helheten summaraden för gruppen ("Summa långfristiga skulder"). Andra noter (beviljad
-checkräkningskredit, ställda säkerheter, verkligt värde) kan vara större än posten och prövas inte så.
+...", "förfaller senare än fem år", "skulder som ska betalas senare än fem år efter balansdagen") är ingen
+specifikation av posten och jämförs inte här, inte heller när noten har en egen summarad: den är summan av delarna,
+inte av posten (då kunde ett lika belopp bli grönt fast noten bara visar en del). Att delen inte är större än posten
+prövas av S13 (`delbelopp.py`, issue #92). Andra noter (beviljad checkräkningskredit, ställda säkerheter, verkligt
+värde) kan vara större än posten och prövas inte så.
 
 **Koncerninterna belopp.** En rad om koncernföretag ("Räntekostnader, koncernföretag") är en del av en post som
-inte själv gäller koncernföretag ("Räntekostnader och liknande resultatposter"). En not med bara sådana rader prövas
-som delar ovan: aldrig grön, avviker om den är större. Tar noten också med övriga räntor är den en specifikation och
-jämförs som vanligt. Heter posten själv koncernföretag är noten en specifikation av den.
+inte själv gäller koncernföretag ("Räntekostnader och liknande resultatposter"). En not med bara sådana rader är en
+delnot som ovan (S13). Tar noten också med övriga räntor är den en specifikation och jämförs som vanligt. Heter
+posten själv koncernföretag är noten en specifikation av den.
 
 **Samma notnummer på flera rader i balansräkningen** ("Skulder till kreditinstitut  17" under både långfristiga och
 kortfristiga skulder) prövas mot radernas summa, inte mot varje rad för sig (issue #24, `_flera_rader`). Kommentaren
@@ -60,7 +58,7 @@ det sägs, utom när summaraden är större än posten (till beloppet) också l�
 enheten, så summaraden är då större än posten i varje enhet den kan stå i, och ingen enhet behöver väljas: den
 avviker. Är den större bara läst i tkr eller Mkr kan den inte kontrolleras, som förut.
 
-En not som bara visar delar av posten har inga rader att härleda enheten ur. Anger den ingen enhet tar den enheten
+En not som bara visar delar av posten (prövas av S13) har inga rader att härleda enheten ur. Anger den ingen enhet tar den enheten
 från notavsnittets övriga noter, när de noter vars enhet går att fastställa alla står i samma enhet (issue #36, beslut
 2026-12-09). Underlag är en not vars enhet står vid tabellen eller i notens text, eller är härledd ur notens rader mot
 räkningarna; en not som bara har ärvt dokumentets enhet räknas inte. En not räcker när ingen annan säger emot.
@@ -187,45 +185,6 @@ def _bara_delar(tabeller, kandidater, posttext):
     return bool(ovriga) and all(_ar_del(r["text"], posttext) for r in ovriga)
 
 
-def _delar(tabeller, nr, artal, lage, a, t, r, ki, enheter):
-    """Notens rader som är en del av posten (DELMANGD) mot posten i kolumnen ki: större till beloppet avviker,
-    annars inget resultat. Notens summarader prövas inte: de är summan av delarna. Beloppen räknas om till samma
-    enhet; går notens enhet inte att fastställa, se modulens beskrivning."""
-    ut = []
-    c = cell(r, ki)
-    if c[0] != "varde":
-        return ut
-    helhet = abs(c[1])
-    for na, nt, nrad in [(x, y, z) for x, y in tabeller for z in y["rader"] if z["typ"] == "belopp"]:
-        if nrad.get("summaord") == "stark" or not _ar_del(nrad["text"], r["text"]):
-            continue
-        nk = kolumn_for_ar(nt, artal, lage)
-        d = cell(nrad, nk) if nk is not None else ("tom",)
-        if d[0] == "tom":
-            continue
-        p = post("S4", na, nt, nrad, nk, text=f"Not {nr}: {nrad['text']} är en del av {r['text']}",
-                 mot=ref(a, t, r, ki), jamfort_med=r["text"])
-        if d[0] == "osaker":
-            ut.append(dict(p, status="kan_ej_kontrolleras", orsak="beloppet kunde inte läsas säkert"))
-            continue
-        best, skal = _delens_enhet(enheter[nt["id"]], f"noten visar bara delar av {r['text']}")
-        storre = flera_poster.storre_an_posten(best, nt, d[1], t, helhet, skal)
-        if storre is None:
-            continue
-        status, over, tillagg, enhet = storre
-        if status == "kan_ej_kontrolleras":
-            ut.append(dict(p, status=status, orsak=tillagg))
-            continue
-        et = t.get("enhet") or "kr"
-        if best is not enheter[nt["id"]]:
-            p["anmarkning"] = best.fran_ovriga
-        ut.append(dict(p, status="avviker", beraknat=None, differens=over,
-                       orsak=f"delen ({flera_poster.belopp_med_enhet(d[1], enhet, et)}) är större än hela posten "
-                             f"{r['text']} ({flera_poster.belopp_med_enhet(helhet, et, enhet)})"
-                             f"{', ' + tillagg if tillagg else ''}, vilket inte går"))
-    return ut
-
-
 def _delens_enhet(best, skal):
     """(enhet, skäl) för en delnot (issue #36): best som den är när notens enhet är fastställd eller när notens text
     anger flera enheter; annars, när de övriga noterna ger en enda enhet (best.ovriga), en kopia med den enheten
@@ -332,8 +291,7 @@ def _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, enheter, olasta=F
                      beraknat=None, differens=None, orsak=f"raden hänvisar till not {nr}, men den noten finns inte i årsredovisningen")]
     grupp, kandidater = _summarader(noter.get(nr, []), r["text"])
     if not kandidater or _bara_delar(noter.get(nr, []), kandidater, r["text"]):
-        # noten är ingen specifikation av beloppet
-        return _delar(noter.get(nr, []), nr, artal, lage, a, t, r, ki, enheter)
+        return []  # noten är ingen specifikation av beloppet: delarna prövas av S13 (delbelopp.py)
     jamforda, storre = [], set()
     vad = "resultaträkningen" if tecken_fritt else "balansräkningen"
     for na, nt, nrad in kandidater:
@@ -538,7 +496,7 @@ def _notens_enheter(dokument, ar, fg, noter, flera, samlade):
         for na, nt in tabeller:
             ut[nt["id"]] = Enhet(dokument, flera_poster.notens_del(na, nr), nt, jamforelser.get(nt["id"], []),
                                  f"not {nr}", f"not {nr}:s text", vad, tecken_fritt=True)
-    # En delnot har inga rader att härleda enheten ur och får ta den från de övriga noterna (issue #36, _delar).
+    # En delnot har inga rader att härleda enheten ur och får ta den från de övriga noterna (issue #36, S13 i delbelopp.py).
     for nr, tabeller in noter.items():
         for _, nt in tabeller:
             if ut[nt["id"]].enhet is None and ut[nt["id"]].kalla is None:
@@ -599,15 +557,7 @@ def kontrollera(dokument):
                     continue
                 nummer = notnummer(r["not"])
                 if not any(c["varde"] is not None for c in r.get("celler", [])):
-                    helhet = _helhet_for_rubrik(t, r)  # rubrik med nothänvisning men utan belopp
-                    if helhet is not None:
-                        for nr in [x for x in nummer if x not in flera]:
-                            for artal, lage in ((ar, 0), (fg, 1)):
-                                ki = kolumn_for_ar(t, artal, lage)
-                                if ki is not None:
-                                    ut.extend(_delar(noter.get(nr, []), nr, artal, lage, a, t, helhet, ki,
-                                                     enheter))
-                    continue
+                    continue  # rubrik med nothänvisning men utan belopp: notens delar prövas av S13
                 if r["typ"] != "belopp" or id(r) in i_grupp:
                     continue
                 if len(nummer) != 1:

@@ -10,7 +10,7 @@ from sifferkontroll import kontroller, rapport
 from sifferkontroll.inlasning import las
 from sifferkontroll.konvertering import konvertera
 
-KOD = re.compile(r"\bS(?:1[01]|[1-9])\b")  # S10 kom med issue #48, S11 med issue #70
+KOD = re.compile(r"\bS\d{1,2}\b")  # alla koder, också de som kommer senare (S13 kom med issue #92)
 ETIKETT = "Skulder som förfaller senare än fem år efter balansdagen"
 
 
@@ -102,7 +102,7 @@ def test_avvikande_jamforelsetal_visar_fjolarets_belopp(testpaket):
     assert _farg(c) == rapport.ROD
     t = c.comment.text
     assert t.startswith("Jämförelse med fjolårets årsredovisning")
-    assert "Står 1 100 000, beräknat 1 080 000" in t
+    assert "Står 1 100 000, i fjolårets årsredovisning 1 080 000" in t  # issue #93
     assert "I fjolårets årsredovisning, Kundfordringar, sida 4: 1 080 000." in t
 
 

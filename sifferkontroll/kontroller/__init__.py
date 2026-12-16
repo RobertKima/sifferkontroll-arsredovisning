@@ -15,12 +15,15 @@ Status per kontroll: "stammer", "avviker" (med beräknat värde och differens) e
 | S9 | belopp i förvaltningsberättelsens text mot RR/BR ("Nettoomsättningen uppgick till 22,4 Mkr") |
 | S10 | årets avskrivningar i anläggningsnoterna mot avskrivningsraden i resultaträkningen |
 | S11 | årets ingående värden i noterna mot utgående: jämförelsekolumnen i samma not, och fjolårets not när den anges |
+| S12 | omklassificeringarna i noterna tar ut varandra, bland anskaffningsvärden och avskrivningar var för sig |
+| S13 | delbelopp i noterna ("varav från koncernföretag", "senare än fem år") inte större än posten i RR/BR |
 """
 import re
 from collections import Counter
 
 from . import (avskrivningar, balans, disposition, eget_kapital, enheter, flerar, ingaende, jamforelse, lopande_text, noter,
                notsummor, summor)
+from . import delbelopp, omklassificeringar
 
 KONTROLLER = {
     "S1": summor.kontrollera,
@@ -34,13 +37,18 @@ KONTROLLER = {
     "S9": lopande_text.kontrollera,
     "S10": avskrivningar.kontrollera,
     "S11": ingaende.kontrollera,
+    "S12": omklassificeringar.kontrollera,
+    "S13": delbelopp.kontrollera,
 }
 
 
 def _inblandade(k):
     """(egen cell, [celler som kontrollen omfattar]) som nycklar (tabell, rad, kolumn) i det kontrollerade
-    dokumentet. Celler i fjolårets årsredovisning räknas inte."""
+    dokumentet. Celler i fjolårets årsredovisning räknas inte. En kontroll som stämmer utan att pricka av beloppet
+    (ej_avprickad, S13: delen är inte större än posten) omfattar bara den egna cellen: posten berörs inte."""
     egen = (k["tabell"], k["rad"], k["kolumn"])
+    if k.get("ej_avprickad"):
+        return egen, []
     delar = [(k["tabell"], r, k["kolumn"]) for r in k.get("rader", [])]
     delar += [tuple(d) for d in k.get("delar", [])]
     mot = k.get("mot")
@@ -86,7 +94,7 @@ def _provade(kontroller, orsak, rak=frozenset()):
     jämförs med en annan plats är motparten och prövad."""
     provade, par = set(), []
     for k in kontroller:
-        if k.get("tabell") is None or k["status"] != "stammer":
+        if k.get("tabell") is None or k["status"] != "stammer" or k.get("ej_avprickad"):
             continue
         p, t = _roller(k)
         if _enda_term(k, p, t):
@@ -123,7 +131,9 @@ def _avprickning(dokument, kontroller, fjolar=None, fjolar_skal=None, rak=frozen
     _roller) och ingen annan kontroll av det avviker eller inte kunde göras; "bara_i_summa" när beloppet på samma
     villkor bara ingår som term i summor som stämmer och inte är prövat på annat sätt (issue #43); annars
     "ej_kontrollerad" med skälen (orsaker, och orsak som text). Skälen säger bara varför beloppet inte är avprickat;
-    vilka kontroller som ändå stämde står i kontrollerna som beloppet pekar på (issue #45). Grönt betyder alltså att
+    vilka kontroller som ändå stämde står i kontrollerna som beloppet pekar på (issue #45). En kontroll som stämmer
+    men inte prickar av beloppet (ej_avprickad, S13) ändrar ingen status; den ersätter bara skälet "ingen kontroll
+    omfattar beloppet" med vad som prövades. Grönt betyder alltså att
     beloppet självt är prövat och att allt som prövades stämde. Varje belopp får också listan över kontrollerna som
     rör det (index i kontroller).
 
@@ -131,7 +141,7 @@ def _avprickning(dokument, kontroller, fjolar=None, fjolar_skal=None, rak=frozen
     posten i räkningen grön eller prövad; beloppet färgas av övriga kontroller, och är notkopplingen det enda som
     prövade det får det statusen "notkopplad" (ofärgat). En S4-kontroll som avviker eller inte kunde göras ändrar
     ingenting."""
-    status, index, orsak, notkopplade = {}, {}, {}, set()
+    status, index, orsak, notkopplade, begransat = {}, {}, {}, set(), {}
     for i, k in enumerate(kontroller):
         if k.get("tabell") is None:
             continue
@@ -147,6 +157,10 @@ def _avprickning(dokument, kontroller, fjolar=None, fjolar_skal=None, rak=frozen
                 else:
                     orsak.setdefault(d, []).append(f"beloppet ingår i {k['text']!r} (sida {k['sida']}), som "
                                                    "avviker, och det går inte att säga vilket av beloppen som är fel")
+        elif k["status"] == "stammer" and k.get("ej_avprickad"):
+            # stämmer, men prövar inte beloppet fullt ut (S13): ändrar ingen status. Är beloppet ändå inte
+            # kontrollerat ersätter skälet "ingen kontroll omfattar beloppet", och rapporten säger vad som prövades.
+            begransat.setdefault(egen, []).append(k["ej_avprickad"])
         elif k["status"] == "stammer":
             for n in [egen] + delar:
                 if _notkoppling(k, rak) and n[0] in rak:
@@ -194,6 +208,7 @@ def _avprickning(dokument, kontroller, fjolar=None, fjolar_skal=None, rak=frozen
                     if s == "ej_kontrollerad":
                         skal = list(dict.fromkeys(x for x in [c.get("orsak")] + orsak.get(n, []) if x))
                         cl["orsaker"] = skal or ["beloppet kunde inte läsas säkert" if c["osaker"]
+                                                 else begransat[n][0] if n in begransat
                                                  else _standardskal(a["typ"], fjolar, fjolar_skal)]
                         cl["orsak"] = "; ".join(cl["orsaker"])
                     celler.append(cl)

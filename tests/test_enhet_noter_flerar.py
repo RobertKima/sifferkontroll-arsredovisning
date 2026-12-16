@@ -30,6 +30,13 @@ def _s4(res, borjar=""):
     return [k for k in res["kontroller"] if k["kontroll"] == "S4" and k["text"].startswith(borjar)]
 
 
+def _s13(res, borjar="", status=("avviker", "kan_ej_kontrolleras")):
+    """Delar av posten prövas av S13 sedan issue #92 (förr S4). Bara utfallen som S4 gav förut: avviker och kan inte
+    kontrolleras; att delen inte är större redovisar S13 nu också, som stämmer utan att pricka av beloppet."""
+    return [k for k in res["kontroller"] if k["kontroll"] == "S13" and k["text"].startswith(borjar)
+            and k["status"] in status]
+
+
 def _i_not(t, nr, ersattningar):
     """Byt belopp bara i not nr."""
     i = t.index(f"\nNot {nr} ")
@@ -87,7 +94,7 @@ def test_not_i_tkr_utan_enhet_stammer_som_forut(tmp_path):
     assert not any("anger ingen enhet" in (k.get("anmarkning") or "") for k in s4), s4
 
 
-# --- S4: delar av posten ("förfaller senare än fem år") ---
+# --- S13 (förr S4): delar av posten ("förfaller senare än fem år"), issue #92 ---
 
 def test_del_av_posten_i_kr_utan_enhet_larmar_inte(tmp_path):
     # Not 4: 250 000 kr i fjol är en del av 1 250 tkr. Noten har ingen rad att härleda enheten ur och tar enheten från
@@ -107,7 +114,7 @@ def test_del_av_posten_i_kr_med_enhetsrubrik(tmp_path):
     assert _s4(res, "Not 4") == []
     t = _i_not(t, 4, [("250 000", "1 300 000")])  # delen större än posten (1 250 tkr) också i kr
     _, res = _kor(tmp_path, t)
-    s4 = _s4(res, "Not 4")
+    s4 = _s13(res, "Not 4")
     assert [k["status"] for k in s4] == ["avviker"], s4
 
 
@@ -124,13 +131,13 @@ def test_del_av_posten_i_tkr_utan_enhet(tmp_path):
     # i tkr (härledd ur sin Redovisat värde-rad), och ingen annan not säger emot: delen läses i tkr och avviker
     # (issue #36; i 0.4.3 blev den kan inte kontrolleras).
     _, res = _kor(tmp_path, _i_not(_till_tkr(HAN), 4, [("250", "1 300")]))
-    s4 = _s4(res, "Not 4")
+    s4 = _s13(res, "Not 4")
     assert [k["status"] for k in s4] == ["avviker"], s4
     assert s4[0]["differens"] == 50, s4
     assert "enheten (tkr) är hämtad från de övriga noterna (not 3)" in s4[0]["anmarkning"], s4
     # Större också läst i kr: avviker som förut.
     _, res = _kor(tmp_path, _i_not(_till_tkr(HAN), 4, [("250", "1 300 000")]))
-    s4 = _s4(res, "Not 4")
+    s4 = _s13(res, "Not 4")
     assert [k["status"] for k in s4] == ["avviker"], s4
 
 
@@ -138,13 +145,13 @@ def test_del_av_posten_nar_ovriga_noter_star_i_olika_enheter(tmp_path):
     # Not 3 i tkr (härledd), not 5 anger kr: de övriga noterna säger emot varandra, och not 4 kan inte kontrolleras.
     t = _not5_i_kr(_i_not(_till_tkr(HAN), 4, [("250", "1 300")]))
     _, res = _kor(tmp_path, t)
-    s4 = _s4(res, "Not 4")
+    s4 = _s13(res, "Not 4")
     assert [k["status"] for k in s4] == ["kan_ej_kontrolleras"], s4
     assert "läst i tkr vore noten större än posten, läst i kr inte" in s4[0]["orsak"], s4
     assert "de övriga noterna står i olika enheter (kr, tkr)" in s4[0]["orsak"], s4
     # Större också läst i kr: för stor i varje enhet, och den avviker.
     _, res = _kor(tmp_path, _not5_i_kr(_i_not(_till_tkr(HAN), 4, [("250", "1 300 000")])))
-    s4 = _s4(res, "Not 4")
+    s4 = _s13(res, "Not 4")
     assert [k["status"] for k in s4] == ["avviker"], s4
     assert "också om noten står i kr" in s4[0]["orsak"], s4
 
@@ -153,7 +160,7 @@ def test_del_av_posten_nar_ingen_annan_not_har_fastställd_enhet(tmp_path):
     # Not 3 stämmer med balansräkningen i ingen enhet: den har bara ärvt dokumentets tkr och är inget underlag.
     t = _i_not(_i_not(_till_tkr(HAN), 3, [("739", "839"), ("685", "785")]), 4, [("250", "1 300")])
     _, res = _kor(tmp_path, t)
-    s4 = _s4(res, "Not 4")
+    s4 = _s13(res, "Not 4")
     assert [k["status"] for k in s4] == ["kan_ej_kontrolleras"], s4
     assert "enheten i not 4 går inte att fastställa" in s4[0]["orsak"], s4
     assert "ingen av de övriga noterna har en enhet som går att fastställa" in s4[0]["orsak"], s4
@@ -165,7 +172,7 @@ def test_del_av_posten_ensam_i_kr_bland_noter_i_tkr_avviker(tmp_path):
     # mot posten 1 250 tkr, och det blir en avvikelse fast årsredovisningen är rätt. Kommentaren säger varifrån
     # enheten kom, så att granskaren kan se det.
     _, res = _kor(tmp_path, _i_not(_till_tkr(HAN), 4, [("       250", "250 000")]))
-    s4 = _s4(res, "Not 4")
+    s4 = _s13(res, "Not 4")
     assert [k["status"] for k in s4] == ["avviker"], s4
     assert "hämtad från de övriga noterna (not 3)" in s4[0]["anmarkning"], s4
 
@@ -173,7 +180,7 @@ def test_del_av_posten_ensam_i_kr_bland_noter_i_tkr_avviker(tmp_path):
 def test_del_av_posten_i_arsredovisning_i_kr_berors_inte(tmp_path):
     # Hela årsredovisningen i kr: not 4 är i kr utan att något hämtas från de övriga noterna.
     _, res = _kor(tmp_path, _i_not(HAN, 4, [("250 000", "1 300 000")]))
-    s4 = _s4(res, "Not 4")
+    s4 = _s13(res, "Not 4")
     assert [k["status"] for k in s4] == ["avviker"], s4
     assert "övriga noterna" not in (s4[0].get("anmarkning") or ""), s4
 

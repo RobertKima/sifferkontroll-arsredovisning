@@ -48,17 +48,20 @@ def test_enradig_not_med_fel_summa_bada_aren_avviker(tmp_path):
 
 
 def test_enradig_not_med_fel_summa_ett_ar_avviker_som_forut(tmp_path):
-    # Årets summa stämmer med raden och ger ingen kontroll (issue #1); fjolårets är fel och avviker.
+    # Fjolårets summa är fel och avviker. Årets summa stämmer med raden; sedan issue #90 ger den en kontroll (en
+    # Summa-rad direkt under notens enda rad), men den gör inte beloppen gröna (issue #1, se test_s5_enradig).
     _, res = _kor(tmp_path, _summa5("3 000 000", "3 200 000"))
     s5 = _s5(res, "Summa ställda säkerheter")
-    assert [(k["kolumnnamn"], k["status"]) for k in s5] == [("2025", "avviker")], s5
+    assert [(k["kolumnnamn"], k["status"]) for k in s5] == [("2026", "stammer"), ("2025", "avviker")], s5
 
 
-def test_enradig_not_med_ratt_summa_ger_fortfarande_ingen_kontroll(tmp_path):
+def test_enradig_not_med_ratt_summa_blir_inte_gron(tmp_path):
+    # Sedan issue #90 prövas summan mot raden och stämmer, men en summa med en enda term gör inte beloppen gröna
+    # (issue #1): båda blir bara i summa.
     _, res = _kor(tmp_path, _summa5("3 000 000", "3 000 000"))
-    assert _s5(res, "Summa ställda säkerheter") == []
+    assert [k["status"] for k in _s5(res, "Summa ställda säkerheter")] == ["stammer", "stammer"]
     assert {c["status"] for c in res["belopp"] if c["text"] in ("Summa ställda säkerheter", "Företagsinteckningar")} \
-        == {"ej_kontrollerad"}
+        == {"bara_i_summa"}
 
 
 def test_enradig_not_utan_belopp_pa_raden_kan_inte_kontrolleras(tmp_path):

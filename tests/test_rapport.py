@@ -55,7 +55,8 @@ def test_varje_belopp_har_fargen_for_sin_status(testpaket):
             if c.fill.fgColor.rgb and c.fill.fgColor.rgb[-6:] in FARG.values() and c.column >= 4:
                 sett[c.fill.fgColor.rgb[-6:]] = sett.get(c.fill.fgColor.rgb[-6:], 0) + 1
                 if c.fill.fgColor.rgb[-6:] == rapport.ROD:
-                    assert "beräknat" in c.comment.text or "finns inte i årsredovisningen" in c.comment.text
+                    assert any(x in c.comment.text for x in ("beräknat", "i fjolårets årsredovisning",  # #93
+                                                             "finns inte i årsredovisningen"))
                 if c.fill.fgColor.rgb[-6:] == rapport.GRA:
                     assert c.comment.text.startswith(("Ej kontrollerat:", "Ej helt kontrollerat:"))  # issue #45
     s = res["sammanfattning"]

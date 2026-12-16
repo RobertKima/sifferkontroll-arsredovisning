@@ -66,8 +66,9 @@ def _belopp(res, text, kolumn):
 
 
 def _ovriga_larm(res):
+    # S12 räknas inte: fallen fyller ut noten med en ensam omklassificering, som saknar motpost (issue #91)
     return [(k["kontroll"], k["text"], k.get("orsak")) for k in res["kontroller"]
-            if k["kontroll"] not in ("S11", "S8") and k["status"] != "stammer"]
+            if k["kontroll"] not in ("S11", "S8", "S12") and k["status"] != "stammer"]
 
 
 # ---------- paren ----------
