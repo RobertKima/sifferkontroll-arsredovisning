@@ -1,5 +1,5 @@
 """Spärrar i koden för det som skillen förbjuder (issue #72): läsning B tas emot först när läsning A är inlämnad och
-låst, en inlämnad läsning kan inte ändras, teckenidentiska läsningar noteras, och utfiler skrivs aldrig i ett git-repo.
+låst, en inlämnad läsning kan inte ändras, teckenidentiska läsningar noteras i loggen, och utfiler skrivs aldrig i ett git-repo.
 
 Läsningarna görs ur facit (tests/skanning.py). Testerna prövar vad programmet tar emot, inte hur väl Claude läser.
 """
@@ -131,24 +131,30 @@ def test_kommandot_tar_emot_a_och_sedan_b(tmp_path, capsys):
         _skriv(mapp, nr, "B", "\n".join(till_lasning(r)))
     capsys.readouterr()
     assert main(argv) == 0
-    assert "lästes av två gånger" in capsys.readouterr().out
+    ut = capsys.readouterr().out
+    assert "lästes av två gånger" in ut and "lika i varje tecken" not in ut  # läsningarna är lika (issue #112)
 
 
-def test_teckenidentiska_lasningar_noteras_i_utskrift_och_rapport(tmp_path):
+def test_teckenidentiska_lasningar_noteras_i_loggen_men_inte_i_utskrift_eller_rapport(tmp_path):
+    """Issue #112: på rena skanningar blir två oberoende läsningar ofta lika i varje tecken (16 av 68 sidor i fas 4,
+    alla av olika agenter), så en varning till användaren blev ett falsklarm. Lika läsningar på sidor med många
+    belopp registreras i inlamnat/logg.json och i dokumentet, men blir ingen varning, och beloppen används som förut."""
     inl, mapp, upp, las_ = _forbered(tmp_path)
     lamna_in(mapp, {nr: (t, t) for nr, t in las_.items()})
     dok = avlasning.konvertera_med_avlasning(inl, mapp)
     manga = [nr for nr, t in las_.items() if avlasning.antal_belopp(t) >= avlasning.MANGA_BELOPP]
     fa = [nr for nr in las_ if nr not in manga]
     assert manga and fa
+    logg = json.loads((mapp / "inlamnat" / "logg.json").read_text(encoding="utf-8"))
+    assert logg["identiska"] == manga
     assert dok["avlasning"]["identiska"] == manga
-    texter = {v["sida"]: v["text"] for v in dok["varningar"]}
-    assert all("lika i varje tecken" in texter[nr] for nr in manga)
-    assert not any(nr in texter and "lika i varje tecken" in texter[nr] for nr in fa)
+    assert dok["avlasning"]["osakra"] == 0
+    assert not any("lika i varje tecken" in v["text"] for v in dok["varningar"])
     res = kontroller.kor(dok)
     rapport.skriv(dok, res, tmp_path / "r.xlsx")
-    ws = load_workbook(tmp_path / "r.xlsx")["Översikt"]
-    assert any(c.value and "lika i varje tecken" in str(c.value) for r in ws.iter_rows() for c in r)
+    wb = load_workbook(tmp_path / "r.xlsx")
+    assert not any(c.value and "lika i varje tecken" in str(c.value)
+                   for ws in wb.worksheets for r in ws.iter_rows() for c in r)
 
 
 def test_lasningar_som_skiljer_sig_i_ett_tecken_noteras_inte(tmp_path):

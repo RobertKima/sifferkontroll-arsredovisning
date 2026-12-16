@@ -98,9 +98,6 @@ Programmet ser inte hur du läser en bild. Därför gäller vid själva läsande
 - Skiljer sig läsningarna åt blir beloppet osäkert; det är information, inte ett fel att rätta. Avviker en kontroll på
   en skannad sida, redovisa det som andra avvikelser. Användaren kan jämföra med sidbilden.
 
-Är läsning A och B lika i varje tecken på en sida med många belopp skriver programmet en VARNING för sidan. Ta med
-den i svaret.
-
 ## Spärr (slutkod 7)
 
 Utskriften börjar med `Spärr:` och säger vad som hände. Gör inte om körningen på ett sätt som går runt spärren.
