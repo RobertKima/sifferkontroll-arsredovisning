@@ -20,9 +20,10 @@ en läsning låses (kopieras till undermappen inlamnat/, skrivskyddas och regist
 inlamnat/logg.json) och filen tas bort ur arbetsmappen. Läsning B tas emot först när läsning A av samma sida låstes
 vid en tidigare körning; en läsning B som skrivs innan dess avvisas och måste göras om. En låst läsning går inte att
 byta ut: en ny fil med samma namn avvisas, och en låst fil som ändrats stoppar avläsningen (AvlasningStoppad). Är
-läsning A och B lika i varje tecken på en sida med många belopp noteras det i utskriften och rapporten, eftersom två
-oberoende läsningar nästan alltid skiljer sig i något tecken. saknade lämnar ut nästa läsning per sida: A först, B
-när A är låst. Jämförelsen läser bara låsta läsningar.
+läsning A och B lika i varje tecken på en sida med många belopp noteras sidan i inlamnat/logg.json och i dokumentet
+(avlasning.identiska), men inte som en varning: på rena skanningar blir två oberoende läsningar ofta lika, så en
+varning till användaren blev ett falsklarm (issue #112). saknade lämnar ut nästa läsning per sida: A först, B när A är
+låst. Jämförelsen läser bara låsta läsningar.
 
 Formatet för en läsning (INSTRUKTION) är vanlig text med | mellan fälten i tabellrader. Koden ställer upp fälten i
 kolumner, högerställda räknat från höger, så att avläsaren aldrig behöver räkna mellanslag. En fil utan | läses som
@@ -49,7 +50,7 @@ LASNINGAR = ("A", "B")
 MELLANRUM = 4
 INLAMNAT = "inlamnat"  # låsta läsningar och logg.json
 AVVISADE = "avvisade"  # läsningar som inte togs emot
-MANGA_BELOPP = 10  # så många beloppsfält gör att två teckenidentiska läsningar noteras
+MANGA_BELOPP = 10  # så många beloppsfält gör att två teckenidentiska läsningar noteras i loggen
 
 INSTRUKTION = """Skriv av sidan exakt som den står tryckt, en tryckt rad per rad i filen. Räkna aldrig, rätta aldrig
 och fyll aldrig i något som inte syns på sidan.
@@ -222,7 +223,7 @@ def ta_emot(upp, mapp):
       skrivits samtidigt som läsning A eller före den, och programmet kan inte visa att den är oberoende.
     - En läsning som redan är låst kan inte bytas ut: en ny fil med samma namn och annat innehåll avvisas.
     - Är läsning B lika med läsning A i varje tecken, på en sida med minst MANGA_BELOPP belopp, noteras det i loggen
-      och blir en varning i dokumentet (utskriften och rapporten).
+      och i dokumentet (avlasning.identiska). Det blir ingen varning i utskriften eller rapporten (issue #112).
 
     Låsta läsningar flyttas till inlamnat/ och skrivskyddas, avvisade till avvisade/, så att arbetsmappen bara har
     sidbilderna och de läsningar som återstår."""
@@ -265,17 +266,11 @@ def ta_emot(upp, mapp):
                                          "ordning": len(logg["lasningar"]) + 1}
             lasta[(nr, x)] = text
             if x == "B" and _normal(text) == _normal(lasta[(nr, "A")]) and antal_belopp(text) >= MANGA_BELOPP:
-                logg["identiska"].append(nr)  # varning i dokumentet, se konvertera_med_avlasning
+                logg["identiska"].append(nr)  # till dokumentet, se konvertera_med_avlasning
             _skriv_logg(mapp, logg)  # först loggen, sedan tas filen bort ur arbetsmappen
             fil.unlink()
     _skriv_logg(mapp, logg)
     return medd
-
-
-def identisk_text(sida, belopp):
-    return (f"Läsning A och B av sida {sida} är lika i varje tecken ({belopp} belopp). Två oberoende läsningar av en "
-            "skannad sida skiljer sig nästan alltid i något tecken, så programmet kan inte visa att de gjordes "
-            "oberoende av varandra. Jämför beloppen på sidan med sidbilden.")
 
 
 def _klara(upp, mapp):
@@ -588,11 +583,8 @@ def konvertera_med_avlasning(inlast, mapp):
     dok_a = konvertera(_med_lasning(inlast, mapp, upp, "A", ej_lasta))
     dok_b = konvertera(_med_lasning(inlast, mapp, upp, "B", ej_lasta))
     dok = jamfor(dok_a, dok_b, [s["sida"] for s in upp["sidor"]])
-    lasta = inlamnade(upp, mapp)
-    identiska = [s["sida"] for s in upp["sidor"] if s["sida"] in _logg(mapp)["identiska"]]
-    for nr in identiska:
-        dok["varningar"].append({"sida": nr, "text": identisk_text(nr, antal_belopp(lasta[(nr, "B")]))})
-    dok["avlasning"]["identiska"] = identiska
+    # Teckenidentiska läsningar noteras här men blir ingen varning: på rena skanningar är de vanliga (issue #112).
+    dok["avlasning"]["identiska"] = [s["sida"] for s in upp["sidor"] if s["sida"] in _logg(mapp)["identiska"]]
     for f in upp["fel"]:
         dok["varningar"].append({"sida": f["sida"], "text": f"Sidbilden kunde inte tas ut: {f['orsak']}."})
     if upp["lag_upplosning"]:

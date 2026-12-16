@@ -84,6 +84,7 @@ kontroller och uttaget av 13 sidbilder, tog ungefär 8 sekunder.
 - **Varningen "lika i varje tecken" ger falsklarm på rena skanningar.** Tre av 51 sidor, tabellsidor med 30–39
   belopp, lästes teckenidentiskt av olika agenter. På tydliga skanningar i 300 dpi händer det. Varningen säger att
   programmet inte kan visa att läsningarna var oberoende, vilket är sant, men den kommer också när de var det.
+  Åtgärdat i issue #112: lika läsningar noteras bara i loggen och i dokumentet.
 - **S8 är bara mätt på en fil**, eftersom årets filer för de två bokslutsprogramfilerna saknas.
 - **Inte prövat:** Claude Chat utan underagenter (läsning B i samma samtal), skanningar i lägre upplösning, sneda
   sidor och handskrivna belopp.
@@ -140,7 +141,8 @@ ungefär 4 miljoner för 84 sidor. En våg tog under en minut. Läsningar och ra
 
 - **Varningen "lika i varje tecken"** kom på 16 av 68 avlästa sidor (förut 3 av 51). Agenterna var olika och såg
   aldrig den andra läsningen, så varningen är ett falsklarm på alla 16. På rena skanningar av tabellsidor är
-  teckenidentiska läsningar vanliga, och varningen bör ses över innan den visas för användare.
+  teckenidentiska läsningar vanliga, och varningen bör ses över innan den visas för användare. Åtgärdat i issue
+  #112: varningen visas inte längre, och sidorna noteras bara i loggen och i dokumentet.
 - **Läsning B efter underskrifterna** kostar tokens utan att användas, här 16 av 84 sidor. Programmet kunde begära
   läsning B bara för sidorna före underskrifterna, när läsning A visar var de står.
 - **Fas 4-gruppens fjolårsfil** (en skannad fjolårsfil till en av textfilerna) är inte avläst.

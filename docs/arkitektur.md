@@ -57,7 +57,7 @@ Ordningen är kod, inte en uppmaning (`ta_emot`, issue #72):
 |---|---|
 | A före B | Varje körning lämnar in läsningsfilerna som finns. Läsning B av en sida tas emot bara om läsning A av sidan låstes vid en tidigare körning; annars flyttas den till `avvisade/` och måste göras om. Utskriften lämnar ut läsning B först när läsning A är låst. |
 | Låsning | En inlämnad läsning kopieras till `inlamnat/`, skrivskyddas, registreras med SHA-256 i `inlamnat/logg.json` och tas bort ur arbetsmappen. En ny fil med samma namn avvisas. Har en låst läsning ändrats eller tagits bort stoppas avläsningen (slutkod 7) och måste göras om. Jämförelsen läser bara låsta läsningar. |
-| Teckenidentiska läsningar | Är läsning A och B lika i varje tecken (radslut och blanksteg sist på raden räknas inte) på en sida med minst tio ifyllda tal, blir det en varning i utskriften och rapporten. Beloppen används ändå: två noggranna läsningar kan bli lika, men användaren ska veta att oberoendet inte går att visa. |
+| Teckenidentiska läsningar | Är läsning A och B lika i varje tecken (radslut och blanksteg sist på raden räknas inte) på en sida med minst tio ifyllda tal, noteras sidan i `inlamnat/logg.json` och i dokumentet (`avlasning.identiska`). Det blir ingen varning i utskriften eller rapporten: på rena skanningar blev två oberoende läsningar lika på 16 av 68 sidor, så varningen var ett falsklarm (issue #112). Beloppen används som förut. Det som hindrar en avskriven läsning är ordningen och låsningen ovan. |
 
 Programmet kan inte se om läsning B gjordes i en egen underagent eller i samma samtal som läsning A; det står i
 skillen, som säger vad Claude ska skriva i svaret när det inte gick.

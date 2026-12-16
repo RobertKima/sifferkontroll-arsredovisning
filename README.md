@@ -43,7 +43,7 @@ stoppade körningen (en inlämnad läsning har ändrats, eller rapporten eller a
 behövs och hur de ska skrivas. Claude läser av varje sida två gånger, oberoende av varandra (`sidaNN_A.txt` ur
 hela sidbilden, `sidaNN_B.txt` ur de inzoomade halvorna). Varje körning lämnar in och låser läsningarna som finns;
 läsning B av en sida tas emot först när läsning A är inlämnad, en inlämnad läsning kan inte ändras, och två
-läsningar som är lika i varje tecken på en sida med många belopp ger en varning (issue #72). När båda är inlämnade
+läsningar som är lika i varje tecken på en sida med många belopp noteras i loggen (issue #72, #112). När båda är inlämnade
 jämför körningen läsningarna belopp för belopp: ett belopp används bara när båda är lika, annars
 blir det *kan inte kontrolleras* med båda läsningarna som skäl. Ingen kontroll används för att välja mellan två olika
 läsningar. Se `sifferkontroll/avlasning.py`.
