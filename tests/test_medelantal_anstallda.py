@@ -254,3 +254,25 @@ def test_kvinnor_och_man_efter_antalsrad_under_kronrubrik_ar_antal(tmp_path):
     rader = [("Medelantal anställda", "5", "4"), ("Kvinnor", "3", "2"), ("Män", "2", "2"), ("Totalt", "5", "4")]
     _, res = _kor(tmp_path, _bolag(rader))
     assert _s4_not2(res) == [], _s4_not2(res)
+
+
+def _tabell(enhet, rubrik, rader):
+    """Minimal not-tabell [(text, summaord, år, fjol)] för _antalsrader."""
+    return {"rubrik": rubrik, "enhet": enhet, "rader": [
+        {"nr": n, "typ": "belopp", "text": text, "summaord": summaord,
+         "celler": [{"kolumn": k, "text": str(v), "varde": v, "osaker": False} for k, v in enumerate(vardn)]}
+        for n, (text, summaord, *vardn) in enumerate(rader, 1)]}
+
+
+def test_kvinnor_och_man_i_mkr_efter_antalsrad_ar_kronor_om_de_inte_summerar_till_antalet():
+    """I Mkr kan lönerna vara mindre än antalet anställda (2 300 Mkr, 5 000 personer): bara en summa som är antalet gör
+    "Kvinnor"/"Män" till antal."""
+    from sifferkontroll.kontroller.noter import _antalsrader
+    lon = _tabell("mkr", "Not 2 Löner och andra ersättningar",
+                  [("Medelantal anställda", None, 5000, 4800), ("Kvinnor", None, 1100, 1050), ("Män", None, 1200, 1150),
+                   ("Summa", "stark", 2300, 2200)])
+    assert {r["text"] for r in lon["rader"] if id(r) in _antalsrader(lon)} == {"Medelantal anställda"}
+    antal = _tabell("mkr", "Not 2 Löner och andra ersättningar",
+                    [("Medelantal anställda", None, 5000, 4800), ("Kvinnor", None, 2000, 1900), ("Män", None, 3000, 2900),
+                     ("Totalt", "stark", 5000, 4800)])
+    assert len(_antalsrader(antal)) == 4

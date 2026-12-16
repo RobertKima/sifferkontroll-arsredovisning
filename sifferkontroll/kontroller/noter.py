@@ -105,12 +105,33 @@ def _antalsrubrik(text):
     return bool(ANTAL.search(n)) and not KRONOR.search(n)
 
 
-def _hogst(r, antal):
-    """Är raden r högst så stor som antalsraden i varje kolumn? "Kvinnor" och "Män" efter "Medelantal anställda 5"
-    är delar av antalet (3 och 2), inte kronor (3 000 000)."""
+def _ar_delar_av_antal(kedja, antal, enhet):
+    """Är de på varandra följande raderna "Kvinnor"/"Män" (kedja) delar av antalsraden? I hela kronor är en rad högst så
+    stor som antalet (3 efter 5; lönerna är miljontals), men i tkr och mkr kan lönerna vara mindre än antalet (2 300
+    Mkr, 5 000 anställda): där ska raderna tillsammans vara antalet, kolumn för kolumn."""
     ref = {c["kolumn"]: c["varde"] for c in antal.get("celler", []) if c["varde"] is not None}
-    celler = [c for c in r.get("celler", []) if c["varde"] is not None and c["kolumn"] in ref]
-    return bool(celler) and all(abs(c["varde"]) <= abs(ref[c["kolumn"]]) for c in celler)
+    kol = {}
+    for r in kedja:
+        for c in r.get("celler", []):
+            if c["varde"] is not None and c["kolumn"] in ref:
+                kol.setdefault(c["kolumn"], []).append(abs(c["varde"]))
+    if not kol:
+        return False
+    if enhet == "kr":
+        return all(v <= abs(ref[k]) for k, vs in kol.items() for v in vs)
+    return all(abs(sum(vs) - abs(ref[k])) <= 1 for k, vs in kol.items())
+
+
+def _efter_antal(t, i, antal):
+    """Är "Kvinnor"/"Män"-raden i (och raderna med samma namn närmast före och efter den) delar av antalsraden?"""
+    rader = t["rader"]
+    a = i
+    while a > 0 and rader[a - 1]["typ"] == "belopp" and KONSRAD.search(normalisera_namn(rader[a - 1]["text"])):
+        a -= 1
+    b = i + 1
+    while b < len(rader) and rader[b]["typ"] == "belopp" and KONSRAD.search(normalisera_namn(rader[b]["text"])):
+        b += 1
+    return _ar_delar_av_antal(rader[a:b], antal, t.get("enhet"))
 
 
 def _antalsrader(t):
@@ -123,7 +144,7 @@ def _antalsrader(t):
     rubrik = normalisera_namn(t.get("rubrik") or "")
     ut, i_block, i_kr = set(), _antalsrubrik(rubrik), bool(KRONOR.search(rubrik))
     i_efter, antal = False, None  # direkt efter en antalsrad med värde, och den raden
-    for r in t["rader"]:
+    for i, r in enumerate(t["rader"]):
         n = normalisera_namn(r["text"])
         stark = r.get("summaord") == "stark"
         if r["typ"] != "belopp":
@@ -132,7 +153,7 @@ def _antalsrader(t):
                 i_kr = i_kr or bool(KRONOR.search(n))
             continue
         ord_ = ANTALORD.search(n)
-        if ord_ or (KONSRAD.search(n) and (i_block or not i_kr or (i_efter and antal and _hogst(r, antal)))):
+        if ord_ or (KONSRAD.search(n) and (i_block or not i_kr or (i_efter and antal and _efter_antal(t, i, antal)))):
             ut.add(id(r))
             if stark:
                 i_block = i_efter = False  # "Summa medelantal anställda" avslutar blocket
