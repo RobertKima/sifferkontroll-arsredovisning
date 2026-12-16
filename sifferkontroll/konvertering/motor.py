@@ -58,12 +58,27 @@ def enhet(text):
     return None
 
 
-def _dokumentets_enhet(text):
-    m = re.search(r"belopp[^.]{0,100}?(tusen(?:tal|tals)? kronor|\(tkr\)|\btkr\b|\bksek\b"
-                  r"|miljoner kronor|\bmkr\b|hela kronor|\(kr\)|kronor \(sek\)|\bkronor\b)", text, re.I)
-    if not m:
-        return "kr"
-    return enhet(m.group(1)) or "kr"
+_ENHET_I_TEXTEN = re.compile(r"belopp[^.]{0,100}?(tusen(?:tal|tals)? kronor|\(tkr\)|\btkr\b|\bksek\b"
+                             r"|miljoner kronor|\bmkr\b|hela kronor|\(kr\)|kronor \(sek\)|\bkronor\b)", re.I)
+RAKNINGAR = {"resultatrakning", "balansrakning"}
+
+
+def _dokumentets_enhet(delar):
+    """Dokumentets enhet, som tabeller utan egen enhet ärver. delar är [(avsnitt, tabeller)].
+
+    En enhetsrad som hör till en del blir inte dokumentets enhet (issue #106): flerårsöversikten kan stå i tkr i en
+    årsredovisning i hela kronor. Enheten tas därför i den här ordningen:
+    1. Den enhet som räkningarna (resultat- och balansräkningen) själva anger vid sina tabeller, när de anger en.
+    2. Den första enhetsangivelsen i texten utanför flerårsöversikten ("Om inte annat anges redovisas alla belopp i
+       tusentals kronor", "Belopp i kr").
+    3. Annars kronor: dokumentet blir inte tkr på en gissning."""
+    rakningar = {e for a, tabeller in delar if a["typ"] in RAKNINGAR for t in tabeller
+                 for e, kalla in [_tabellens_enhet(t, a, None)] if kalla != "dokument"}
+    if len(rakningar) == 1:
+        return rakningar.pop()
+    text = " ".join(" ".join(r.ra.split()) for a, _ in delar if a["typ"] != "flerarsoversikt" for _, r in a["rader"])
+    m = _ENHET_I_TEXTEN.search(text)
+    return (enhet(m.group(1)) or "kr") if m else "kr"
 
 
 _INTE_NAMN = re.compile(r"(?:räkenskapsår|perioden?\b|tiden\b)|[\d\s\-–—/.:]*$", re.I)
@@ -137,7 +152,6 @@ def _metadata(sidor, sidhuvuden=()):
         "bolag": bolag,
         "orgnr": orgnr.group(1) if orgnr else None,
         "rakenskapsar": _rakenskapsar(forsta, alla),
-        "enhet": _dokumentets_enhet(alla),
     }
 
 
@@ -343,10 +357,17 @@ def _ny_tabell(rubrik=None, not_=None, stand=(None, 0)):
     return {"rubrik": rubrik, "not": not_, "huvud": [], "rader": [], "fore": [], "stand": stand}
 
 
+def _passar_enhetsraden(tabell, avsnitt, enhetsrad):
+    """Fortsättningssidans enhetsrad (eller ingen) säger inte emot tabellen på förra sidan: tabellen har ingen egen
+    enhet, eller samma som raden."""
+    return enhetsrad is None or _tabellens_enhet(tabell, avsnitt, None)[0] in (None, _bara_enhet(enhetsrad.etikett))
+
+
 def _gruppera(avsnitt):
     """Delar avsnittets rader i tabeller. Returnerar (tabeller, stycken)."""
     tabeller, stycken, cur, vantande = [], [], None, []
     huvud_senast = False
+    enhetsrad = None  # en enhetsrad överst på en fortsättningssida, som väntar på kolumnhuvudet (issue #106)
     stand = (None, 0)
     for slag, r in avsnitt["rader"]:
         if (avsnitt["typ"] == "noter" and slag != "notrubrik" and not r.beloppsfalt
@@ -377,6 +398,12 @@ def _gruppera(avsnitt):
         if slag == "text":
             stycken.append(r)
             continue
+        if (avsnitt["typ"] != "noter" and cur is not None and any(x.beloppsfalt for x in cur["rader"])
+                and not r.beloppsfalt and _bara_enhet(r.etikett) and r.sida != cur["rader"][-1].sida):
+            # "Belopp i kr" överst på en ny sida, över det upprepade kolumnhuvudet, hör till huvudet som följer och
+            # inte sist i förra sidans tabell (issue #106).
+            enhetsrad, huvud_senast = r, False
+            continue
         if (cur is not None and cur["not"] is not None and not cur["rader"] and len(cur["huvud"]) <= 1
                 and len(r.falt) == 1 and r.falt[0].typ == "text" and r.falt[0].text[:1].islower()
                 and len(r.falt[0].text) <= 80 and (cur["rubrik"] or "")[-1:] not in ".:"
@@ -389,19 +416,27 @@ def _gruppera(avsnitt):
                 cur["huvud"].append(r)
             elif cur is not None and not any(x.beloppsfalt for x in cur["rader"]):
                 cur["huvud"].append(r)
-            elif cur is not None and cur["rader"] and r.sida != cur["rader"][-1].sida:
+            elif (cur is not None and cur["rader"] and r.sida != cur["rader"][-1].sida
+                  and _passar_enhetsraden(cur, avsnitt, enhetsrad)):
                 cur["huvud_upprepat"] = cur.get("huvud_upprepat", []) + [r]  # samma tabell på nästa sida
+                if enhetsrad is not None and _tabellens_enhet(cur, avsnitt, None)[0] is None:
+                    cur["fore"].append(enhetsrad)  # enheten som fortsättningssidan anger gäller hela tabellen
             else:
+                # Ny tabell, också när fortsättningssidans enhetsrad anger en annan enhet än tabellen på förra sidan.
                 cur = _ny_tabell(stand=stand)
                 cur["huvud"].append(r)
                 if vantande and _rubrikrad_ovanfor(vantande[-1], r):
                     cur["huvud"].insert(0, vantande.pop())
-                cur["fore"] = vantande
+                cur["fore"] = ([enhetsrad] if enhetsrad is not None else []) + vantande
                 tabeller.append(cur)
                 vantande = []
+            enhetsrad = None
             huvud_senast = True
             continue
         huvud_senast = False
+        if enhetsrad is not None:
+            cur["rader"].append(enhetsrad)  # inget kolumnhuvud följde: raden står kvar i tabellen som förut
+            enhetsrad = None
         if r.beloppsfalt:
             if cur is None:
                 cur = _ny_tabell(stand=stand)
@@ -419,6 +454,8 @@ def _gruppera(avsnitt):
             cur["rader"].append(r)
         else:
             vantande.append(r)
+    if enhetsrad is not None:
+        cur["rader"].append(enhetsrad)
     return [t for t in tabeller if any(x.beloppsfalt for x in t["rader"])], stycken
 
 
@@ -953,9 +990,10 @@ def konvertera(inlast):
     varningar = []
     for s in inlast.skannade_sidor:
         varningar.append({"sida": s, "text": "Sidan är skannad (bild utan text) och kunde inte läsas av."})
+    delar = [(a, *_gruppera(a)) for a in _dela_i_avsnitt(rader)]
+    meta["enhet"] = _dokumentets_enhet([(a, tabeller) for a, tabeller, _ in delar])
     avsnitt_ut, tnr = [], 0
-    for ai, a in enumerate(_dela_i_avsnitt(rader), start=1):
-        tabeller, stycken = _gruppera(a)
+    for ai, (a, tabeller, stycken) in enumerate(delar, start=1):
         tab_ut = []
         lopande, sedd = None, 0  # notavsnittets senaste enhet (issue #79)
         for t in tabeller:

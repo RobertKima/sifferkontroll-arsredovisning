@@ -491,7 +491,8 @@ def test_enhetsmeningen_i_singular_ger_samma_kontroller_som_plural(kor):
 
 
 def test_enhetsmeningen_i_kronor_ger_fortfarande_kronor(kor):
-    dok, _ = kor(_byt(KON, MENING, "redovisas alla belopp i kronor"))
+    """Utan enhetsrubrik i räkningarna är meningen enda källan (anger räkningarna en enhet gäller den, issue #106)."""
+    dok, _ = kor(_byt(_utan_enhetsrubriker(KON), MENING, "redovisas alla belopp i kronor"))
     assert dok["enhet"] == "kr"
 
 

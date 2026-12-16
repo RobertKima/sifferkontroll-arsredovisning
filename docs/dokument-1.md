@@ -14,7 +14,7 @@ rad. Ett belopp som inte går att tolka säkert får `osaker: true` och en varni
 | `schema` | `"dokument/1"` |
 | `kalla`, `format` | filen och `pdf`, `excel` eller `text` |
 | `bolag`, `orgnr`, `rakenskapsar` | ur första sidan (`rakenskapsar` = `{start, slut}`, eller `{start: null, slut: null, ar}` när försättsbladet bara anger årtalet), eller `null` |
-| `enhet` | dokumentets enhet: `kr`, `tkr` eller `mkr` ("Om inte annat särskilt anges ...") |
+| `enhet` | dokumentets enhet: `kr`, `tkr` eller `mkr`. Den enhet som resultat- och balansräkningen själva anger vid sina tabeller, annars den första enhetsangivelsen i texten utanför flerårsöversikten ("Om inte annat särskilt anges ..."), annars `kr`. Flerårsöversiktens enhetsrad blir aldrig dokumentets enhet (issue #106) |
 | `lagningar` | vad inläsningen lagade i pdf:ens textlager (formulärsidor, felkodade å/ä/ö, stämplar) och vad den tog bort (sidnummer, sidhuvud och sidfot som upprepas på minst hälften av sidorna) |
 | `skannade_sidor` | sidor som bara är bild och inte kunde läsas |
 | `avbrott` | `null`, eller `{efter_sida, forsta_avskuren, avskurna_sidor, ej_lasta_sidor, avkortad_sida, text}` när avläsningen avbröts efter underskrifterna (issue #60): sidorna efter dem, till exempel en efterhängd revisionsberättelse eller signeringstjänstens logg, är inte inlästa. `text` visas i rapporten och utskriften. `ej_lasta_sidor` är skannade sidor som kapades utan att kunna ses |
