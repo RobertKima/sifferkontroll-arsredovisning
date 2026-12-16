@@ -32,7 +32,7 @@ def test_del_av_posten_storre_an_posten_avviker(kor):
     _, res = kor(_byt(HAN, NOT4, NOT4.replace(" " * 49 + "       0", " " * 48 + "1 200 000")))
     fel = [k for k in res["kontroller"] if k["status"] == "avviker"]
     assert len(fel) == 1, fel
-    assert fel[0]["kontroll"] == "S4" and "är en del av Övriga skulder till kreditinstitut" in fel[0]["text"]
+    assert fel[0]["kontroll"] == "S13" and "är en del av Övriga skulder till kreditinstitut" in fel[0]["text"]
     assert "större än hela posten" in fel[0]["orsak"] and fel[0]["differens"] == 200_000
 
 
@@ -40,7 +40,9 @@ def test_del_av_posten_lika_stor_som_posten_ger_inget_resultat(kor):
     _, ren = kor(HAN)
     _, res = kor(_byt(HAN, NOT4, NOT4.replace(" " * 49 + "       0", " " * 48 + "1 000 000")), namn="b.txt")
     assert _status(res) == _status(ren)
-    assert not [k for k in res["kontroller"] if "är en del av" in k["text"]]
+    # S13 (issue #92) redovisar att delen inte är större, men prickar inte av beloppet
+    assert {k["status"] for k in res["kontroller"] if "är en del av" in k["text"]} == {"stammer"}
+    assert all(k.get("ej_avprickad") for k in res["kontroller"] if "är en del av" in k["text"])
 
 
 # --- Soliditet utan angiven definition ---

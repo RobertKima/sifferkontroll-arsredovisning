@@ -50,7 +50,10 @@ def test_skuldnotens_jamforelsetal_ar_gront_for_att_det_ar_fjolarets_belopp(tmp_
     cell = _belopp(res, ETIKETT, 1)
     assert [c["status"] for c in cell] == ["stammer"]
     ks = [res["kontroller"][i] for i in cell[0]["kontroller"]]
-    assert [(k["kontroll"], k["status"]) for k in ks] == [("S8", "stammer")]
+    # S13 (issue #92) prövar också raden, men bara att delen inte är större än posten: den prickar inte av
+    assert [(k["kontroll"], k["status"]) for k in ks if not k.get("ej_avprickad")] == [("S8", "stammer")]
+    assert {k["kontroll"] for k in ks if k.get("ej_avprickad")} <= {"S13"}
+    ks = [k for k in ks if k["kontroll"] == "S8"]
     assert ks[0]["fjolar"]["text"] == ETIKETT and ks[0]["beraknat"] == 250000
     # Årets belopp (0) prövas inte av S8 och är inte grönt.
     assert [c["status"] for c in _belopp(res, ETIKETT, 0)] == ["ej_kontrollerad"]
