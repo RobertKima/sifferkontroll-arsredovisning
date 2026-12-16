@@ -1,5 +1,10 @@
-"""Fjolårets fil är skannad eller har bara en signeringsstämpel i textlagret (issue #42): årets kontroller körs och
-rapporten skrivs, S8 uteblir med ett skäl, och avläsningen av fjolårets sidor är ett val (--avlas-fjolar)."""
+"""Fjolårets fil är skannad eller har bara en signeringsstämpel i textlagret.
+
+Issue #42: årets kontroller körs och rapporten skrivs fast fjolårets fil är skannad; S8 uteblir med ett skäl.
+Issue #94: avläsningen av fjolårets sidor startar utan att användaren ber om det. Årets rapport (utan S8) skrivs
+redan vid första körningen, och slutkoden är 5 tills fjolårets läsningar är inlämnade. Med --utan-avlasning-fjolar
+(användaren vill inte) uteblir S8 och inga sidbilder tas ut. En sida vars textlager bara är en signeringsrad är en
+bild, också när raden skiljer sig mellan sidorna."""
 import json
 
 import pytest
@@ -65,16 +70,18 @@ def test_textlager_med_bara_en_signeringsstampel_ar_skannat(tmp_path):
 
 @pytest.mark.parametrize("sort", ["bild", "stampel"])
 def test_skannad_fjolar_ger_arets_rapport_utan_s8(sort, tmp_path, capsys):
+    """Användaren vill inte läsa av fjolåret (--utan-avlasning-fjolar): klart utan S8, som i issue #42."""
     fjol = _fjolar_pdf(sort, tmp_path)
     ars = _ars(tmp_path)
     ut_json = tmp_path / "res.json"
-    argv = [str(ars), "--fjolar", str(fjol), "--rapport", str(tmp_path / "r.xlsx"), "--avlasning",
-            str(tmp_path / "avl"), "--ut", str(ut_json)]
+    argv = [str(ars), "--fjolar", str(fjol), "--utan-avlasning-fjolar", "--rapport", str(tmp_path / "r.xlsx"),
+            "--avlasning", str(tmp_path / "avl"), "--ut", str(ut_json)]
     assert main(argv) == 6  # klart, inga avvikelser, men utan jämförelse med fjolåret
     ut = capsys.readouterr().out
     antal = len(las(fjol).skannade_sidor)
     assert "Fjolårets fil är skannad och har inte lästs av" in ut and f"{antal} sidor" in ut
-    assert "--avlas-fjolar" in ut and "jämförelsen med fjolåret (s8) gjordes inte" in ut.lower().replace("\n", " ")
+    assert "utan --utan-avlasning-fjolar" in ut
+    assert "jämförelsen med fjolåret (s8) gjordes inte" in ut.lower().replace("\n", " ")
     assert (tmp_path / "r.xlsx").is_file()
     assert not (tmp_path / "avl" / "fjol_avlasning").exists()  # inga sidbilder tas ut utan att användaren valt det
     # beloppen är desamma som när ingen fjolårsfil anges: varken gröna eller avvikande av att fjolåret saknas
@@ -94,12 +101,49 @@ def test_skannad_fjolar_ger_arets_rapport_utan_s8(sort, tmp_path, capsys):
 def test_skannad_fjolar_med_avvikelser_i_arets_fil_ger_slutkod_1(tmp_path, capsys):
     fjol = _fjolar_pdf("bild", tmp_path)
     ars = _ars(tmp_path, "k2-testpaket")
-    assert main([str(ars), "--fjolar", str(fjol), "--avlasning", str(tmp_path / "avl")]) == 1
+    assert main([str(ars), "--fjolar", str(fjol), "--utan-avlasning-fjolar", "--avlasning",
+                 str(tmp_path / "avl")]) == 1
     ut = capsys.readouterr().out
     assert "AVVIKER S1" in ut and "inte lästs av" in ut
 
 
-def test_val_att_lasa_av_fjolaret_kor_kedjan_som_forut(tmp_path, capsys):
+@pytest.mark.parametrize("sort", ["bild", "stampel"])
+def test_skannad_fjolar_lases_av_utan_kommando(sort, tmp_path, capsys):
+    """Issue #94: utan flagga startar avläsningen av fjolåret. Årets kontroller körs redan nu och rapporten skrivs
+    utan S8, och utskriften listar fjolårets läsningar (slutkod 5)."""
+    fjol = _fjolar_pdf(sort, tmp_path)
+    ars = _ars(tmp_path)
+    ut_json = tmp_path / "res.json"
+    argv = [str(ars), "--fjolar", str(fjol), "--rapport", str(tmp_path / "r.xlsx"), "--avlasning",
+            str(tmp_path / "avl"), "--ut", str(ut_json)]
+    assert main(argv) == 5
+    ut = capsys.readouterr().out
+    assert "SKANNADE SIDOR: fjol.pdf" in ut and "sida02_A.txt" in ut and "sida02_B.txt" not in ut
+    assert "Årets kontroller är körda utan jämförelse med fjolåret" in ut and "r.xlsx" in ut
+    assert (tmp_path / "avl" / "fjol_avlasning" / "uppdrag.json").is_file()
+    assert (tmp_path / "r.xlsx").is_file()
+    res = json.loads(ut_json.read_text(encoding="utf-8"))
+    s8 = [k for k in res["kontroller"] if k["kontroll"] == "S8"]
+    assert len(s8) == 1 and s8[0]["status"] == "kan_ej_kontrolleras" and "inte klar" in s8[0]["orsak"]
+    assert not [k for k in res["kontroller"] if k["status"] == "avviker"]
+    # läsningarna lämnas in; sedan ger samma kommando hela kontrollen med S8
+    _skriv_lasningar(text("HAN-REN", "fg_arsredovisning_2025.txt"), tmp_path / "avl" / "fjol_avlasning")
+    capsys.readouterr()
+    assert main(argv) == 0
+    ut = capsys.readouterr().out
+    assert "Jämförelsetalen kontrolleras mot fjol.pdf" in ut and "inte lästs av" not in ut and "inte klar" not in ut
+
+
+def test_skannad_fjolar_med_avvikelser_i_arets_fil_slutkod_5_tills_fjolaret_ar_last(tmp_path, capsys):
+    fjol = _fjolar_pdf("bild", tmp_path)
+    ars = _ars(tmp_path, "k2-testpaket")
+    assert main([str(ars), "--fjolar", str(fjol), "--avlasning", str(tmp_path / "avl")]) == 5
+    ut = capsys.readouterr().out
+    assert "Årets kontroller är körda" in ut and "SKANNADE SIDOR: fjol.pdf" in ut
+
+
+def test_gamla_flaggan_avlas_fjolar_tas_emot(tmp_path, capsys):
+    """--avlas-fjolar (före issue #94) är standard nu; en äldre instruktion som anger den fungerar som förut."""
     fjol = _fjolar_pdf("bild", tmp_path)
     ars = _ars(tmp_path, "k2-testpaket")
     argv = [str(ars), "--fjolar", str(fjol), "--avlas-fjolar", "--avlasning", str(tmp_path / "avl")]
@@ -120,10 +164,22 @@ def test_skannad_arsfil_kraver_fortfarande_avlasning(tmp_path, capsys):
     assert "SKANNADE SIDOR: ar.pdf" in capsys.readouterr().out
 
 
-def test_skannad_arsfil_och_skannad_fjolar_ber_bara_om_arets_sidor(tmp_path, capsys):
+def test_skannad_arsfil_och_skannad_fjolar_ber_om_bada_filernas_sidor(tmp_path, capsys):
+    """Båda åren läses av i samma vågor (issue #94); ingen rapport förrän årets sidor är avlästa."""
     ars = skannad_pdf(text("HAN-REN", "arsredovisning_2026.txt"), tmp_path / "ar.pdf")
     fjol = _fjolar_pdf("bild", tmp_path)
-    assert main([str(ars), "--fjolar", str(fjol), "--avlasning", str(tmp_path / "avl")]) == 5
+    argv = [str(ars), "--fjolar", str(fjol), "--avlasning", str(tmp_path / "avl"), "--rapport", str(tmp_path / "r.xlsx")]
+    assert main(argv) == 5
+    ut = capsys.readouterr().out
+    assert "SKANNADE SIDOR: ar.pdf" in ut and "SKANNADE SIDOR: fjol.pdf" in ut and "Årets kontroller" not in ut
+    assert not (tmp_path / "r.xlsx").exists()
+
+
+def test_skannad_arsfil_och_skannad_fjolar_utan_fjolarsavlasning(tmp_path, capsys):
+    ars = skannad_pdf(text("HAN-REN", "arsredovisning_2026.txt"), tmp_path / "ar.pdf")
+    fjol = _fjolar_pdf("bild", tmp_path)
+    assert main([str(ars), "--fjolar", str(fjol), "--utan-avlasning-fjolar", "--avlasning",
+                 str(tmp_path / "avl")]) == 5
     ut = capsys.readouterr().out
     assert "SKANNADE SIDOR: ar.pdf" in ut and "SKANNADE SIDOR: fjol.pdf" not in ut
 
@@ -137,9 +193,76 @@ def test_skriptet_ger_slutkod_6_och_dokumenterar_den(tmp_path):
 
     skript = ROT / "skills" / "sifferkontroll" / "scripts" / "kor.py"
     fjol = _fjolar_pdf("bild", tmp_path)
-    r = subprocess.run([sys.executable, str(skript), str(_ars(tmp_path)), "--fjolar", str(fjol)], cwd=tmp_path,
-                       capture_output=True, encoding="utf-8", env={**os.environ, "SIFFERKONTROLL_UTMAPP": str(tmp_path)})
+    env = {**os.environ, "SIFFERKONTROLL_UTMAPP": str(tmp_path)}
+    r = subprocess.run([sys.executable, str(skript), str(_ars(tmp_path)), "--fjolar", str(fjol),
+                        "--utan-avlasning-fjolar"], cwd=tmp_path, capture_output=True, encoding="utf-8", env=env)
     assert r.returncode == 6, r.stdout + r.stderr
-    assert (tmp_path / "ar_sifferkontroll_UTKAST.xlsx").is_file() and "--avlas-fjolar" in r.stdout
+    assert (tmp_path / "ar_sifferkontroll_UTKAST.xlsx").is_file() and "--utan-avlasning-fjolar" in r.stdout
     for fil in (skript, ROT / "skills" / "sifferkontroll" / "SKILL.md"):
-        assert "6" in fil.read_text(encoding="utf-8") and "--avlas-fjolar" in fil.read_text(encoding="utf-8")
+        assert "6" in fil.read_text(encoding="utf-8") and "--utan-avlasning-fjolar" in fil.read_text(encoding="utf-8")
+
+
+def test_skriptet_startar_avlasningen_av_fjolaret(tmp_path):
+    """Issue #94: skriptet, som skillen kör, ger utan flagga årets rapport och fjolårets läsningar (slutkod 5)."""
+    import os
+    import subprocess
+    import sys
+
+    from conftest import ROT
+
+    skript = ROT / "skills" / "sifferkontroll" / "scripts" / "kor.py"
+    fjol = _fjolar_pdf("stampel", tmp_path)
+    env = {**os.environ, "SIFFERKONTROLL_UTMAPP": str(tmp_path)}
+    r = subprocess.run([sys.executable, str(skript), str(_ars(tmp_path)), "--fjolar", str(fjol)], cwd=tmp_path,
+                       capture_output=True, encoding="utf-8", env=env)
+    assert r.returncode == 5, r.stdout + r.stderr
+    assert "SKANNADE SIDOR: fjol.pdf" in r.stdout and (tmp_path / "ar_sifferkontroll_UTKAST.xlsx").is_file()
+    assert (tmp_path / "fjol_avlasning" / "sida01.png").is_file()
+
+
+def _pdf_med_signeringsrad(txt, path, rad, bakgrund=True):
+    """Pdf med en sidbild per sida (eller ingen, bakgrund=False) och textlagret rad(nr, antal) i sidfoten."""
+    from PIL import Image, ImageDraw
+    from reportlab.lib.utils import ImageReader
+    from reportlab.pdfgen import canvas
+
+    c = canvas.Canvas(str(path), pagesize=(595, 842))
+    s = sidor(txt)
+    for nr, rader in s.items():
+        if bakgrund:
+            im = Image.new("L", (1240, 1754), 255)
+            d = ImageDraw.Draw(im)
+            for i, r in enumerate(rader):
+                d.text((40, 40 + i * 18), r, fill=0)
+            c.drawImage(ImageReader(im), 0, 0, width=595, height=842)
+        c.setFont("Helvetica", 7)
+        for i, r in enumerate(rad(nr, len(s))):
+            c.drawString(40, 20 + i * 9, r)
+        c.showPage()
+    c.save()
+    return path
+
+
+@pytest.mark.parametrize("rad", [
+    lambda nr, n: [f"Signerat digitalt av QA, ZB och XC, sida {nr} av {n}"],
+    lambda nr, n: [f"Dokument-ID 3F2A-9C1B-77D0-{nr:04d}-AB12"],
+    lambda nr, n: ["Transaktion 09222115557123456789 Signerat QA, ZB", f"Sida {nr} ({n})"],
+])
+def test_sida_med_bara_en_signeringsrad_ar_en_bild(rad, tmp_path):
+    """Issue #94: en skannad sida vars textlager bara är en signeringsrad är en bild, också när raden skiljer sig
+    mellan sidorna (sidnummer, id per sida) så att den inte är samma stämpel på flera sidor. Påhittade rader."""
+    txt = text("HAN-REN", "fg_arsredovisning_2025.txt")
+    pdf = _pdf_med_signeringsrad(txt, tmp_path / "fjol.pdf", rad)
+    from pypdf import PdfReader
+    tecken = [len("".join((p.extract_text() or "").split())) for p in PdfReader(pdf).pages]
+    assert min(tecken) >= 20  # textlagret har fler tecken än gränsen; stämpeln måste kännas igen för att sidan ska bli bild
+    assert las(pdf).skannade_sidor == sorted(sidor(txt))
+
+
+def test_textsida_med_signeringsrad_ar_fortfarande_text(tmp_path):
+    """Utan sidbild är sidan en vanlig textsida också om den har en signeringsrad: bara skannade sidor berörs."""
+    txt = "\n".join([f"Rad {i} med vanlig text i årsredovisningen" for i in range(8)])
+    pdf = _pdf_med_signeringsrad("=== SIDA 1 ===\n" + txt + "\n=== SIDA 2 ===\n" + txt, tmp_path / "t.pdf",
+                                 lambda nr, n: [txt.splitlines()[0], f"Signerat digitalt av QA, sida {nr} av {n}"],
+                                 bakgrund=False)
+    assert las(pdf).skannade_sidor == []

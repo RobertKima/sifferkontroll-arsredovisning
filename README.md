@@ -33,8 +33,9 @@ dokumentet och kontrollerna som JSON.
 
 Utskriften visar hur många belopp som prickades av, varje avvikelse med beräknat värde, och det som inte kunde
 kontrolleras med skäl. Slutkod 1 betyder minst en avvikelse, 3 att filen inte gick att läsa, 5 att skannade sidor
-behöver läsas av, 6 att kontrollen är klar utan avvikelser men utan jämförelse med fjolåret, eftersom fjolårets fil
-är skannad och inte lästes av (`--avlas-fjolar` läser av den), 7 att en spärr stoppade körningen (en inlämnad
+behöver läsas av (en skannad fjolårsfil läses av utan att någon ber om det; återstår bara fjolårets sidor är
+rapporten utan jämförelsen med fjolåret redan skriven), 6 att kontrollen är klar utan avvikelser men utan jämförelse
+med fjolåret, eftersom fjolårets fil är skannad och `--utan-avlasning-fjolar` angavs, 7 att en spärr stoppade körningen (en inlämnad
 läsning har ändrats, eller rapporten eller avläsningen skulle hamna i ett git-repo).
 
 **Skannade pdf:er** (till exempel från Bolagsverket) läses av i två steg. Första körningen tar ut sidbilderna till

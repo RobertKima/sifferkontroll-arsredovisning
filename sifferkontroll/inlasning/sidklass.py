@@ -2,7 +2,9 @@
 """Klassa varje sida i en PDF som text, bild eller tom (skannade pdf:er, steg 3, 2026-11-19).
 
 En sida är
-- "text" när textlagret har minst TECKENGRANS tecken (blanksteg räknas inte),
+- "text" när textlagret har minst TECKENGRANS tecken (blanksteg räknas inte). En signeringsstämpel räknas inte: inte
+  samma stämpel på flera sidor (0.6.51), och på en sida som en bild täcker inte heller rader som bara är
+  signeringsrader (issue #94),
 - "bild" när den har färre tecken och inbäddade bilder som tillsammans täcker minst BILDANDEL av sidan (en skannad
   sida, även i remsor eller som inline-bild, 0.6.46), eller när den är en skanning med ett OCR-lager (0.6.46),
 - "tom" annars (tom sida, eller bara en liten bild som en logotyp).
@@ -208,7 +210,6 @@ def klassa(pdf_path, sidtexter=None, tolkade=None):
     stampel = pdftext.stamplar(alla)
     for nr, sida in enumerate(reader.pages, start=1):
         text = pdftext.utan_stamplar(alla[nr - 1], stampel)
-        tecken = len("".join(text.split()))
         box = sida.mediabox
         sidyta = abs(float(box.width) * float(box.height)) or 1.0
         inn = _innehall(sida, reader, tolkade=tolkade)
@@ -220,6 +221,11 @@ def klassa(pdf_path, sidtexter=None, tolkade=None):
             tackt = _tackning([b for b in inn["bilder"] if b["ogenomskinlig"]], box)
             if tackt > andel:
                 andel, delar = tackt, True
+        if storsta and andel >= BILDANDEL:
+            # Issue #94: en skannad sida vars textlager bara är en signeringsrad är en bild, också när raden skiljer
+            # sig mellan sidorna (sidnummer eller id per sida) och stamplar() därför inte känner igen den.
+            text = pdftext.utan_stampelrader(text)
+        tecken = len("".join(text.split()))
         ocr = tecken >= TECKENGRANS and _ocr_lager(inn, sidyta)
         if ocr:
             typ = "bild"  # 0.6.46: OCR-lagret används inte; sidan läses med bildavläsning som en skanning

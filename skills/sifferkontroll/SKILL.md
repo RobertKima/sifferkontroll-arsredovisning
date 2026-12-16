@@ -47,34 +47,33 @@ Rapporten heter `<namn>_sifferkontroll_UTKAST.xlsx`. I Claude Code hamnar den br
 Slutkoder: 0 inga avvikelser, 1 minst en avvikelse (också när jämförelsen med fjolåret uteblev), 3 filen gick inte
 att läsa (skälet skrivs ut), 4 Python, ett paket eller sifferkontrollens programkod saknas (skriptet skriver vad som
 behövs), 5 skannade sidor behöver läsas av (nedan), 6 klart och inga avvikelser men utan jämförelse med fjolåret
-(skannad fjolårsfil som inte lästes av, se nedan), 7 en spärr stoppade körningen (nedan). Rapporten är skriven vid
-0, 1 och 6.
+(användaren ville inte att den skannade fjolårsfilen läses av, se nedan), 7 en spärr stoppade körningen (nedan).
+Rapporten är skriven vid 0, 1 och 6, och vid 5 när bara fjolårets sidor återstår (då utan jämförelsen med fjolåret).
 
 Saknas ett paket (slutkod 4): i Chats körmiljö installerar du `pypdf`, `openpyxl` och `Pillow` med pip. På
 användarens egen dator frågar du först, med kommandot som skriptet skrev ut; säger användaren nej, säg att
 kontrollen inte kan köras utan paketen.
 
-## Skannad fjolårsfil (slutkod 6)
+## Skannad fjolårsfil
 
-Fjolårets fil från Bolagsverket är ofta inskannat papper, och en fil där textlagret bara är en signeringsstämpel
-räknas också som skannad. Skriptet läser då inte av den av sig självt. Det kör årets kontroller, skriver rapporten
-och säger i utskriften och i rapporten att fjolårets fil är skannad, hur många sidor det är och att jämförelsen
-med fjolåret (S8) inte gjordes. Beloppen i jämförelsekolumnen är inte kontrollerade mot fjolåret: de blir varken
-gröna eller avvikelser av det.
+Fjolårets fil från Bolagsverket är ofta inskannat papper, och en fil där textlagret bara är en signeringsrad räknas
+också som skannad. Skriptet läser då av fjolårets sidor på samma sätt som årets, och avläsningen startar direkt
+(slutkod 5, nedan). Fråga inte användaren först: gör läsningarna. Är årets fil läsbar har skriptet redan kört årets
+kontroller och skrivit rapporten utan jämförelsen med fjolåret (raden "Årets kontroller är körda ..."). Det är ett
+mellanresultat: visa hela resultatet när fjolårets sidor är avlästa och slutkoden inte längre är 5.
 
-Avläsningen är ett val som användaren gör, och programmet läser inte av fjolårets sidor utan flaggan
-`--avlas-fjolar`. Visa resultatet av årets kontroller först. Berätta sedan att S8 uteblev och fråga användaren om
-fjolårets sidor ska läsas av (antalet står i utskriften; varje sida läses två gånger, vilket tar tid). Använd
-`--avlas-fjolar` bara när användaren har svarat ja i samtalet; programmet kan inte se det svaret, så det är din
-uppgift. Säger användaren ja, följ avsnittet nedan (slutkod 5); när läsningarna är inlämnade ger samma kommando hela
-kontrollen med S8. Säger användaren nej, är körningen klar. Be gärna om en pdf från bokslutsprogrammet för fjolåret
-om de har den.
+Säger användaren att fjolårets sidor inte ska läsas av, före eller under avläsningen, kör samma kommando med
+`--utan-avlasning-fjolar`. Då blir körningen klar utan jämförelsen med fjolåret (S8), slutkod 6 om inget avviker,
+och utskriften och rapporten säger varför. Beloppen i jämförelsekolumnen är då inte kontrollerade mot fjolåret: de
+blir varken gröna eller avvikelser av det. Be gärna om en pdf från bokslutsprogrammet för fjolåret om de har den.
 
 ## Skannade sidor (slutkod 5)
 
 En skannad årsredovisning (till exempel från Bolagsverket) har sidor som bara är bilder. Skriptet har då tagit ut
-sidbilderna och skrivit ut mappen och vilken läsning som behövs härnäst på varje sida. Säg kort till användaren att
-sidorna är skannade och läses av två gånger, och att ett belopp bara används när båda läsningarna är lika.
+sidbilderna och skrivit ut mappen och vilken läsning som behövs härnäst på varje sida. Säg kort till användaren vilka
+filer som är skannade och hur många sidor, att varje sida läses av två gånger och att ett belopp bara används när
+båda läsningarna är lika. Gäller det fjolårets fil: säg också att jämförelsetalen kontrolleras när avläsningen är
+klar och att den som inte vill vänta kan be dig hoppa över fjolåret.
 
 Programmet styr ordningen. Läsning A görs ur hela sidbilden, läsning B ur de två inzoomade halvorna. Varje körning
 lämnar in och låser de läsningsfiler som finns, och flyttar dem ur arbetsmappen. Läsning B av en sida tas emot först
@@ -84,9 +83,10 @@ En inlämnad läsning kan inte ändras.
 1. Läs `instruktion` i `uppdrag.json` i mappen.
 2. Gör läsningarna som utskriften listar (första gången läsning A av varje sida), skriv dem till filerna som står där
    och kör samma kommando igen. Upprepa tills slutkoden inte längre är 5: nästa körning listar läsning B.
-3. Kan du starta underagenter, gör varje läsning i en egen underagent, alla läsningar i samma våg samtidigt. Ge
-   underagenten bara sökvägen till sidbilden (eller halvorna), instruktionen och filen den ska skriva, ingen annan
-   läsning.
+3. Kan du starta underagenter, gör läsningarna i underagenter, alla i samma våg samtidigt. En underagent får göra
+   samma läsning av flera sidor i följd (till exempel fem sidor läsning A), men läsning A och läsning B av en sida
+   görs alltid av olika underagenter. Ge underagenten bara sökvägarna till sidbilderna (eller halvorna), instruktionen
+   och filerna den ska skriva, ingen annan läsning.
 4. Kan du inte starta underagenter, gör läsningarna själv: först läsning A av alla sidor, kör kommandot, sedan
    läsning B av alla sidor ur halvorna. Läsning A finns då i samtalet, så läsningarna är inte helt oberoende. Skriv
    det i svaret till användaren: "Läsning B gjordes i samma samtal som läsning A, utan underagent."
