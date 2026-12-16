@@ -41,9 +41,10 @@ from .gemensamt import cell, dokumentets_ar, faktor, kolumn_for_ar, post, summat
 
 NAMN = re.compile(r"^(?:årets |under året (?:genomförda )?)?"
                   r"(?:omklassificering(?:ar)?|omföring(?:ar)?|omfördelning(?:ar)?)(?: under året)?$")
-GRANS = re.compile(r"^(?:ingående|utgående|summa|redovisat värde|bokfört värde)\b")
-INGAENDE = re.compile(r"^ingående\b")
-UTGAENDE = re.compile(r"^(?:utgående|summa)\b")
+GRANS = re.compile(r"^(?:ingående|utgående|summa|redovisat värde|bokfört värde"
+                   r"|vid (?:årets|periodens) (?:början|slut|utgång))\b")
+INGAENDE = re.compile(r"^(?:ingående|vid (?:årets|periodens) början)\b")
+UTGAENDE = re.compile(r"^(?:utgående|summa|vid (?:årets|periodens) (?:slut|utgång))\b")
 GRUPPNAMN = {"ansk": "anskaffningsvärdena", "av": "avskrivningarna", "ned": "nedskrivningarna",
              "avned": "av- och nedskrivningarna", "upp": "uppskrivningarna"}
 OMSATTNING = ("en omklassificering till eller från omsättningstillgångar (till exempel varulager eller fastigheter till "
@@ -67,14 +68,25 @@ def _slag(namn):
     return None
 
 
-def _blockets_slag(namn, i):
-    """Slaget för blocket som rad i står i (namn är notens radnamn i ordning), eller None när det inte går att säga:
-    närmaste gränsrad ovanför ska vara en ingående rad och närmaste under en utgående rad (eller Summa), och de som
-    anger ett slag ska ange samma."""
-    fore = next((n for n in reversed(namn[:i]) if GRANS.match(n)), None)
-    efter = next((n for n in namn[i + 1:] if GRANS.match(n)), None)
-    slag = {_slag(fore) if fore and INGAENDE.match(fore) else None,
-            _slag(efter) if efter and UTGAENDE.match(efter) else None} - {None}
+def _blockets_slag(namn, typ, i):
+    """Slaget för blocket som rad i står i (namn och typ är notens radnamn och radtyper i ordning, rubrikrader med),
+    eller None när det inte går att säga: närmaste gränsrad ovanför ska vara en ingående rad ("Vid årets början") och
+    närmaste under en utgående rad ("Vid årets slut", Summa), och de som anger ett slag ska ange samma. Anger
+    gränsraderna inget slag ("Vid årets början", "Utgående balans") läses det ur rubrikraden över blocket
+    ("Ackumulerade avskrivningar")."""
+    belopp = [j for j, t in enumerate(typ) if t == "belopp"]
+    fore = next((j for j in reversed(belopp) if j < i and GRANS.match(namn[j])), None)
+    efter = next((j for j in belopp if j > i and GRANS.match(namn[j])), None)
+    ingaende = fore is not None and INGAENDE.match(namn[fore])
+    utgaende = efter is not None and UTGAENDE.match(namn[efter])
+    slag = {_slag(namn[fore]) if ingaende else None, _slag(namn[efter]) if utgaende else None} - {None}
+    if not slag and (ingaende or utgaende):
+        for j in range((fore if ingaende else i) - 1, -1, -1):
+            if typ[j] == "belopp" and GRANS.match(namn[j]):
+                break  # föregående blocks slut
+            if typ[j] == "rubrik" and _slag(namn[j]):
+                slag = {_slag(namn[j])}
+                break
     return slag.pop() if len(slag) == 1 else None
 
 
@@ -98,10 +110,11 @@ def _rader(dokument):
                 if not t.get("not")]
     ut = []
     for nr, tabeller in grupper:
-        rader = [(a, t, r) for a, t in tabeller for r in t["rader"] if r["typ"] == "belopp"]
+        rader = [(a, t, r) for a, t in tabeller for r in t["rader"] if r["typ"] in ("belopp", "rubrik")]
         namn = [avskrivningar._namn(r["text"]) for _, _, r in rader]
-        egna = [_Rad(nr, a, t, r, _blockets_slag(namn, i), _underrubrik(t, r), r["sida"])
-                for i, (a, t, r) in enumerate(rader) if NAMN.match(namn[i])]
+        typ = [r["typ"] for _, _, r in rader]
+        egna = [_Rad(nr, a, t, r, _blockets_slag(namn, typ, i), _underrubrik(t, r), r["sida"])
+                for i, (a, t, r) in enumerate(rader) if typ[i] == "belopp" and NAMN.match(namn[i])]
         if len(egna) > 1:  # flera rader i samma not: skilj dem åt med delens rubrik
             for x in egna:
                 if x.underrubrik:
@@ -112,6 +125,12 @@ def _rader(dokument):
             if x.slag in ("av", "ned"):
                 x.slag = "avned"
     return ut
+
+
+def _decimaler(v):
+    """Antal decimaler beloppet står med (12,3 → 1; heltal → 0)."""
+    t = f"{abs(v):.6f}".rstrip("0")
+    return len(t.split(".")[1]) if "." in t else 0
 
 
 def _uppraknat(namn):
@@ -179,14 +198,19 @@ def _grupp(slag, grupp, saknar, okanda, enheter):
     if skal:
         return kan_ej(grupp, "; ".join(dict.fromkeys(skal)))
     e = kanda.pop()
-    tol1 = 1 if faktor(e) > 1 else 0
+    # Avrundning i tkr och mkr: en enhet i beloppens sista siffra (en decimal i 12,3 mkr), som i S1 (som hoppar över
+    # tabeller med decimaler). Flyttalsfel ("0,1 + 0,2 - 0,3") ryms alltid i 1e-9.
+    tol1 = 10 ** -max(_decimaler(v) for _, _, v in grupp) if faktor(e) > 1 else 0
+
+    def ryms(summa, antal):
+        return abs(summa) <= summatolerans(tol1, antal) + 1e-9
     if len(grupp) == 1:
         return kan_ej(grupp, f"motpost saknas i noterna: ingen annan omklassificering bland {gruppnamn} tar ut raden; "
                              "motposten kan stå utanför noterna, till exempel bland omsättningstillgångarna")
     summa = sum(v for _, _, v in grupp)
-    if abs(summa) <= summatolerans(tol1, len(grupp)):
+    if ryms(summa, len(grupp)):
         return _utfall(grupp, gruppnamn, e, "stammer")
-    utan = [g for g in grupp if abs(summa - g[2]) <= summatolerans(tol1, len(grupp) - 1)]
+    utan = [g for g in grupp if ryms(summa - g[2], len(grupp) - 1)]
     if len(utan) == 1 and len(grupp) > 2:
         x = utan[0]
         ovriga = [g for g in grupp if g is not x]
@@ -220,7 +244,7 @@ def _utfall(grupp, gruppnamn, e, status):
                  status=status)
         if status == "stammer":
             p["anmarkning"] = anm
-            if summa:
+            if abs(summa) > 1e-9:
                 p["avrundning"] = True
         else:
             p["anmarkning"] = f"{anm}, ska vara 0; {OMSATTNING}"

@@ -8,7 +8,8 @@ så att det enda som prövas är S12."""
 import pytest
 from conftest import RENA, text
 from openpyxl import load_workbook
-from test_avskrivningar import _fmt, _med_not, _not
+from test_avskrivningar import HUVUD, _fmt, _med_not, _not
+from test_delnoter import _rad
 
 from sifferkontroll import kontroller, rapport
 from sifferkontroll.inlasning import las
@@ -156,14 +157,18 @@ def test_anskaffning_och_avskrivning_tar_inte_ut_varandra(tmp_path):
     assert [k["status"] for k in _s12(res)] == ["kan_ej_kontrolleras"] * 2, _s12(res)
 
 
-def _i_tkr(*nummer):
-    """Låt noterna stå i tkr, med enheten angiven vid tabellen."""
+def _i_tkr_enhet(enhet, *nummer):
+    """Låt noterna stå i enheten (tkr eller mkr), angiven vid tabellen."""
     def andra(dok):
         for a in dok["avsnitt"]:
             for t in a["tabeller"]:
                 if t.get("not") in nummer:
-                    t["enhet"], t["enhet_kalla"] = "tkr", "tabell"
+                    t["enhet"], t["enhet_kalla"] = enhet, "tabell"
     return andra
+
+
+def _i_tkr(*nummer):
+    return _i_tkr_enhet("tkr", *nummer)
 
 
 def test_avrundning_i_tkr_godtas(tmp_path):
@@ -265,3 +270,67 @@ def test_rapporten_sager_vad_raden_tar_ut(tmp_path):
     assert kommentar.startswith(rapport.KONTROLLNAMN["S12"]), kommentar
     assert "not 8" in kommentar and "S12" not in kommentar, kommentar
     assert "10 000" in kommentar and "omsättningstillgångar" in kommentar, kommentar
+
+
+# ---------- block utan "Ingående/Utgående" i radnamnen ----------
+
+def _rubrikerad_not(nr, rubrik, omk, gransar=("Vid årets början", "Vid årets slut"),
+                    rubrik_rad="Ackumulerade anskaffningsvärden"):
+    """En not där blockets slag står i en rubrikrad över blocket och gränsraderna heter "Vid årets början/slut"
+    (eller "Ingående/Utgående balans")."""
+    ing = 1_000_000
+    utg = ing + omk
+    return "\n".join([f"Not {nr} {rubrik}", HUVUD, rubrik_rad, _rad(gransar[0], _fmt(ing), _fmt(ing)),
+                       _rad("Omklassificeringar", _fmt(omk), "0"), _rad(gransar[1], _fmt(utg), _fmt(ing)),
+                       "", _rad("Redovisat värde", _fmt(utg), _fmt(ing))])
+
+
+@pytest.mark.parametrize("gransar", [("Vid årets början", "Vid årets slut"), ("Vid årets början", "Vid årets utgång"),
+                                     ("Ingående balans", "Utgående balans")])
+def test_blockets_slag_ur_rubrikraden(tmp_path, gransar):
+    _, res = _kor(tmp_path, _rubrikerad_not(7, "Byggnader och mark", 250_000, gransar),
+                  _rubrikerad_not(8, "Pågående nyanläggningar", -250_000, gransar))
+    s12 = _s12(res)
+    assert [k["status"] for k in s12] == ["stammer", "stammer"], s12
+    assert s12[0]["text"].endswith("bland anskaffningsvärdena"), s12[0]["text"]
+
+
+def test_rubrikraden_avgor_slaget_per_block(tmp_path):
+    # Avskrivningarna i not 7 tar ut sig mot avskrivningarna i not 8, inte mot anskaffningsvärdena.
+    n7 = _rubrikerad_not(7, "Byggnader och mark", -40_000, rubrik_rad="Ackumulerade avskrivningar")
+    n8 = _rubrikerad_not(8, "Pågående nyanläggningar", 40_000, rubrik_rad="Ackumulerade avskrivningar")
+    _, res = _kor(tmp_path, n7, n8)
+    s12 = _s12(res)
+    assert [k["status"] for k in s12] == ["stammer", "stammer"], s12
+    assert s12[0]["text"].endswith("bland avskrivningarna"), s12[0]["text"]
+    # anskaffningsvärde mot avskrivning tar inte ut varandra
+    n8b = _rubrikerad_not(8, "Pågående nyanläggningar", 40_000, rubrik_rad="Ackumulerade anskaffningsvärden")
+    _, res = _kor(tmp_path, n7, n8b)
+    assert [k["status"] for k in _s12(res)] == ["kan_ej_kontrolleras"] * 2, _s12(res)
+
+
+# ---------- decimaler ----------
+
+def _decimalnot(nr, rubrik, omk):
+    ing = "1 000,0"
+    return "\n".join([f"Not {nr} {rubrik}", HUVUD, _rad("Ingående anskaffningsvärden", ing, ing),
+                       _rad("Omklassificeringar", omk, "0,0"), _rad("Utgående anskaffningsvärden", omk, ing)])
+
+
+def test_decimaler_i_mkr_avrundas_inte_en_hel_enhet(tmp_path):
+    # +12,3 och -11,4 mkr skiljer 0,9 mkr: det är ingen avrundning när beloppen står med en decimal.
+    n7 = _decimalnot(7, "Byggnader och mark", "12,3")
+    _, res = _kor(tmp_path, n7, _decimalnot(8, "Pågående nyanläggningar", "-11,4"),
+                  andra=_i_tkr_enhet("mkr", "7", "8"))
+    assert [k["status"] for k in _s12(res)] == ["avviker", "avviker"], _s12(res)
+    _, res = _kor(tmp_path, n7, _decimalnot(8, "Pågående nyanläggningar", "-12,3"),
+                  andra=_i_tkr_enhet("mkr", "7", "8"))
+    assert [k["status"] for k in _s12(res)] == ["stammer", "stammer"], _s12(res)
+
+
+def test_ore_i_kronor_ger_inget_flytfelslarm(tmp_path):
+    n7 = _decimalnot(7, "Byggnader och mark", "0,1")
+    n8 = _decimalnot(8, "Pågående nyanläggningar", "0,2")
+    n9 = _decimalnot(9, "Maskiner", "-0,3")
+    _, res = _kor(tmp_path, n7, n8, n9)
+    assert {k["status"] for k in _s12(res)} == {"stammer"}, _s12(res)
