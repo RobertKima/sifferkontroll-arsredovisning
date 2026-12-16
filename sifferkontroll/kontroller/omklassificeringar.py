@@ -37,7 +37,7 @@ import re
 from ..belopp import formatera
 from . import avskrivningar
 from . import noter as noter_modul
-from .gemensamt import cell, dokumentets_ar, faktor, kolumn_for_ar, post, summatolerans
+from .gemensamt import _decimaler, cell, dokumentets_ar, faktor, kolumn_for_ar, post, summatolerans
 
 NAMN = re.compile(r"^(?:årets |under året (?:genomförda )?)?"
                   r"(?:omklassificering(?:ar)?|omföring(?:ar)?|omfördelning(?:ar)?)(?: under året)?$")
@@ -127,10 +127,9 @@ def _rader(dokument):
     return ut
 
 
-def _decimaler(v):
-    """Antal decimaler beloppet står med (12,3 → 1; heltal → 0)."""
-    t = f"{abs(v):.6f}".rstrip("0")
-    return len(t.split(".")[1]) if "." in t else 0
+def _tabellens_decimaler(x, ki):
+    """Antal decimaler som kolumnen står med i radens tabell, som det är tryckt ("5,0" är en decimal, inte noll)."""
+    return max((_decimaler(r, ki) for r in x.t["rader"] if r["typ"] == "belopp"), default=0)
 
 
 def _uppraknat(namn):
@@ -198,9 +197,9 @@ def _grupp(slag, grupp, saknar, okanda, enheter):
     if skal:
         return kan_ej(grupp, "; ".join(dict.fromkeys(skal)))
     e = kanda.pop()
-    # Avrundning i tkr och mkr: en enhet i beloppens sista siffra (en decimal i 12,3 mkr), som i S1 (som hoppar över
-    # tabeller med decimaler). Flyttalsfel ("0,1 + 0,2 - 0,3") ryms alltid i 1e-9.
-    tol1 = 10 ** -max(_decimaler(v) for _, _, v in grupp) if faktor(e) > 1 else 0
+    # Avrundning i tkr och mkr: en enhet i den sista tryckta siffran (en decimal i 12,3 och 5,0 mkr), som i S1 (som
+    # hoppar över tabeller med decimaler). Flyttalsfel ("0,1 + 0,2 - 0,3") ryms alltid i 1e-9.
+    tol1 = 10 ** -max(_tabellens_decimaler(x, ki) for x, ki, _ in grupp) if faktor(e) > 1 else 0
 
     def ryms(summa, antal):
         return abs(summa) <= summatolerans(tol1, antal) + 1e-9

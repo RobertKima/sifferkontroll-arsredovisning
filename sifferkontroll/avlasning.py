@@ -122,7 +122,7 @@ def forbered(inlast, mapp):
     if upp_fil.is_file():
         upp = json.loads(upp_fil.read_text(encoding="utf-8"))
         if upp.get("sha1") == sha and all((mapp / s["bild"]).is_file() for s in upp["sidor"]):
-            return upp
+            return _gor_om_misslyckade(inlast, mapp, upp) if upp.get("fel") else upp
     for gammal in list(mapp.glob("sida*.png")) + list(mapp.glob("sida*_[AB].txt")):
         _ta_bort(gammal)
     _ta_bort(mapp / INLAMNAT)
@@ -132,6 +132,18 @@ def forbered(inlast, mapp):
     upp = {"schema": SCHEMA, "kalla": str(inlast.kalla), "sha1": sha, "instruktion": INSTRUKTION, "sidor": sidor,
            "fel": bilder["fel"], "lag_upplosning": bilder["lag_upplosning"]}
     upp_fil.write_text(json.dumps(upp, ensure_ascii=False, indent=1), encoding="utf-8")
+    return upp
+
+
+def _gor_om_misslyckade(inlast, mapp, upp):
+    """Ett misslyckat uttag (saknad Pillow, diskfel, minnesbrist) sparas inte som slutgiltigt: sidorna i fel tas ut
+    på nytt och läggs till i uppdraget. Redan uttagna sidor och inlämnade läsningar rörs inte."""
+    nya = sidbilder.ta_ut(inlast.kalla, [f["sida"] for f in upp["fel"]], mapp)
+    sidor = sorted(upp["sidor"] + [{**s, **{x: _lasningsfil(s["sida"], x) for x in LASNINGAR}} for s in nya["sidor"]],
+                   key=lambda s: s["sida"])
+    upp = {**upp, "sidor": sidor, "fel": nya["fel"],
+           "lag_upplosning": sorted(set(upp["lag_upplosning"]) | set(nya["lag_upplosning"]))}
+    (Path(mapp) / "uppdrag.json").write_text(json.dumps(upp, ensure_ascii=False, indent=1), encoding="utf-8")
     return upp
 
 

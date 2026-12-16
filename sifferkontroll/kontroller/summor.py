@@ -34,6 +34,25 @@ KOSTNAD = re.compile(r"(?<!förutbetalda )(?<!upplupna )kostnad|skatt på|skatt\
 NAMN_AVSNITT = ("resultatrakning", "noter")
 
 
+def notens_tabeller(tabeller, t):
+    """De tabeller som hör till samma not som tabellen t, i ordning. En ny kolumnrubrik mitt i noten ger en tabell utan
+    notnummer (se _ny_tabell); en upprepad notrubrik efter sidbrytning ger en tabell med samma notnummer. Båda hör till
+    noten. Noten tar slut vid en tabell med ett annat notnummer."""
+    i = next(n for n, x in enumerate(tabeller) if x is t)
+    nr = next((str(x["not"]) for x in reversed(tabeller[:i + 1]) if x.get("not")), None)
+    lo = i
+    for n in range(i - 1, -1, -1):
+        om = tabeller[n].get("not")
+        if om and str(om) != nr:
+            break
+        if om:
+            lo = n
+    hi = i + 1
+    while hi < len(tabeller) and not (tabeller[hi].get("not") and str(tabeller[hi]["not"]) != nr):
+        hi += 1
+    return tabeller[lo:hi]
+
+
 def _cell(rad, ki):
     """("tom",) | ("osaker",) | ("varde", tal).
 
