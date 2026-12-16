@@ -147,10 +147,12 @@ def test_fellast_belopp_ger_ingen_avvikelse_utan_en_osaker_summa(tmp_path):
     assert person and "läsning A: -1 688 900" in person[0]["orsak"] and "läsning B: -1 668 900" in person[0]["orsak"]
 
 
-def test_identiska_lasningar_av_hogiasidan_noteras(tmp_path):
+def test_identiska_lasningar_av_hogiasidan_noteras_utan_varning(tmp_path):
+    """Issue #112: lika läsningar registreras i dokumentet men blir ingen varning, och beloppen används."""
     dok = _avlast(tmp_path, LASNING, LASNING)
     assert dok["avlasning"]["identiska"] == [1]
-    assert any(v["sida"] == 1 and "lika i varje tecken" in v["text"] for v in dok["varningar"])
+    assert dok["avlasning"]["osakra"] == 0
+    assert not any("lika i varje tecken" in v["text"] for v in dok["varningar"])
 
 
 def test_osakert_belopp_som_avviker_sager_aldrig_samma_lasning(tmp_path):
