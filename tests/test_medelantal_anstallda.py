@@ -229,3 +229,28 @@ def test_kvinnor_och_man_under_kronrubrik_ar_kronor(tmp_path):
     assert [k["status"] for k in _s4_not2(res)] == ["stammer", "stammer"], _s4_not2(res)
     for c in _belopp(dok, res, "Kvinnor"):
         assert c.get("orsaker", [])[:1] != [ANTAL_SKAL], c
+
+
+def test_kvinnor_och_man_under_neutral_underrubrik_ar_kronor(tmp_path):
+    """En underrubrik utan kronor ("Övriga anställda") tar inte bort kronsammanhanget från notens rubrik."""
+    for summa, status in (("6 501 000", "stammer"), ("6 601 000", "avviker")):
+        rader = [("Övriga anställda",), ("Kvinnor", "3 000 000", "2 900 000"), ("Män", "3 501 000", "3 349 000"),
+                 ("Summa", summa, "6 249 000")]
+        _, res = _kor(tmp_path, _bolag(rader, rubrik="Not 2 Löner och andra ersättningar"))
+        assert [k["status"] for k in _s4_not2(res)] == [status, "stammer"], _s4_not2(res)
+
+
+def test_kvinnor_och_man_med_kronor_efter_antalsrad_ar_kronor(tmp_path):
+    """En antalsrad i en lönenot gör inte de följande "Kvinnor"/"Män"-raderna med kronor till antal."""
+    for summa, status in (("6 501 000", "stammer"), ("6 601 000", "avviker")):
+        rader = [("Medelantal anställda", "5", "4"), ("Kvinnor", "3 000 000", "2 900 000"),
+                 ("Män", "3 501 000", "3 349 000"), ("Summa", summa, "6 249 000")]
+        _, res = _kor(tmp_path, _bolag(rader, rubrik="Not 2 Löner och andra ersättningar"))
+        assert [k["status"] for k in _s4_not2(res)] == [status, "stammer"], _s4_not2(res)
+
+
+def test_kvinnor_och_man_efter_antalsrad_under_kronrubrik_ar_antal(tmp_path):
+    """Med ett mindre tal än antalsraden är "Kvinnor"/"Män" delar av antalet, också under en rubrik med kronor."""
+    rader = [("Medelantal anställda", "5", "4"), ("Kvinnor", "3", "2"), ("Män", "2", "2"), ("Totalt", "5", "4")]
+    _, res = _kor(tmp_path, _bolag(rader))
+    assert _s4_not2(res) == [], _s4_not2(res)

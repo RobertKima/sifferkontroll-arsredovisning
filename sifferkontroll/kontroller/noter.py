@@ -105,30 +105,41 @@ def _antalsrubrik(text):
     return bool(ANTAL.search(n)) and not KRONOR.search(n)
 
 
+def _hogst(r, antal):
+    """Är raden r högst så stor som antalsraden i varje kolumn? "Kvinnor" och "Män" efter "Medelantal anställda 5"
+    är delar av antalet (3 och 2), inte kronor (3 000 000)."""
+    ref = {c["kolumn"]: c["varde"] for c in antal.get("celler", []) if c["varde"] is not None}
+    celler = [c for c in r.get("celler", []) if c["varde"] is not None and c["kolumn"] in ref]
+    return bool(celler) and all(abs(c["varde"]) <= abs(ref[c["kolumn"]]) for c in celler)
+
+
 def _antalsrader(t):
     """id för tabellens rader som är antal personer (issue #96): rader som själva säger det (ANTALORD, utan kronor),
-    "Kvinnor"/"Män" i ett antalsblock eller utanför kronor, och raderna under en rubrik som säger det
-    (_antalsrubrik; också notens egen rubrik, "Not 2 Medelantal anställda"), till och med blockets första summarad.
-    En antalsrad med värde tar bara med en summarad direkt efter sig: efter den kan lönerna börja. En annan rubrik
-    eller en rad med kronor (KRONOR) avslutar blocket."""
+    "Kvinnor"/"Män" i ett antalsblock, utanför kronor eller direkt efter en antalsrad med större tal, och raderna
+    under en rubrik som säger det (_antalsrubrik; också notens egen rubrik, "Not 2 Medelantal anställda"), till och
+    med blockets första summarad. En antalsrad med värde tar bara med en summarad direkt efter sig: efter den kan
+    lönerna börja. En rubrik utan antal och kronor behåller kronsammanhanget (notens rubrik eller en tidigare
+    kronrubrik). En annan antalsrubrik eller en rad med kronor (KRONOR) avslutar blocket."""
     rubrik = normalisera_namn(t.get("rubrik") or "")
     ut, i_block, i_kr = set(), _antalsrubrik(rubrik), bool(KRONOR.search(rubrik))
-    i_efter = False  # direkt efter en antalsrad med värde
+    i_efter, antal = False, None  # direkt efter en antalsrad med värde, och den raden
     for r in t["rader"]:
         n = normalisera_namn(r["text"])
         stark = r.get("summaord") == "stark"
         if r["typ"] != "belopp":
             if n:
-                i_block, i_efter, i_kr = _antalsrubrik(n), False, bool(KRONOR.search(n))
+                i_block, i_efter, antal = _antalsrubrik(n), False, None
+                i_kr = i_kr or bool(KRONOR.search(n))
             continue
-        if ANTALORD.search(n) or (KONSRAD.search(n) and (i_block or not i_kr)):
+        ord_ = ANTALORD.search(n)
+        if ord_ or (KONSRAD.search(n) and (i_block or not i_kr or (i_efter and antal and _hogst(r, antal)))):
             ut.add(id(r))
             if stark:
                 i_block = i_efter = False  # "Summa medelantal anställda" avslutar blocket
             else:
                 i_efter = True  # en summarad direkt efter hör till antalen
-            if ANTALORD.search(n):
-                i_kr = False
+            if ord_:
+                antal = r
         elif KRONOR.search(n):
             i_block, i_efter, i_kr = False, False, True
         elif i_block or (i_efter and stark):
