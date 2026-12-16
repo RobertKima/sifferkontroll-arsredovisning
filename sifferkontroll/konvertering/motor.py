@@ -972,6 +972,9 @@ def _rad_ut(r, placering, nr):
     return ut
 
 
+OSAKRA_KOLUMNER = "kolumnerna gick inte att läsa ut säkert"  # issue #97
+
+
 def konvertera(inlast):
     """Inläst årsredovisning (inlasning.Inlast) till ett dokument/1 som dict. Sidorna efter underskrifterna läses
     inte (underskrifter.py)."""
@@ -982,6 +985,7 @@ def konvertera(inlast):
     varningar = []
     for s in inlast.skannade_sidor:
         varningar.append({"sida": s, "text": "Sidan är skannad (bild utan text) och kunde inte läsas av."})
+    osakra_sidor, osakra_varnade = set(inlast.osakra_kolumnsidor), set()
     avsnitt_ut, tnr = [], 0
     for ai, a in enumerate(_dela_i_avsnitt(rader), start=1):
         tabeller, stycken = _gruppera(a)
@@ -998,6 +1002,15 @@ def konvertera(inlast):
                     if c["osaker"]:
                         varningar.append({"sida": ru["sida"], "text": f"Beloppet {c['text']!r} på raden "
                                           f"{ru['text']!r} kunde inte tolkas säkert."})
+            for ru in rad_ut:
+                if ru["sida"] in osakra_sidor and ru.get("celler"):
+                    for c in ru["celler"]:
+                        c.update(varde=None, osaker=True, orsak=OSAKRA_KOLUMNER)
+                    if ru["sida"] not in osakra_varnade:
+                        osakra_varnade.add(ru["sida"])
+                        varningar.append({"sida": ru["sida"], "text": f"Tabellerna på sidan: {OSAKRA_KOLUMNER}. "
+                                          "Tabellraderna står som en textsträng i pdf:en och typsnittets "
+                                          "teckenbredder saknas, så beloppen kontrolleras inte."})
             for r, ru in zip(t["rader"], rad_ut):
                 if any(getattr(f, "forskjuten", False) for f in r.beloppsfalt):
                     varningar.append({"sida": ru["sida"], "text": f"Raden {ru['text']!r} står förskjuten i sidled "
