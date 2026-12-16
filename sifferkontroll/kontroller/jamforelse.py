@@ -48,6 +48,7 @@ from .gemensamt import (annan_enhet_an_tabellen, ar_belopp, belopp_per_rad, cell
                         hopklistrad, hopklistrad_rubrik, jamfor, kolumn_for_ar, kolumnens_ar, omraknat, post,
                         radens_belopp_ar_kronor, ref, rubrikens_antal_ar, rubrikens_ar, tolerans_avrundning)
 from .noter import _ar_del
+from .summor import notens_tabeller
 
 DELAR = {"resultatrakning": "resultaträkning", "balansrakning": "balansräkning"}
 
@@ -81,17 +82,10 @@ def _envardes(ar_rader, i):
 
 
 def _noten_rader(a, t):
-    """Notens beloppsrader med belopp från och med tabellen t: också senare tabeller i samma not. En ny kolumnrubrik
-    mitt i noten ger en tabell utan notnummer (se _ny_tabell), så noten räknas till nästa tabell med notnummer."""
-    tabeller = a["tabeller"]
-    i = next(n for n, x in enumerate(tabeller) if x is t)
-    rader = []
-    for n, u in enumerate(tabeller[i:]):
-        if n and u.get("not"):
-            break
-        rader.extend(x for x in u["rader"] if x["typ"] == "belopp"
-                     and any(c["varde"] is not None or c["osaker"] for c in x.get("celler", [])))
-    return rader
+    """Beloppsrader med belopp i hela noten som tabellen t ingår i, också i de andra tabellerna i noten (en ny
+    kolumnrubrik mitt i noten eller en upprepad notrubrik efter en sidbrytning)."""
+    return [x for u in notens_tabeller(a["tabeller"], t) for x in u["rader"] if x["typ"] == "belopp"
+            and any(c["varde"] is not None or c["osaker"] for c in x.get("celler", []))]
 
 
 def _enda_beloppsrad(fa, ft, fr):

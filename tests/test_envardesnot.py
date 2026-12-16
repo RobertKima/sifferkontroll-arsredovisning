@@ -267,3 +267,27 @@ def test_fjolarets_not_i_tva_tabeller_ger_ingen_gron_summarad(tmp_path):
     s8 = _summarad_s(res, "S8", 1)
     assert not [k for k in s8 if k["status"] == "stammer"], s8
     assert not [k for k in res["kontroller"] if k["kontroll"] == "S8" and "ingen summarad" in (k.get("anmarkning") or "")]
+
+
+# ---------- granskningens fynd: en not med upprepad rubrik efter sidbrytning ----------
+
+RUBRIK = "Not 5 Ställda säkerheter"
+
+
+def test_fjolarets_not_med_upprepad_rubrik_ger_ingen_gron_summarad(tmp_path):
+    """Fjolårets not 5 skrivs om efter sidbrytning (samma notnummer i en ny tabell) och har Summa där."""
+    fjol = _byt(HAN_FJOL, RAD_FJOL, "\n".join([RAD_FJOL, "", RUBRIK, HUVUD,
+                                              _rad(RAD_FJOL, "Summa", "3 000 000", "3 000 000")]))
+    res = _kor(tmp_path, _med_summarad(), fjol)
+    s8 = _summarad_s(res, "S8", 1)
+    assert not [k for k in s8 if k["status"] == "stammer"], s8
+    assert not [k for k in res["kontroller"] if k["kontroll"] == "S8" and "ingen summarad" in (k.get("anmarkning") or "")]
+
+
+def test_rad_utan_text_i_not_med_upprepad_rubrik_ar_en_post(tmp_path):
+    """Årets not 5 fortsätter under upprepad rubrik, och Summa står där. Raden utan text är en post."""
+    rader = "\n".join([RAD_AR, _rad(RAD_AR, "", "500 000", "500 000"), "", RUBRIK, HUVUD,
+                       _rad(RAD_AR, "Summa", "3 500 000", "3 500 000")])
+    res = _kor(tmp_path, _byt(HAN, RAD_AR, rader), HAN_FJOL)
+    assert not [k for k in res["kontroller"] if k["kontroll"] == "S5" and k["status"] == "avviker"
+                and k["avsnittstyp"] == "noter"], [k for k in res["kontroller"] if k["status"] == "avviker"]
