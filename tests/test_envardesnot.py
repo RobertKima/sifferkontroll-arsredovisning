@@ -244,3 +244,26 @@ def test_belopp_omraknat_till_arets_enhet_kallas_beraknat():
     k = dict(S8_AVVIKER, enhetsbyte=True)
     t = rapport._beskriv(k)
     assert "beräknat 1 080 000" in t and "i fjolårets årsredovisning 1 080 000" not in t.split("differens")[0], t
+
+
+# ---------- granskningens fynd: en not som delas i flera tabeller ----------
+
+def test_rad_utan_text_i_not_som_fortsatter_i_ny_tabell_ar_en_post(tmp_path):
+    """Notens första tabell slutar med en rad utan text; en ny kolumnrubrik följer, och Summa står i nästa tabell.
+    Raden är en post, så S5 avviker inte på den."""
+    rader = "\n".join([RAD_AR, _rad(RAD_AR, "", "500 000", "500 000"), HUVUD,
+                       _rad(RAD_AR, "Summa", "3 500 000", "3 500 000")])
+    res = _kor(tmp_path, _byt(HAN, RAD_AR, rader), HAN_FJOL)
+    assert not [k for k in res["kontroller"] if k["kontroll"] == "S5" and k["status"] == "avviker"
+                and k["avsnittstyp"] == "noter"], [k for k in res["kontroller"] if k["status"] == "avviker"]
+
+
+def test_fjolarets_not_i_tva_tabeller_ger_ingen_gron_summarad(tmp_path):
+    """Fjolårets första rad ligger i första tabellen, Summa i den andra. Årets summarad utan text får inte bli grön
+    mot fjolårets första rad."""
+    fjol = _byt(HAN_FJOL, RAD_FJOL, "\n".join([RAD_FJOL, HUVUD, _rad(RAD_FJOL, "Fastighetsinteckningar", "500 000", "500 000"),
+                                              _rad(RAD_FJOL, "Summa", "3 500 000", "3 500 000")]))
+    res = _kor(tmp_path, _med_summarad(), fjol)
+    s8 = _summarad_s(res, "S8", 1)
+    assert not [k for k in s8 if k["status"] == "stammer"], s8
+    assert not [k for k in res["kontroller"] if k["kontroll"] == "S8" and "ingen summarad" in (k.get("anmarkning") or "")]

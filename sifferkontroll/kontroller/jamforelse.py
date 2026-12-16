@@ -69,22 +69,35 @@ def _envardes(ar_rader, i):
     """Index för årets rad som summaraden ar_rader[i] upprepar, eller None (issue #90). Summaraden ska sakna text eller
     heta "Summa ...", och stå direkt under tabellens enda beloppsrad: en envärdesnot med en rad och en summarad
     utan text under. En rad med eget namn under raden, eller en rubrik emellan, gör den inte till en sådan summa."""
-    _, t, r, _ = ar_rader[i]
+    a, t, r, _ = ar_rader[i]
     if not _ensam_summarad(t, r):
         return None
     pos = next(n for n, x in enumerate(t["rader"]) if x is r)
-    if (r.get("summaord") != "stark"
-            and any(x["typ"] == "belopp" for x in t["rader"][pos + 1:])):
-        return None  # en rad utan text med belopp efter sig är en post, inte en summa (som i S5)
+    if r.get("summaord") != "stark" and _noten_rader(a, t)[-1] is not r:
+        return None  # en rad utan text med belopp efter sig i noten är en post, inte en summa (som i S5)
     if pos == 0 or [x for x in t["rader"][:pos] if x["typ"] == "belopp"] != [t["rader"][pos - 1]]:
         return None
     return next((j for j, x in enumerate(ar_rader) if x[2] is t["rader"][pos - 1]), None)
 
 
-def _enda_beloppsrad(ft, fr):
-    """True när fjolårets rad fr är den enda beloppsraden i sin tabell: då har fjolårets not ingen summarad, vare sig
-    under raden eller längre ner."""
-    return [x for x in ft["rader"] if x["typ"] == "belopp"] == [fr]
+def _noten_rader(a, t):
+    """Notens beloppsrader med belopp från och med tabellen t: också senare tabeller i samma not. En ny kolumnrubrik
+    mitt i noten ger en tabell utan notnummer (se _ny_tabell), så noten räknas till nästa tabell med notnummer."""
+    tabeller = a["tabeller"]
+    i = next(n for n, x in enumerate(tabeller) if x is t)
+    rader = []
+    for n, u in enumerate(tabeller[i:]):
+        if n and u.get("not"):
+            break
+        rader.extend(x for x in u["rader"] if x["typ"] == "belopp"
+                     and any(c["varde"] is not None or c["osaker"] for c in x.get("celler", [])))
+    return rader
+
+
+def _enda_beloppsrad(fa, ft, fr):
+    """True när fjolårets rad fr är den enda beloppsraden i hela fjolårets not: då har noten ingen summarad, vare sig
+    under raden, längre ner eller i en senare tabell."""
+    return _noten_rader(fa, ft) == [fr]
 
 
 ENVARDES = ("fjolårets not har ingen summarad; summaraden är lika med raden ovanför och jämförs med den raden i "
@@ -402,7 +415,7 @@ def _jamfor_rader(ar_rader, fg_rader, kol_a, kol_f, tecken_fritt, vad, ut, enh, 
             # Summaraden under notens enda rad finns inte i fjol: jämför den med fjolårets rad (issue #90).
             y = fg_rader[par[j]]
             k_f = None if _hopklistrad(y[0], y[1]) else kol_f(y[1])
-            if k_f is not None and _enda_beloppsrad(y[1], y[2]):
+            if k_f is not None and _enda_beloppsrad(y[0], y[1], y[2]):
                 p = _jamfor_rad(x, k_a, y, k_f, tecken_fritt, vad, enh, beskrivning)
                 if p["status"] != "kan_ej_kontrolleras":
                     p["anmarkning"] = f"{p['anmarkning']}; {ENVARDES}" if p.get("anmarkning") else ENVARDES

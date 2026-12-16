@@ -19,6 +19,14 @@ def kontrollera(dokument):
     for a in dokument["avsnitt"]:
         if a["typ"] != "noter":
             continue
-        for t in a["tabeller"]:
-            ut.extend(kontrollera_tabell(a, t, kontroll="S5", enradig=bool(t.get("not"))))
+        tabeller = a["tabeller"]
+        for n, t in enumerate(tabeller):
+            # Senare tabeller i samma not (tills nästa not börjar) med belopp: summan kan stå där.
+            efter = []
+            for u in tabeller[n + 1:]:
+                if u.get("not"):
+                    break
+                efter.append(u)
+            fortsatter = any(r["typ"] == "belopp" for u in efter for r in u["rader"])
+            ut.extend(kontrollera_tabell(a, t, kontroll="S5", enradig=bool(t.get("not")), fortsatter=fortsatter))
     return ut
