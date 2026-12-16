@@ -85,8 +85,8 @@ def test_testpaketets_kanda_fel_hittas_i_skannade_pdfer(tmp_path, capsys):
     """Hela kedjan via kommandot: båda åren skannade, läsningarna lika."""
     for fil, namn in [("arsredovisning_2026.txt", "ar"), ("fg_arsredovisning_2025.txt", "fjol")]:
         skannad_pdf(text("k2-testpaket", fil), tmp_path / f"{namn}.pdf")
-    # --avlas-fjolar: fjolårets skannade sidor läses bara av när användaren väljer det (issue #42)
-    argv = [str(tmp_path / "ar.pdf"), "--fjolar", str(tmp_path / "fjol.pdf"), "--avlas-fjolar",
+    # fjolårets skannade sidor läses av utan att någon ber om det (issue #94)
+    argv = [str(tmp_path / "ar.pdf"), "--fjolar", str(tmp_path / "fjol.pdf"),
             "--avlasning", str(tmp_path / "avl"),
             "--rapport", str(tmp_path / "rapport.xlsx")]
     assert main(argv) == 5
@@ -215,3 +215,50 @@ def test_olastad_men_skrivskyddad_kopia_ersatts_vid_ny_korning(tmp_path):
     (mapp / s["A"]).write_text("Rubrik | 1 000", encoding="utf-8")
     avlasning.ta_emot(upp, mapp)
     assert (s["sida"], "A") in avlasning.inlamnade(upp, mapp)
+
+
+def _som_verklig_lasare(nr, t):
+    """Läsning B med skrivsätt som verkliga läsare valde olika på de första riktiga skanningarna (issue #94): sidhuvud
+    med | före sidnumret, ett arkivnummer ur marginalen och en signeringsstämpel som egna rader, och rubriken på samma
+    rad som kolumnrubrikerna. Beloppen är desamma. Bolagsnamn, nummer och stämpel är påhittade."""
+    ut = [f"Testbolaget AB | {nr} (9)", "1234567890123", "Transaktion 09222115557123456789 Signerat QA, ZB"]
+    for r in t.splitlines():
+        if r.lstrip().startswith("|") and ut[-1].strip() and "|" not in ut[-1] and len(ut) > 3:
+            ut[-1] = f"{ut[-1]} {r.strip()}"
+        else:
+            ut.append(r)
+    return "\n".join(ut)
+
+
+def test_skrivsatten_ger_samma_dokument(tmp_path):
+    """Två läsningar som skrivit samma sak på olika sätt ger inga osäkra belopp och samma kontroller."""
+    (tmp_path / "lika").mkdir()
+    (tmp_path / "olika").mkdir()
+    lika = _avlast("HAN-REN", "arsredovisning_2026.txt", tmp_path / "lika")
+    olika = _avlast("HAN-REN", "arsredovisning_2026.txt", tmp_path / "olika", _som_verklig_lasare)
+    assert olika["avlasning"]["osakra"] == 0 and olika["avlasning"]["belopp"] == lika["avlasning"]["belopp"]
+    assert _status(kontroller.kor(olika)) == _status(kontroller.kor(lika))
+
+
+def test_utan_normaliseringen_blir_beloppen_osakra(tmp_path, monkeypatch):
+    """Testet ovan prövar något: utan normaliseringen ger skrivsätten osäkra belopp, som på pilotens filer."""
+    monkeypatch.setattr(avlasning, "normalisera", lambda t: t.splitlines())
+    dok = _avlast("HAN-REN", "arsredovisning_2026.txt", tmp_path, _som_verklig_lasare)
+    assert dok["avlasning"]["osakra"] > 0
+
+
+@pytest.mark.parametrize("rad, ut", [
+    ("Bolaget AB | 4 (18)", ["Bolaget AB    4 (18)"]),
+    ("Bolaget AB | Sida 4 / 18", ["Bolaget AB    Sida 4 / 18"]),
+    ("Antal anställda | 12 | 11", ["Antal anställda | 12 | 11"]),
+    ("Antal anställda | 12", ["Antal anställda | 12"]),
+    ("1234567890123", []),
+    ("Transaktion 09222115557123456789 Signerat QA, ZB", []),
+    ("Summa | 1234567890 |", ["Summa | 1234567890 |"]),
+    ("Resultaträkning | Not | 2025-07-01 -2026-06-30 | 2024-07-01 -2025-06-30",
+     ["Resultaträkning", "| Not | 2025-07-01 -2026-06-30 | 2024-07-01 -2025-06-30"]),
+    ("Flerårsöversikt (tkr) | 2025 | 2024 | 2023", ["Flerårsöversikt (tkr)", "| 2025 | 2024 | 2023"]),
+    ("Nettoomsättning | 1 | 2025 | 2024", ["Nettoomsättning | 1 | 2025 | 2024"]),
+])
+def test_normalisera(rad, ut):
+    assert avlasning.normalisera(rad) == ut

@@ -174,8 +174,10 @@ Mätt på main efter 0.4.14:
   1 435 av 1 605 avprickade och 36 avvikelser.
 - Mutationsspärren på samma bank: av 3 068 avprickade belopp ger 7 inget larm när beloppet ändras med 100, och 47
   när det ändras med 3.
-- Ingen verklig fil i banken har skannade sidor. Avläsningen av skannade sidor är alltså fortfarande bara prövad
-  med genererade sidbilder.
+- Avläsningen är prövad på tre verkliga skannade fjolårsfiler från piloten (issue #94, 2026-12-16): efter rättningarna
+  lästes alla belopp lika i båda läsningarna, och summorna i de avlästa filerna stämmer. Utfall, fel och det som
+  återstår: [docs/avlasning-verkliga-skanningar.md](docs/avlasning-verkliga-skanningar.md). En av bankens
+  fjolårsfiler är skannad; regressionen har inga läsningar av den, så S8 uteblir där som förut.
 
 Öppna issues:
 
