@@ -1,6 +1,6 @@
 # Plan: Sifferkontroll för årsredovisningar
 
-Status: pilot pågår, uppdaterad 2026-12-16 (version 0.4.17). Fas 1 och 2 klara, fas 3 pågår (se avsnitt 8). Pilotens
+Status: pilot pågår, uppdaterad 2026-12-16 (version 0.4.18). Fas 1 och 2 klara, fas 3 pågår (se avsnitt 8). Pilotens
 kravspecifikation (2026-12-15) är införd som kriterier för pilotversionen (avsnitt 2.1). Ägare: Robert Klima (Accru
 Partners). Pilot: About Value och Grissle.
 
@@ -220,12 +220,21 @@ Varje portad fil får en rad överst om varifrån den kommer (fil och version), 
 | 2 | S3–S8 + Excel-rapport + plugin med ett kommando | Klar 2026-12-08 (bara påhittade testfiler; testpaketets alla kända fel hittas) |
 | 2b | Skannade pdf:er: sidbilder, två oberoende avläsningar, jämförelse i kod | Klar 2026-12-08 (prövat med genererade sidbilder och läsningar ur facit; Claudes avläsning av riktiga skanningar är inte prövad) |
 | 2c | Varianter för programmen och signeringsverktygen i systemkartläggningen | Klar 2026-12-08 (0.3.1; generiska varianter, inte riktiga pdf:er från programmen) |
-| 3 | Pilot hos About Value och Grissle, S9 till S11, rättningar | Pågår v. 51–52. Version 0.4.14 (2026-12-11) är ute hos piloten; 0.4.15 till 0.4.17 (2026-12-16) är klara men inte utskickade. Läget står i avsnitt 8.1, historiken per version i [docs/versionshistorik.md](docs/versionshistorik.md) |
+| 3 | Pilot hos About Value och Grissle, S9 till S11, rättningar | Pågår v. 51–52. Version 0.4.14 (2026-12-11) är ute hos piloten; 0.4.15 till 0.4.18 (2026-12-16) är klara men inte utskickade. Läget står i avsnitt 8.1, historiken per version i [docs/versionshistorik.md](docs/versionshistorik.md) |
 | 3b | Pilotversionen enligt avsnitt 2.1: G1/G3 för skannade fjolårsfiler och kända falsklarm rättade | V. 52. G1, G3 och #89 till #92 finns i 0.4.15, falsklarmen #95 till #97 och #106 är rättade i 0.4.16. Nästa steg är att piloten kör om och tar ställning till mål 5 |
 | 4 | Utökad testgrupp (Henrik), skannade pdf:er från Bolagsverket i skarp miljö | Första materialet kom 2026-12-15 (avsnitt 8.1). Testgruppen igång kring årsskiftet; realistiskt före jul är att byråerna är utsedda |
 | 5 | Bred utrullning till byråerna; separat beslut om tjänst med databas | Efter årsskiftet |
 
 ### 8.1 Läge 2026-12-16
+
+Mätt på 0.4.18 (2026-12-16): testsviten 2501 godkända, 1 överhoppad. Testbanken, 18 filer: 3 122 av 3 411 belopp
+avprickade och 40 avvikelser, alla 18 filer lika med facit 0.4.16. Fas 4-banken, 16 filer: 1 617 av 1 787 belopp
+avprickade och 6 avvikelser, alla 16 lika med facit 0.4.16, och de 5 bedömda verkliga felen är kvar. Rapporterna
+är också jämförda i sin helhet mot 0.4.17: två filer ändrades i innehållet med oförändrade belopp och status, båda
+granskade mot sidan i pdf:en. S1 väljer nu rätt rader för en summa över en delsumma utan rubrik (en bankfil), och S13
+prövar summaraden i not 6 mot resultaträkningens rad (två nya kontroller som stämmer, en bankfil). Facit 0.4.18 är
+skrivet för båda bankerna. Skuldnoten med bruttorad och avdragsrad (#93) och beslutsraden finns inte i någon bankfil
+och är prövade bara av enhetstester. Mutationsspärren är inte omkörd på 0.4.18 (senast mätt på 0.4.16).
 
 Mätt på 0.4.16 (2026-12-16): testsviten 2477 godkända, 1 överhoppad. Testbanken och mutationsspärren är oförändrade
 mot 0.4.15, alla 18 filer lika med facit, och facit 0.4.16 är skrivet. Fas 4-gruppens textfiler i `testbank-fas4/`:
@@ -289,13 +298,13 @@ utanför testbanken (`inkommande/`, aldrig i git):
 | #89, #90 Summarader i noter (S5, S8) | Rättat i 0.4.15. Väntar på att pilotens fil körs om |
 | #91 Omklassificeringar mot varandra | S12 i 0.4.15, inga falsklarm i testbanken. Väntar på att pilotens fil körs om |
 | #92 Delbelopp i noter syns som prövade (S4) | S13 i 0.4.15: delen prövas mot att den inte är större än posten och förblir grå med skälet |
-| #93 S8-text och skuldnoter | Texten rättad i 0.4.15. Pilotens fil kom 2026-12-16: Not 8 ger inget falsklarm i 0.4.17. Noten Skulder som avser flera poster med brutto, avdrag (Förutbetalda låneomkostnader) och summarad gav fem falska avvikelser och fyra grå; rättat efter 0.4.17 (summaraden mot balansraden, bruttot mot texten). Väntar på version och pilotens omkörning |
+| #93 S8-text och skuldnoter | Texten rättad i 0.4.15. Pilotens fil kom 2026-12-16: Not 8 ger inget falsklarm i 0.4.17. Noten Skulder som avser flera poster med brutto, avdrag (Förutbetalda låneomkostnader) och summarad gav fem falska avvikelser och fyra grå; rättat i 0.4.18 (summaraden mot balansraden, bruttot mot texten). Väntar på version och pilotens omkörning |
 | #94 Skannade fjolårsfiler (G1, G3) | Rättat i 0.4.15 och prövat på pilotens tre skannade fjolårsfiler. Väntar på pilotens omkörning |
 | #95, #96, #97, #106 Falsklarm i fas 4-materialet | Rättade i 0.4.16. #106 är inte prövad på de skannade filerna där felet syntes |
 | #110 Grått i stället för rött när ena enheten är ärvd (S3, S7) | Punkt 3 ur #106. Inte påbörjad |
-| Pilotfynd 2026-12-16, inget issue än: delsumma prövad mot en rad för mycket (S1) | En delsumma i resultaträkningen som var 1 kr fel i jämförelseåret gav differensen 4 999 och följdfelet -5 000 på summan under. Rättat efter 0.4.17: vid lika väljs raderna under närmaste rubrik. Kvar på pilotens fil: 1 kr på delsumman, som är en verklig differens i utkastet. Fjolårsfilen (14 skannade sidor) är inte avläst här. Väntar på version och pilotens omkörning |
-| Pilotfynd 2026-12-16, inget issue än: beslutsraden som belopp | "Årsredovisningen beslutades 2026-  -" i ett utkast lästes som en rad med beloppet 0 i sista noten. Rättat efter 0.4.17: raden hör till underskrifterna. Väntar på version och pilotens omkörning |
-| Pilotens önskemål 2026-12-14: skulder senare än fem år inte större än balansräkningen (S13) | Delnot med avdragsrad (Förutbetalda låneomkostnader) prövades inte alls. Efter 0.4.17 prövas notens summarad mot posten; delen före avdraget prövas inte. Räntor från koncernföretag prövades redan. Väntar på version och pilotens omkörning |
+| Pilotfynd 2026-12-16, inget issue än: delsumma prövad mot en rad för mycket (S1) | En delsumma i resultaträkningen som var 1 kr fel i jämförelseåret gav differensen 4 999 och följdfelet -5 000 på summan under. Rättat i 0.4.18: vid lika väljs raderna under närmaste rubrik. Kvar på pilotens fil: 1 kr på delsumman, som är en verklig differens i utkastet. Fjolårsfilen (14 skannade sidor) är inte avläst här. Väntar på version och pilotens omkörning |
+| Pilotfynd 2026-12-16, inget issue än: beslutsraden som belopp | "Årsredovisningen beslutades 2026-  -" i ett utkast lästes som en rad med beloppet 0 i sista noten. Rättat i 0.4.18: raden hör till underskrifterna. Väntar på version och pilotens omkörning |
+| Pilotens önskemål 2026-12-14: skulder senare än fem år inte större än balansräkningen (S13) | Delnot med avdragsrad (Förutbetalda låneomkostnader) prövades inte alls. Sedan 0.4.18 prövas notens summarad mot posten; delen före avdraget prövas inte. Räntor från koncernföretag prövades redan. Väntar på version och pilotens omkörning |
 
 Mål 5 i avsnitt 2 är inte nått: piloten har inte godkänt verktyget för en större testgrupp.
 
