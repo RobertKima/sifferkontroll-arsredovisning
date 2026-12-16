@@ -89,7 +89,10 @@ REDOVISAT = re.compile(r"^(?:summa )?(?:redovisat|bokfört) värde(?: vid (?:år
                        r"(?:slut|utgång))?$")
 # Antal personer, inte kronor (issue #96): "Medelantalet anställda", "Antal anställda", "varav män", "Kvinnor".
 # Inte "Antal aktier": bara antal personer.
-ANTAL = re.compile(r"\bmedelantal|\bantal\b.*\b(?:anställda|personer|årsarbet|heltid)|^(?:varav )?(?:män|kvinnor)\b")
+ANTALORD = re.compile(r"\bmedelantal|\bantal\b.*\b(?:anställda|personer|årsarbet|heltid)")
+# "Kvinnor"/"Män" är antal personer bara i ett antalsblock; under en kronrubrik är de kronor.
+KONSRAD = re.compile(r"^(?:varav )?(?:män|kvinnor)\b")
+ANTAL = re.compile(ANTALORD.pattern + "|" + KONSRAD.pattern)
 # En rad med kronor avslutar ett block med antal: löner, sociala avgifter och pensionskostnader.
 KRONOR = re.compile(r"lön|ersättning|arvode|social|pension|kostnad|avgift|skatt")
 ANTAL_SKAL = "antal anställda, jämförs inte med resultaträkningen"
@@ -103,25 +106,38 @@ def _antalsrubrik(text):
 
 
 def _antalsrader(t):
-    """id för tabellens rader som är antal personer (issue #96): rader som själva säger det (ANTAL, utan kronor), och
-    raderna under en rubrik som säger det (_antalsrubrik; också notens egen rubrik, "Not 2 Medelantal anställda"),
-    till och med blockets första summarad. En annan rubrik eller en rad med kronor (KRONOR) avslutar blocket."""
-    ut, i_block = set(), _antalsrubrik(t.get("rubrik"))
+    """id för tabellens rader som är antal personer (issue #96): rader som själva säger det (ANTALORD, utan kronor),
+    "Kvinnor"/"Män" i ett antalsblock eller utanför kronor, och raderna under en rubrik som säger det
+    (_antalsrubrik; också notens egen rubrik, "Not 2 Medelantal anställda"), till och med blockets första summarad.
+    En antalsrad med värde tar bara med en summarad direkt efter sig: efter den kan lönerna börja. En annan rubrik
+    eller en rad med kronor (KRONOR) avslutar blocket."""
+    rubrik = normalisera_namn(t.get("rubrik") or "")
+    ut, i_block, i_kr = set(), _antalsrubrik(rubrik), bool(KRONOR.search(rubrik))
+    i_efter = False  # direkt efter en antalsrad med värde
     for r in t["rader"]:
         n = normalisera_namn(r["text"])
+        stark = r.get("summaord") == "stark"
         if r["typ"] != "belopp":
             if n:
-                i_block = _antalsrubrik(n)
+                i_block, i_efter, i_kr = _antalsrubrik(n), False, bool(KRONOR.search(n))
             continue
-        if KRONOR.search(n):
-            i_block = False
-        elif ANTAL.search(n):
+        if ANTALORD.search(n) or (KONSRAD.search(n) and (i_block or not i_kr)):
             ut.add(id(r))
-            i_block = r.get("summaord") != "stark"  # "Summa medelantal anställda" avslutar blocket
-        elif i_block:
+            if stark:
+                i_block = i_efter = False  # "Summa medelantal anställda" avslutar blocket
+            else:
+                i_efter = True  # en summarad direkt efter hör till antalen
+            if ANTALORD.search(n):
+                i_kr = False
+        elif KRONOR.search(n):
+            i_block, i_efter, i_kr = False, False, True
+        elif i_block or (i_efter and stark):
             ut.add(id(r))
-            if r.get("summaord") == "stark":
+            if stark:
                 i_block = False
+            i_efter = False
+        else:
+            i_efter = False
     return ut
 
 

@@ -200,3 +200,32 @@ def test_varav_man_ar_fortfarande_en_del_for_s8():
     from sifferkontroll.kontroller.noter import _ar_del, _ar_kronedel
     assert _ar_del("varav män", "Personalkostnader")
     assert not _ar_kronedel("varav män", "Personalkostnader")
+
+
+def test_antalsrad_utan_rubrik_foljd_av_loner_ar_inte_antal(tmp_path):
+    """En antalsrad med belopp tar bara med sig en summarad direkt efter sig: raderna med kronor efter den prövas."""
+    rader = [("Medelantalet anställda", "5", "4"), ("Styrelse och verkställande direktör", "4 800 000", "4 600 000"),
+             ("Övriga anställda", "1 701 000", "1 649 000"), ("Summa", "6 501 000", "6 249 000")]
+    _, res = _kor(tmp_path, _bolag(rader))
+    assert [k["status"] for k in _s4_not2(res)] == ["stammer", "stammer"], _s4_not2(res)
+
+
+
+
+def test_antalsrad_utan_rubrik_med_fel_summa_avviker(tmp_path):
+    rader = [("Medelantalet anställda", "5", "4"), ("Styrelse och verkställande direktör", "4 800 000", "4 600 000"),
+             ("Övriga anställda", "1 701 000", "1 649 000"), ("Summa", "6 601 000", "6 249 000")]
+    _, res = _kor(tmp_path, _bolag(rader))
+    assert [k["status"] for k in _s4_not2(res)] == ["avviker", "stammer"], _s4_not2(res)
+
+
+
+
+def test_kvinnor_och_man_under_kronrubrik_ar_kronor(tmp_path):
+    """"Kvinnor" och "Män" under en rubrik om löner är kronor: Summa prövas mot Personalkostnader."""
+    rader = [("Kvinnor", "3 000 000", "2 900 000"), ("Män", "3 501 000", "3 349 000"),
+             ("Summa", "6 501 000", "6 249 000")]
+    dok, res = _kor(tmp_path, _bolag(rader, rubrik="Not 2 Löner och andra ersättningar"))
+    assert [k["status"] for k in _s4_not2(res)] == ["stammer", "stammer"], _s4_not2(res)
+    for c in _belopp(dok, res, "Kvinnor"):
+        assert c.get("orsaker", [])[:1] != [ANTAL_SKAL], c
