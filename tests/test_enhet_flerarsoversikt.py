@@ -165,3 +165,28 @@ def test_enhetsfalt_i_en_rad_i_resultatrakningen_slaar_inte_ut_inledningens_tkr(
     t = _byt(t, "Rörelseresultat", "Resultat per aktie                         kr           2,35\nRörelseresultat")
     dok = _dok(t, "text", tmp_path)
     assert dok["enhet"] == "tkr"
+
+
+def _rubrik_med_enhet(rubrik_med_aren):
+    """Kronor utan enhetsmening, där räkningarna inte anger någon enhet och flerårsöversiktens rubrik anger tkr
+    ("Flerårsöversikt, belopp i tkr"). Eget kapital-tabellen har kvar "Belopp i kr"."""
+    t = _byt(HAN, INLEDNING, "")
+    for sida in ("=== SIDA 3 ===\nResultaträkning\n", "=== SIDA 4 ===\nBalansräkning\n", BR2):
+        t = _byt(t, sida + "Belopp i kr", sida + " " * len("Belopp i kr"))
+    rad = next(r for r in t.splitlines() if r.startswith("Belopp i tkr"))
+    if rubrik_med_aren:  # rubriken står på kolumnraden med åren
+        return _byt(t, "Flerårsöversikt\n" + rad, "Flerårsöversikt, belopp i tkr" + rad[len("Flerårsöversikt, belopp i tkr"):])
+    return _byt(t, "Flerårsöversikt\n" + rad, "Flerårsöversikt, belopp i tkr\n" + " " * len("Belopp i tkr")
+                + rad[len("Belopp i tkr"):])
+
+
+@pytest.mark.parametrize("rubrik_med_aren", [False, True])
+@pytest.mark.parametrize("format_", ["text", "pdf"])
+def test_flerarsoversiktens_rubrik_med_enhet_blir_inte_dokumentets_enhet(format_, rubrik_med_aren, tmp_path):
+    """Enheten i flerårsöversiktens rubrik gäller flerårsöversikten (källa `avsnitt` eller `tabell`), inte dokumentet,
+    också när räkningarna inte anger någon egen enhet (granskningen av #109)."""
+    dok = _dok(_rubrik_med_enhet(rubrik_med_aren), format_, tmp_path)
+    assert dok["enhet"] == "kr"
+    flerar = _tabeller(dok, "flerarsoversikt")
+    assert flerar and all(x["enhet"] == "tkr" and x["enhet_kalla"] != "dokument" for x in flerar)
+    assert _avviker(kontroller.kor(dok)) == []
