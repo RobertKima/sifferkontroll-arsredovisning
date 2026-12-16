@@ -253,6 +253,24 @@ def test_delnot_om_sakerheter_provas_aldrig(tmp_path):
     assert _s13(res, "7") == []
 
 
+def test_forfallotrappa_provar_inte_summan_mot_posten(tmp_path):
+    """Leasingåtaganden delade efter förfallotid: varje del är mindre än årskostnaden, men Summa gäller flera år och
+    kan vara större än posten. Summaraden prövas inte, delarna prövas som förut."""
+    t = _med_not(RANTEKOSTNADER, [("Förfaller inom ett år", "40 000", "40 000"),
+                                  ("Förfaller senare än ett år men inom fem år", "50 000", "50 000"),
+                                  ("Förfaller senare än fem år", "30 000", "30 000"),
+                                  ("Summa", "120 000", "120 000")], rubrik="Avtal")
+    _, res = _kor(tmp_path, t)
+    assert not [k for k in _s13(res, "7") if k["status"] == "avviker"]
+    assert not [k for k in _s13(res, "7") if k["text"].startswith("Not 7: Summa")]
+
+
+def test_leasingnot_provas_inte(tmp_path):
+    t = _med_not(RANTEKOSTNADER, [("Förfaller inom ett år", "400 000", "400 000")], rubrik="Leasingavtal")
+    _, res = _kor(tmp_path, t)
+    assert _s13(res, "7") == []
+
+
 def test_koncernbidrag_ar_ingen_del(tmp_path):
     """Verkligt mönster: "Bokslutsdispositioner  10" med noten "Erhållet koncernbidrag" och Summa. Posten är ett
     nettobelopp (koncernbidrag och periodiseringsfonder), och koncernbidraget kan vara större än det."""

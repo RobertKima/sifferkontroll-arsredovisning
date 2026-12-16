@@ -46,7 +46,9 @@ from .gemensamt import cell, kolumn_for_ar, post, ref
 
 RAKNINGAR = {"resultatrakning": "resultaträkningen", "balansrakning": "balansräkningen"}
 ANNAT_AN_POSTEN = re.compile(r"säkerhet|eventualförpliktelse|ansvarsförbindelse|checkräkningskredit|beviljad kredit"
-                             r"|kreditram|kreditlimit|verkligt värde|taxeringsvärde|\bpant")
+                             r"|kreditram|kreditlimit|verkligt värde|taxeringsvärde|\bpant"
+                             r"|leasing|hyresavtal|hyreskontrakt|åtagande|framtida (?:minimi)?(?:avgifter|hyror)")
+FORFALLER_INOM = re.compile(r"\b(?:förfaller|ska betalas|skall betalas)\b.*\binom\b")
 KONCERNBIDRAG = re.compile(r"koncernbidrag")
 EJ_AVPRICKAD = "delen är bara prövad mot att den inte är större än posten; det visar inte att beloppet är rätt"
 
@@ -89,6 +91,8 @@ def _delnot(tabeller, poster):
     namngivna = [r for r in belopp if not summarad(r) and id(r) not in kandidater]
     if not namngivna or not all(ar_del(r) for r in namngivna):
         return []
+    if sum(bool(FORFALLER_INOM.search(normalisera_namn(r["text"]))) for r in namngivna) > 1:
+        return namngivna  # en förfallotrappa (till exempel leasingavgifter): Summa gäller flera år och är ingen del
     return [r for r in belopp if r in namngivna or summarad(r)]
 
 
