@@ -19,6 +19,8 @@ Inga nya bibliotek: TrueType-tabellerna läses med struct.
 
 Användning i kedjan: oppna(path) i stället för PdfReader(path). lagningar(reader) säger vad som lagades.
 """
+import functools
+import importlib
 import logging
 import re
 import struct
@@ -929,13 +931,25 @@ def _teckenbredder(font):
     return None
 
 
+@functools.lru_cache(maxsize=1)
+def _standardtabell():
+    """pypdf:s tabell över standardtypsnittens bredder, eller None när den här pypdf-versionen saknar den. Modulen är
+    privat och har bytt namn (core_fontmetrics i 6.1-6.4, core_font_metrics senare), och pypdf 4 och 5 har ingen."""
+    for modul in ("pypdf._codecs.core_font_metrics", "pypdf._codecs.core_fontmetrics"):
+        try:
+            return importlib.import_module(modul).CORE_FONT_METRICS
+        except (ImportError, AttributeError):
+            continue
+    return None
+
+
 def _standardbredder(namn):
     """Bredderna för ett av de 14 standardtypsnitten (Helvetica, Times-Roman ...), som en pdf får lämna utan
-    /Widths. Ur pypdf:s tabeller, med WinAnsi som kodning (issue #97). None för andra typsnitt."""
+    /Widths. Ur pypdf:s tabeller, med WinAnsi som kodning (issue #97). None för andra typsnitt och när pypdf saknar
+    tabellerna (_standardtabell)."""
     try:
-        from pypdf._codecs.core_font_metrics import CORE_FONT_METRICS
-        matt = CORE_FONT_METRICS[namn].character_widths
-    except Exception:
+        matt = _standardtabell()[namn].character_widths
+    except (TypeError, KeyError, AttributeError):
         return None
     standard = matt.get("default")
 
@@ -945,6 +959,18 @@ def _standardbredder(namn):
         except UnicodeDecodeError:
             return standard
     return bredd, 1, 32
+
+
+def _bredder_okanda(font):
+    """True när bredderna saknas för att den här pypdf-versionen saknar standardtabellen, inte för att typsnittet
+    är ett som inte går att läsa: ett Type1-typsnitt utan /Widths och med en kodning som _teckenbredder godtar.
+    Sidan ska då inte räknas som osäker, för det vet vi inte (ett tabellfel som aldrig syns är bättre än grå belopp
+    på sidor som lästes rätt förut)."""
+    if font is None or _standardtabell() is not None:
+        return False
+    font = font.get_object()
+    return (font.get("/Subtype") == "/Type1" and font.get("/Widths") is None
+            and font.get("/Encoding") in (None, "/WinAnsiEncoding", "/StandardEncoding"))
 
 
 def _strangens_byte(v):
@@ -1110,7 +1136,11 @@ def _tj_delar(matris, lage, fonter):
 
 STRANGLUCKA = 1.0  # em: ett glapp så brett eller bredare mellan två tecken i samma textsträng skiljer två fält
 STRANGLUCKA_MELLANSLAG = 2  # så många mellanslag i rad skiljer också två fält, hur smala de än är
-RADSTRANG = re.compile(rb"[^ ] {2,}[-(]?\d")  # en tabellrad: text, minst två mellanslag och ett tal
+RADSTRANG = re.compile(rb" {2,}")  # det som skiljer två fält i en sträng: minst två mellanslag i rad
+BELOPPSFALT = re.compile(rb"[-(\x96\x97]?\d[\d .,\xa0]*\)?")  # ett fält som är ett tal: "-12", "(345)", "50 000"
+
+
+TUSENTAL = re.compile(rb"[-(\x96\x97]?\d{1,3}(?:[ \xa0]\d{3})+\)?")  # ett belopp med tusentalsavgränsning
 
 
 def _blanka_koder(font, steg):
@@ -1213,12 +1243,29 @@ def _strangens_falt(matris, lage, fonter):
 
 
 def _ser_ut_som_tabellrad(matris):
-    """True när en textvisning ser ut att ha flera kolumner: en sträng med text, minst två mellanslag och ett tal
-    (RADSTRANG), eller en TJ med en förskjutning på minst STOR_FORSKJUTNING mellan två strängar."""
-    if any(not isinstance(v, (int, float)) and RADSTRANG.search(_strangens_byte(v)) for v in matris):
-        return True
-    return any(isinstance(v, (int, float)) and not isinstance(v, bool) and -float(v) >= STOR_FORSKJUTNING
-               and 0 < i < len(matris) - 1 for i, v in enumerate(matris))
+    """True när en textvisning ser ut att ha beloppskolumner (issue #97): minst två fält som är tal, eller ett belopp
+    med tusentalsavgränsning ("1 795 000"), med minst två mellanslag (RADSTRANG) eller en förskjutning på minst
+    STOR_FORSKJUTNING mellan fälten. Rader som "Org.nr  556677-8899" eller "Sida  3" i en sidfot har inga belopp och
+    räknas inte; annars skulle en enda sådan rad göra alla tabeller på sidan osäkra."""
+    text = b""
+    for v in matris:
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            if -float(v) >= STOR_FORSKJUTNING and text:
+                text += b"  "
+            continue
+        text += _strangens_byte(v).replace(b"\x00", b"")
+    falt = [f.strip() for f in RADSTRANG.split(text)]
+    tal = [f for f in falt[1:] if f and BELOPPSFALT.fullmatch(f)]
+    return len(tal) >= 2 or any(TUSENTAL.fullmatch(f) for f in tal)
+
+
+def _osaker_visning(matris, bredd, lage, fonter):
+    """True när en textvisning ser ut som en tabellrad (_ser_ut_som_tabellrad) men bredderna saknas, så att
+    kolumnerna inte går att läsa ut säkert. Inte när bredderna saknas för att pypdf saknar standardtabellen."""
+    namn = lage[b"Tf"][0] if lage[b"Tf"] is not None else None
+    if bredd is not None or namn is None or _bredder_okanda(fonter.get(namn)):
+        return False
+    return _ser_ut_som_tabellrad(matris)
 
 
 def _dela_strangrader(sida, ops=None):
@@ -1298,17 +1345,19 @@ def _dela_strangrader(sida, ops=None):
                     elif x in (b"T*", b"'", b'"'):
                         tlm = tm = _mult6([1, 0, 0, 1, 0, -inre[b"TL"]], tlm)
                         tm = None if x != b"T*" else tm  # ' och " visar text: läget efter dem räknas inte
+                        if x != b"T*" and o and not isinstance(o[-1], (int, float)):
+                            osaker = osaker or _osaker_visning([o[-1]], _strangens_falt([o[-1]], inre, fonter)[1],
+                                                               inre, fonter)
                     elif x in (b"q", b"Q", b"cm"):
                         break  # ogiltigt i ett textobjekt: rör inte resten av det
                     elif x in (b"Tj", b"TJ") and o:
                         matris = o[0] if x == b"TJ" else [o[0]]
                         if x == b"TJ" and not isinstance(matris, list):
                             break
+                        falt, bredd = _strangens_falt(matris, inre, fonter)
+                        osaker = osaker or _osaker_visning(matris, bredd, inre, fonter)
                         if tm is None:
                             continue
-                        falt, bredd = _strangens_falt(matris, inre, fonter)
-                        if bredd is None and inre[b"Tf"] is not None and _ser_ut_som_tabellrad(matris):
-                            osaker = True
                         nasta = next((y for _, y in ops[k + 1:j] if y in placering or y in (b"Tj", b"TJ")), None)
                         relativ = any(y in placering[1:] for _, y in ops[k + 1:j])
                         if falt and (not relativ or nasta in placering):

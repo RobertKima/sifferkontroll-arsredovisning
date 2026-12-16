@@ -92,7 +92,8 @@ def las_pdf(path: Path) -> Inlast:
         skannade = []
     sidor, lag, huvuden = _rensa(sidor, [besk] if besk else [])
     return Inlast(str(path), "pdf", sidor, lag, skannade, huvuden,
-                  osakra_kolumnsidor=list(pdftext.lagningar(reader).get("osakra_kolumner", [])))
+                  osakra_kolumnsidor=[nr for nr in pdftext.lagningar(reader).get("osakra_kolumner", [])
+                                      if nr not in skannade])  # en skannad sidas textlager används inte
 
 
 def _cellvarde(c):

@@ -268,3 +268,66 @@ def test_textsida_utan_tabellrader_blir_inte_osaker(tmp_path):
     for t, osaker in ((b"Styrelsen och verkst\xe4llande direkt\xf6ren  avger", False), (b"Not 2", False),
                       (b"Inventarier  1 795 000", True)):
         assert pdftext._dela_strangrader(sida, ops + [([ByteStringObject(t)], b"Tj"), ([], b"ET")]) == (False, osaker)
+
+
+def _sida_utan_bredder():
+    from pypdf.generic import DictionaryObject, NameObject
+
+    font = DictionaryObject({NameObject("/Type"): NameObject("/Font"), NameObject("/Subtype"): NameObject("/Type1"),
+                             NameObject("/BaseFont"): NameObject("/ABCDEF+Okand")})
+
+    class Sida(dict):
+        pass
+    return Sida({"/Resources": DictionaryObject({NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})})})
+
+
+@pytest.mark.parametrize("t", [b"Org.nr  556677-8899", b"Not  12", b"Sida  3"])
+def test_en_rad_utan_belopp_gor_inte_sidans_tabeller_osakra(t):
+    """Granskningen av #108: en sidfot eller notreferens med två mellanslag och en siffra är ingen tabellrad."""
+    from pypdf.generic import ByteStringObject, NameObject
+
+    ops = [([], b"BT"), ([NameObject("/F1"), 10], b"Tf"), ([1, 0, 0, 1, 40, 700], b"Tm"),
+           ([ByteStringObject(t)], b"Tj"), ([], b"ET")]
+    assert pdftext._dela_strangrader(_sida_utan_bredder(), ops) == (False, False)
+
+
+def test_osaker_ocksa_nar_raden_inte_ar_forst_i_textobjektet_eller_visas_med_apostrof():
+    """Granskningen av #108: kontrollen görs för varje textvisande operator, före kontrollen av läget."""
+    from pypdf.generic import ByteStringObject, NameObject
+
+    inledning = [([], b"BT"), ([NameObject("/F1"), 10], b"Tf"), ([1, 0, 0, 1, 40, 700], b"Tm"),
+                 ([ByteStringObject(b"Vid \xe5rets slut")], b"Tj")]
+    rad = [ByteStringObject(b"  50 000      30 000")]
+    for op in (b"Tj", b"'"):
+        ops = inledning + [(rad, op), ([], b"ET")]
+        assert pdftext._dela_strangrader(_sida_utan_bredder(), ops) == (False, True), op
+
+
+def test_saknad_standardtabell_i_pypdf_ger_inte_osakra_kolumner(monkeypatch):
+    """Granskningen av #108: en pypdf utan tabellen över standardtypsnittens bredder (pypdf 4 och 5, eller en annan
+    version av den privata modulen) betyder att vi inte vet bredderna, inte att de saknas: sidan blir inte grå."""
+    from pypdf.generic import ByteStringObject, DictionaryObject, NameObject
+
+    font = DictionaryObject({NameObject("/Type"): NameObject("/Font"), NameObject("/Subtype"): NameObject("/Type1"),
+                             NameObject("/BaseFont"): NameObject("/Helvetica")})
+
+    class Sida(dict):
+        pass
+    sida = Sida({"/Resources": DictionaryObject({NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})})})
+    ops = [([], b"BT"), ([NameObject("/F1"), 10], b"Tf"), ([1, 0, 0, 1, 40, 700], b"Tm"),
+           ([ByteStringObject(b"Inventarier  1 795 000  900 000")], b"Tj"), ([], b"ET")]
+    assert pdftext._standardtabell() is not None  # i den här miljön finns tabellen
+    assert pdftext._dela_strangrader(sida, ops)[1] is False  # standardbredder finns: raden delas, ingen osäkerhet
+    monkeypatch.setattr(pdftext, "_standardtabell", lambda: None)
+    assert pdftext._dela_strangrader(sida, ops) == (False, False)
+
+
+def test_skannade_sidor_ar_inte_osakra_kolumnsidor(monkeypatch, tmp_path):
+    """Granskningen av #108: en skannad sidas dolda textlager används inte, så sidan ska inte markeras."""
+    from sifferkontroll.inlasning import sidklass
+
+    p = _pdf(tmp_path)
+    riktig = pdftext.lagningar
+    monkeypatch.setattr(pdftext, "lagningar", lambda reader: {**riktig(reader), "osakra_kolumner": [1, 2, 3]})
+    monkeypatch.setattr(sidklass, "klassa", lambda *a, **k: {"bildsidor": [2]})
+    assert las(p).osakra_kolumnsidor == [1, 3]
