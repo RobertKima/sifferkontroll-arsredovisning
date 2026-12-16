@@ -78,14 +78,12 @@ def _delnot(tabeller, poster):
     """Raderna som prövas, eller [] när noten inte är en delnot för alla posterna (se modulens beskrivning)."""
     if any(ANNAT_AN_POSTEN.search(normalisera_namn(t.get("rubrik") or "")) for _, t in tabeller):
         return []
-    # rader med antal personer ("varav män") är ingen del av posten (issue #96)
-    belopp = [r for _, t in tabeller for antal in [noter_modul._antalsrader(t)] for r in t["rader"]
-              if r["typ"] == "belopp" and id(r) not in antal]
+    belopp = [r for _, t in tabeller for r in t["rader"] if r["typ"] == "belopp"]
     kandidater = {id(x[2]) for _, _, p, _ in poster for x in noter_modul._summarader(tabeller, p["text"])[1]}
 
     def ar_del(r):
         return not KONCERNBIDRAG.search(normalisera_namn(r["text"])) and \
-            all(noter_modul._ar_del(r["text"], p["text"]) for _, _, p, _ in poster)
+            all(noter_modul._ar_kronedel(r["text"], p["text"]) for _, _, p, _ in poster)
 
     def summarad(r):
         return r.get("summaord") == "stark" or not jamforelsenamn(r["text"])

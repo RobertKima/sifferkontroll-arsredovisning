@@ -173,3 +173,30 @@ def test_s8_varav_kvinnor_ar_en_del_som_forut(tmp_path):
     for fg in ("50 000", "0"):
         res = _kor_s8(tmp_path, _ny_rad(namn="varav kvinnor", fg=fg), HAN_FJOL)
         assert [k["status"] for k in _s8(res, "varav kvinnor")] == ["kan_ej_kontrolleras"], fg
+
+
+def test_rubrik_med_antal_och_kronor_startar_inget_antalsblock(tmp_path):
+    """"Medelantalet anställda samt löner ..." är en not med kronor under rubriken: summan prövas mot RR."""
+    rader = [("Styrelse och verkställande direktör", "4 800 000", "4 600 000"),
+             ("Övriga anställda", "1 701 000", "1 649 000"), ("Summa", "6 501 000", "6 249 000")]
+    rubrik = "Not 2 Medelantalet anställda samt löner, andra ersättningar och sociala kostnader"
+    dok, res = _kor(tmp_path, _bolag(rader, rubrik=rubrik))
+    assert [k["status"] for k in _s4_not2(res)] == ["stammer", "stammer"], _s4_not2(res)
+    for c in _belopp(dok, res, "Summa"):
+        assert c.get("orsaker", [])[:1] != [ANTAL_SKAL], c
+
+
+def test_summarad_med_antal_avslutar_blocket(tmp_path):
+    """En stark "Summa medelantal anställda" avslutar antalsblocket: lönerna efter den är kronor."""
+    rader = [("Män", "3", "2"), ("Kvinnor", "2", "2"), ("Summa medelantal anställda", "5", "4"),
+             ("Styrelse och verkställande direktör", "4 800 000", "4 600 000"),
+             ("Övriga anställda", "1 701 000", "1 649 000"), ("Summa", "6 501 000", "6 249 000")]
+    _, res = _kor(tmp_path, _bolag(rader))
+    assert [k["status"] for k in _s4_not2(res)] == ["stammer", "stammer"], _s4_not2(res)
+
+
+def test_varav_man_ar_fortfarande_en_del_for_s8():
+    """_ar_del delas med S8 (jämförelsen med föregående år, issue #7): "varav män" är där fortfarande en del."""
+    from sifferkontroll.kontroller.noter import _ar_del, _ar_kronedel
+    assert _ar_del("varav män", "Personalkostnader")
+    assert not _ar_kronedel("varav män", "Personalkostnader")

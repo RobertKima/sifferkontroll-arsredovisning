@@ -184,6 +184,13 @@ def _ar_del(text, posttext):
     return bool(DELMANGD.search(n) or (KONCERN.search(n) and not KONCERN.search(normalisera_namn(posttext))))
 
 
+def _ar_kronedel(text, posttext):
+    """Som _ar_del, men "varav män/kvinnor" är antal personer och ingen del av posten (issue #96). Delbeloppen (S13)
+    använder den; S4 hoppar över antalsraderna i _bara_delar. S8 (jämförelsen med föregående år) behåller _ar_del och
+    regeln att en "varav"-rad utan förra året inte kan kontrolleras (issue #7)."""
+    return not ANTAL.search(normalisera_namn(text)) and _ar_del(text, posttext)
+
+
 def _bara_delar(tabeller, kandidater, posttext):
     """True när noten har summarader men alla andra beloppsrader är delar av posten (_ar_del). Rader med antal
     personer ("varav män") räknas inte: de är varken delar av posten eller kronor (issue #96)."""
