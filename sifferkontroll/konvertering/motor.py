@@ -13,6 +13,7 @@ from collections import defaultdict
 from itertools import combinations
 
 from ..belopp import normalisera_namn
+from ..namn import ar_dispositionsrubrik
 from .avsnitt import TABELLDELAR, ar_ort_och_datum, ar_principnot, avsnittstyp, notrubrik
 from .rader import ETIKETT_I_HUVUD, HUVUD_INDRAG, Falt, Rad, ar_kolumnhuvud, tolka_rad
 from .underskrifter import avbryt
@@ -150,7 +151,8 @@ def _ar_rubrikrad(r):
 def _skarva_etiketter(rader):
     """En etikett utan belopp som fortsätter på nästa rad ("Av- och nedskrivningar av materiella och" /
     "immateriella anläggningstillgångar  -120 000  -110 000") blir en rad. Nästa rad ska börja med liten
-    bokstav eller sakna etikett, och båda raderna ska stå direkt efter varandra på samma sida."""
+    bokstav eller sakna etikett, och båda raderna ska stå direkt efter varandra på samma sida. Rubriken
+    "disponeras så att" i resultatdispositionen skarvas inte: den skiljer medlen från dispositionen (issue #95)."""
     ut, i = [], 0
     while i < len(rader):
         a = rader[i]
@@ -159,7 +161,7 @@ def _skarva_etiketter(rader):
                 and b.beloppsfalt and not ar_kolumnhuvud(b)):
             et_a, et_b = a.etikett, b.etikett
             if (len(et_a) < 100 and et_a[-1:] not in ".:" and not avsnittstyp(et_a) and not notrubrik(et_a)
-                    and (not et_b or et_b[:1].islower())):
+                    and not ar_dispositionsrubrik(et_a) and (not et_b or et_b[:1].islower())):
                 etikettfalt = [f for f in b.falt if f.typ not in ("belopp", "not")]
                 start = min([f.start for f in a.falt])
                 nytt = Falt(start, max([f.slut for f in a.falt] + [f.slut for f in etikettfalt]),
@@ -228,6 +230,13 @@ def _mellanrubrik_i_kassaflodet(avsnitt, cur, r):
     ingen löpande text och delar inte tabellen: raderna under den hör till samma delsumma som raderna ovanför."""
     return (avsnitt["typ"] == "kassaflodesanalys" and cur is not None and any(x.beloppsfalt for x in cur["rader"])
             and len(r.etikett) <= 90 and r.etikett[-1:] not in ".;")
+
+
+def _dispositionsrubrik(avsnitt, cur, r):
+    """Rubriken mellan medlen och dispositionen ("Styrelsen föreslår att medlen disponeras enligt följande:") är
+    ingen löpande text och delar inte tabellen: S7 behöver medlen och dispositionen i samma tabell (issue #95)."""
+    return (avsnitt["typ"] == "resultatdisposition" and cur is not None and any(x.beloppsfalt for x in cur["rader"])
+            and ar_dispositionsrubrik(r.etikett))
 
 
 def _fortsatt_huvud(r, huvud):
@@ -410,7 +419,8 @@ def _gruppera(avsnitt):
                 vantande = []
             cur["rader"].append(r)
             continue
-        if _ar_lopande_text(r) and not _mellanrubrik_i_kassaflodet(avsnitt, cur, r):
+        if (_ar_lopande_text(r) and not _mellanrubrik_i_kassaflodet(avsnitt, cur, r)
+                and not _dispositionsrubrik(avsnitt, cur, r)):
             stycken.append(r)
             if cur is not None and any(x.beloppsfalt for x in cur["rader"]) and cur["not"] is None:
                 cur = None

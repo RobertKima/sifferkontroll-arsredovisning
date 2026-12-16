@@ -77,3 +77,15 @@ def _en_bokstav_vid_diakrit(a: str, b: str) -> bool:
 def samma_namn(a: str, b: str) -> bool:
     ka, kb = namnnyckel(a), namnnyckel(b)
     return ka == kb or _en_bokstav_vid_diakrit(ka, kb)
+
+
+# Rubriken i resultatdispositionen som skiljer medlen från hur de disponeras (issue #95): "disponeras så att",
+# "Styrelsen föreslår att medlen disponeras enligt följande:", "Vinstmedlen behandlas så att". Den står på en egen rad
+# utan belopp och slutar med frasen.
+DISPOSITIONSRUBRIK = re.compile(r"(?:^|\s)(?:disponeras|behandlas)(?: så att| enligt följande| på följande sätt)?$")
+
+
+def ar_dispositionsrubrik(text: str) -> bool:
+    """Raden är rubriken mellan medlen och dispositionen ("disponeras så att")."""
+    n = normalisera_namn(text)
+    return len(n.split()) <= 12 and bool(DISPOSITIONSRUBRIK.search(n))
