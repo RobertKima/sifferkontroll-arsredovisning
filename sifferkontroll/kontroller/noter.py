@@ -16,6 +16,14 @@ postens namn, Redovisat värde-raden eller Summa-raden. Flera Utgående-rader ut
 (Medelantal anställda, en text) är ingen specifikation av beloppet och jämförs inte. En not som raden hänvisar till
 men som inte finns kan inte kontrolleras, och det sägs.
 
+**Antal personer** (issue #96). Rader under rubriken "Medelantalet anställda" (och "Medelantal anställda", "Antal
+anställda", "varav män", "Kvinnor") är antal personer, inte kronor, och är aldrig summarader eller delar av posten i
+S4 och S13, också när blocket har en egen Summa- eller Totalt-rad (`_antalsrader`). En rubrik som också nämner löner
+("Medelantalet anställda samt löner ...") öppnar inget block. Har noten bara antal prövas kopplingen till
+Personalkostnader inte, och raderna får skälet "antal anställda, jämförs inte med resultaträkningen". Har den också
+löner och sociala kostnader prövas bara kronbeloppen mot posten. Antalsraderna summeras fortfarande av S5, och S8
+behandlar "varav män" som en del av posten som förut (`_ar_del` är oförändrad).
+
 I resultaträkningen stämmer också samma belopp med omvänt tecken: noter visar ofta kostnader utan minus.
 
 **Delar av posten.** En not vars beloppsrader alla säger att de är en del av posten ("varav ...", "... som avser
@@ -79,6 +87,101 @@ DELMANGD = re.compile(r"^varav\b|\bsom avser\b|\b(?:förfaller|ska betalas|skall
 KONCERN = re.compile(r"\bkoncern")
 REDOVISAT = re.compile(r"^(?:summa )?(?:redovisat|bokfört) värde(?: vid (?:årets|räkenskapsårets|periodens) "
                        r"(?:slut|utgång))?$")
+# Antal personer, inte kronor (issue #96): "Medelantalet anställda", "Antal anställda", "varav män", "Kvinnor".
+# Inte "Antal aktier": bara antal personer.
+ANTALORD = re.compile(r"\bmedelantal|\bantal\b.*\b(?:anställda|personer|årsarbet|heltid)")
+# "Kvinnor"/"Män" är antal personer bara i ett antalsblock; under en kronrubrik är de kronor.
+KONSRAD = re.compile(r"^(?:varav )?(?:män|kvinnor)\b")
+ANTAL = re.compile(ANTALORD.pattern + "|" + KONSRAD.pattern)
+# En rad med kronor avslutar ett block med antal: löner, sociala avgifter och pensionskostnader.
+KRONOR = re.compile(r"lön|ersättning|arvode|social|pension|kostnad|avgift|skatt")
+ANTAL_SKAL = "antal anställda, jämförs inte med resultaträkningen"
+
+
+def _antalsrubrik(text):
+    """Säger rubriken att raderna under den är antal personer? Inte när den också nämner kronor ("Medelantalet
+    anställda samt löner, andra ersättningar och sociala kostnader"): då står lönerna under den."""
+    n = normalisera_namn(text or "")
+    return bool(ANTAL.search(n)) and not KRONOR.search(n)
+
+
+def _ar_delar_av_antal(kedja, antal, enhet):
+    """Är de på varandra följande raderna "Kvinnor"/"Män" (kedja) delar av antalsraden? I hela kronor är en rad högst så
+    stor som antalet (3 efter 5; lönerna är miljontals), men i tkr och mkr kan lönerna vara mindre än antalet (2 300
+    Mkr, 5 000 anställda): där ska raderna tillsammans vara antalet, kolumn för kolumn."""
+    ref = {c["kolumn"]: c["varde"] for c in antal.get("celler", []) if c["varde"] is not None}
+    kol = {}
+    for r in kedja:
+        for c in r.get("celler", []):
+            if c["varde"] is not None and c["kolumn"] in ref:
+                kol.setdefault(c["kolumn"], []).append(abs(c["varde"]))
+    if not kol:
+        return False
+    if enhet == "kr":
+        return all(v <= abs(ref[k]) for k, vs in kol.items() for v in vs)
+    return all(abs(sum(vs) - abs(ref[k])) <= 1 for k, vs in kol.items())
+
+
+def _efter_antal(t, i, antal):
+    """Är "Kvinnor"/"Män"-raden i (och raderna med samma namn närmast före och efter den) delar av antalsraden?"""
+    rader = t["rader"]
+    a = i
+    while a > 0 and rader[a - 1]["typ"] == "belopp" and KONSRAD.search(normalisera_namn(rader[a - 1]["text"])):
+        a -= 1
+    b = i + 1
+    while b < len(rader) and rader[b]["typ"] == "belopp" and KONSRAD.search(normalisera_namn(rader[b]["text"])):
+        b += 1
+    return _ar_delar_av_antal(rader[a:b], antal, t.get("enhet"))
+
+
+def _antalsrader(t):
+    """id för tabellens rader som är antal personer (issue #96): rader som själva säger det (ANTALORD, utan kronor),
+    "Kvinnor"/"Män" i ett antalsblock, utanför kronor eller direkt efter en antalsrad med större tal, och raderna
+    under en rubrik som säger det (_antalsrubrik; också notens egen rubrik, "Not 2 Medelantal anställda"), till och
+    med blockets första summarad. En antalsrad med värde tar bara med en summarad direkt efter sig: efter den kan
+    lönerna börja. En rubrik utan antal och kronor behåller kronsammanhanget (notens rubrik eller en tidigare
+    kronrubrik). En annan antalsrubrik eller en rad med kronor (KRONOR) avslutar blocket."""
+    rubrik = normalisera_namn(t.get("rubrik") or "")
+    ut, i_block, i_kr = set(), _antalsrubrik(rubrik), bool(KRONOR.search(rubrik))
+    i_efter, antal = False, None  # direkt efter en antalsrad med värde, och den raden
+    for i, r in enumerate(t["rader"]):
+        n = normalisera_namn(r["text"])
+        stark = r.get("summaord") == "stark"
+        if r["typ"] != "belopp":
+            if n:
+                i_block, i_efter, antal = _antalsrubrik(n), False, None
+                i_kr = i_kr or bool(KRONOR.search(n))
+            continue
+        ord_ = ANTALORD.search(n)
+        if ord_ or (KONSRAD.search(n) and (i_block or not i_kr or (i_efter and antal and _efter_antal(t, i, antal)))):
+            ut.add(id(r))
+            if stark:
+                i_block = i_efter = False  # "Summa medelantal anställda" avslutar blocket
+            else:
+                i_efter = True  # en summarad direkt efter hör till antalen
+            if ord_:
+                antal = r
+        elif KRONOR.search(n):
+            i_block, i_efter, i_kr = False, False, True
+        elif i_block or (i_efter and stark):
+            ut.add(id(r))
+            if stark:
+                i_block = False
+            i_efter = False
+        else:
+            i_efter = False
+    return ut
+
+
+def antalsrader(dokument):
+    """{(tabell, rad)} för noternas rader med antal personer: S4 jämför dem aldrig med räkningarna (issue #96)."""
+    ut = set()
+    for a in dokument["avsnitt"]:
+        if a["typ"] == "noter":
+            for t in a["tabeller"]:
+                antal = _antalsrader(t)
+                ut.update((t["id"], r["nr"]) for r in t["rader"] if id(r) in antal)
+    return ut
 
 
 def notnummer(text):
@@ -101,8 +204,10 @@ def _noter(dokument):
 
 
 def _summarader(tabeller, posttext=None):
-    """(grupp, [(avsnitt, tabell, rad)]) för notens summarader, enligt ordningen i modulens beskrivning."""
-    alla = [(a, t, r) for a, t in tabeller for r in t["rader"] if r["typ"] == "belopp"]
+    """(grupp, [(avsnitt, tabell, rad)]) för notens summarader, enligt ordningen i modulens beskrivning. Rader med
+    antal personer (_antalsrader) är aldrig summarader."""
+    alla = [(a, t, r) for a, t in tabeller for antal in [_antalsrader(t)] for r in t["rader"]
+            if r["typ"] == "belopp" and id(r) not in antal]
     postnamn = jamforelsenamn(posttext or "")
     if postnamn:
         samma = [x for x in alla if jamforelsenamn(x[2]["text"]) == postnamn]
@@ -127,11 +232,20 @@ def _ar_del(text, posttext):
     return bool(DELMANGD.search(n) or (KONCERN.search(n) and not KONCERN.search(normalisera_namn(posttext))))
 
 
+def _ar_kronedel(text, posttext):
+    """Som _ar_del, men "varav män/kvinnor" är antal personer och ingen del av posten (issue #96). Delbeloppen (S13)
+    använder den; S4 hoppar över antalsraderna i _bara_delar. S8 (jämförelsen med föregående år) behåller _ar_del och
+    regeln att en "varav"-rad utan förra året inte kan kontrolleras (issue #7)."""
+    return not ANTAL.search(normalisera_namn(text)) and _ar_del(text, posttext)
+
+
 def _bara_delar(tabeller, kandidater, posttext):
-    """True när noten har summarader men alla andra beloppsrader är delar av posten (_ar_del)."""
+    """True när noten har summarader men alla andra beloppsrader är delar av posten (_ar_del). Rader med antal
+    personer ("varav män") räknas inte: de är varken delar av posten eller kronor (issue #96)."""
     summor = {id(x[2]) for x in kandidater}
-    ovriga = [r for _, t in tabeller for r in t["rader"] if r["typ"] == "belopp" and id(r) not in summor
-              and r.get("summaord") != "stark" and jamforelsenamn(r["text"])]
+    ovriga = [r for _, t in tabeller for antal in [_antalsrader(t)] for r in t["rader"] if r["typ"] == "belopp"
+              and id(r) not in summor and id(r) not in antal and r.get("summaord") != "stark"
+              and jamforelsenamn(r["text"])]
     return bool(ovriga) and all(_ar_del(r["text"], posttext) for r in ovriga)
 
 

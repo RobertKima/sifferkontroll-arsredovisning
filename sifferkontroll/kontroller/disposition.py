@@ -4,8 +4,14 @@
 
 Dispositionen har två delar: medlen som står till förfogande (Balanserat resultat, Årets resultat, ... Summa) och
 hur de disponeras (utdelning, i ny räkning ... och ibland en egen Summa). Gränsen är den första Summa-raden.
+
 Dispositionens summor kontrolleras här och inte av S1, eftersom strukturen är given: S1 letar i en tabell med en
 kolumn efter rader som ger summan och kan inte avgöra vilka rader som avses när summan är fel.
+
+**Utan summa för medlen** (issue #95). I ett första verksamhetsår är medlen ofta en enda rad (årets vinst) utan egen
+summarad, och den första summaraden kommer efter dispositionen. Gränsen är då rubriken "disponeras så att" (eller
+"... disponeras enligt följande"), och den första summaraden hör till dispositionen. Är medlen en enda rad är raden
+själv summan till förfogande. Är de flera rader utan summa jämförs dispositionens summa med medlens.
 
 1. Varje rad före den första summan jämförs med raden med samma namn i balansräkningens eget kapital, årets kolumn
    ("Balanserad vinst" = "Balanserat resultat", "Årets vinst" = "Årets resultat").
@@ -32,6 +38,7 @@ enheten kom.
 import re
 
 from ..belopp import normalisera_namn
+from ..namn import ar_dispositionsrubrik
 from .gemensamt import (Enhet, cell, dokumentets_ar, faktor, hitta, hitta_namn, jamfor_celler, kolumn_for_ar, post,
                         ref)
 
@@ -65,14 +72,35 @@ def _summa(a, t, summa, delar, ki, text):
                 avrundning=bool(diff) and ok)
 
 
-def _par(dokument, ar, summa_ek, a, t, ki, rader, forsta):
-    """(par, resultat): raderna före den första summan med sin rad i balansräkningen [(rad, (avsnitt, tabell, rad),
-    kolumn)], och kontroller för rader som inte finns där."""
+def _delar(t):
+    """(medel, summa, summan prövas, disposition, avgränsad) för en disposition.
+
+    medel är raderna som står till förfogande och jämförs med balansräkningen. summa är raden med summan till
+    förfogande (None om den saknas), och "summan prövas" säger om den ska vara summan av medlen (inte när medlen är en
+    enda rad som själv är summan). disposition är raderna efter summan eller rubriken. avgränsad säger om medlen är
+    kända (det finns en gräns), så att en rad som saknas i balansräkningen ska sägas."""
+    alla = t["rader"]
+    belopp = [r for r in alla if r["typ"] == "belopp"]
+    skilje = next((i for i, r in enumerate(alla) if r["typ"] == "rubrik" and ar_dispositionsrubrik(r["text"])
+                   and any(x["typ"] == "belopp" for x in alla[:i])), None)
+    fore = [r for r in alla[:skilje] if r["typ"] == "belopp"] if skilje is not None else belopp
+    forsta = next((i for i, r in enumerate(fore) if _ar_summa(r)), None)
+    if forsta is not None:
+        return fore[:forsta], fore[forsta], True, belopp[forsta + 1:], True
+    if skilje is None:
+        return belopp, None, False, [], False
+    efter = belopp[len(fore):]
+    return fore, fore[0] if len(fore) == 1 else None, False, efter, True
+
+
+def _par(dokument, ar, summa_ek, a, t, ki, rader, avgransad):
+    """(par, resultat): medlen med sin rad i balansräkningen [(rad, (avsnitt, tabell, rad), kolumn)], och kontroller
+    för rader som inte finns där."""
     par, ut = [], []
     for r in rader:
         br = hitta_namn(dokument, "balansrakning", r["text"], fore=summa_ek[2] if summa_ek else None)
         if br is None:
-            if forsta is not None:
+            if avgransad:
                 ut.append(dict(post("S7", a, t, r, ki, text=f"{r['text']} mot balansräkningen"),
                                status="kan_ej_kontrolleras",
                                orsak="raden finns inte (eller finns flera gånger) i balansräkningens eget kapital"))
@@ -89,7 +117,7 @@ def _enhet(dokument, a, t, ki, par):
 
 
 def _jamfor_med_br(dokument, a, t, ki, par, best):
-    """S7 punkt 1: raderna före den första summan mot balansräkningen, med dispositionens enhet bestämd av best."""
+    """S7 punkt 1: medlen mot balansräkningen, med dispositionens enhet bestämd av best."""
     ut = []
     for r, br, k_br in par:
         text = f"{r['text']} mot balansräkningen"
@@ -108,7 +136,7 @@ def _jamfor_med_br(dokument, a, t, ki, par, best):
 
 
 def _tabeller(dokument):
-    """[(avsnitt, tabell, kolumn, beloppsrader, första summan, par, resultat, gemensamt.Enhet)] för dispositionerna."""
+    """[(avsnitt, tabell, kolumn, _delar, par, resultat, gemensamt.Enhet)] för dispositionerna."""
     ar = dokumentets_ar(dokument)
     summa_ek = hitta(dokument, "balansrakning", SUMMA_EK)
     ut = []
@@ -119,10 +147,9 @@ def _tabeller(dokument):
             if len(t["kolumner"]) != 1:
                 continue  # en disposition har en beloppskolumn; annat är inte en disposition vi kan läsa säkert
             ki = t["kolumner"][0]["index"]
-            rader = [r for r in t["rader"] if r["typ"] == "belopp"]
-            forsta = next((i for i, r in enumerate(rader) if _ar_summa(r)), None)
-            par, ej = _par(dokument, ar, summa_ek, a, t, ki, rader[:forsta], forsta)
-            ut.append((a, t, ki, rader, forsta, par, ej, _enhet(dokument, a, t, ki, par)))
+            delar = _delar(t)
+            par, ej = _par(dokument, ar, summa_ek, a, t, ki, delar[0], delar[-1])
+            ut.append((a, t, ki, delar, par, ej, _enhet(dokument, a, t, ki, par)))
     return ut
 
 
@@ -133,18 +160,24 @@ def enheter(dokument):
 
 def kontrollera(dokument):
     ut = []
-    for a, t, ki, rader, forsta, par, ej, best in _tabeller(dokument):
+    for a, t, ki, (medel, summa, provas, resten, avgransad), par, ej, best in _tabeller(dokument):
         ut.extend(ej + _jamfor_med_br(dokument, a, t, ki, par, best))
-        if forsta is None:
+        if not avgransad:
             continue
         if best.enhet is not None:
             t = dict(t, enhet=best.enhet)  # avrundningen i summorna följer dispositionens enhet
-        summa = rader[forsta]
-        p = _summa(a, t, summa, rader[:forsta], ki, "Summa till förfogande")
-        if p:
-            ut.append(p)
-        resten = rader[forsta + 1:]
+        if provas:
+            p = _summa(a, t, summa, medel, ki, "Summa till förfogande")
+            if p:
+                ut.append(p)
         andra = next((i for i, r in enumerate(resten) if _ar_summa(r)), None)
+        if summa is None:  # flera rader medel utan summa: dispositionens summa mot dem och mot dess rader
+            if andra is not None:
+                for p in (_summa(a, t, resten[andra], resten[:andra], ki, "Summa disponerat"),
+                          _summa(a, t, resten[andra], medel, ki, "Disponerat belopp = summa till förfogande")):
+                    if p:
+                        ut.append(p)
+            continue
         if andra is None:
             p = _summa(a, t, summa, resten, ki, "Disponerat belopp = summa till förfogande")
             if p:

@@ -19,6 +19,8 @@ Inga nya bibliotek: TrueType-tabellerna läses med struct.
 
 Användning i kedjan: oppna(path) i stället för PdfReader(path). lagningar(reader) säger vad som lagades.
 """
+import functools
+import importlib
 import logging
 import re
 import struct
@@ -886,8 +888,8 @@ TJ_ANDEL = 0.5  # minst så stor del av sidans textvisningar ska vara TJ
 def _teckenbredder(font):
     """(bredd(kod) -> tusendelar eller None, byte per kod, mellanslagskod) för typsnittet, eller None när bredderna
     inte går att läsa säkert. Type0 med /Identity-H: två byte per kod, kod = CID, bredd ur /W och /DW. Enkla typsnitt
-    (Type1, TrueType): en byte per kod, bredd ur /FirstChar och /Widths, annars /MissingWidth. Type3 och andra
-    kodningar ger None."""
+    (Type1, TrueType): en byte per kod, bredd ur /FirstChar och /Widths, annars /MissingWidth. Ett standardtypsnitt
+    utan /Widths får standardbredderna (_standardbredder). Type3 och andra kodningar ger None."""
     font = font.get_object()
     slag = font.get("/Subtype")
     if slag == "/Type0":
@@ -914,11 +916,8 @@ def _teckenbredder(font):
                     tabell[k] = float(w[i + 2])
                 i += 3
         return (lambda kod: tabell.get(kod, dw)), 2, None
-    if slag in ("/Type1", "/TrueType", "/MMType1"):
-        bredder = font.get("/Widths")
-        if bredder is None:
-            return None
-        bredder = [float(b) for b in bredder.get_object()]
+    if slag in ("/Type1", "/TrueType", "/MMType1") and font.get("/Widths") is not None:
+        bredder = [float(b) for b in font.get("/Widths").get_object()]
         forsta = int(font.get("/FirstChar", 0))
         fd = font.get("/FontDescriptor")
         saknas = fd.get_object().get("/MissingWidth") if fd is not None else None
@@ -927,7 +926,51 @@ def _teckenbredder(font):
         def bredd(kod):
             return bredder[kod - forsta] if 0 <= kod - forsta < len(bredder) else saknas
         return bredd, 1, 32
+    if slag == "/Type1" and font.get("/Encoding") in (None, "/WinAnsiEncoding", "/StandardEncoding"):
+        return _standardbredder(str(font.get("/BaseFont", "")).lstrip("/"))
     return None
+
+
+@functools.lru_cache(maxsize=1)
+def _standardtabell():
+    """pypdf:s tabell över standardtypsnittens bredder, eller None när den här pypdf-versionen saknar den. Modulen är
+    privat och har bytt namn (core_fontmetrics i 6.1-6.4, core_font_metrics senare), och pypdf 4 och 5 har ingen."""
+    for modul in ("pypdf._codecs.core_font_metrics", "pypdf._codecs.core_fontmetrics"):
+        try:
+            return importlib.import_module(modul).CORE_FONT_METRICS
+        except (ImportError, AttributeError):
+            continue
+    return None
+
+
+def _standardbredder(namn):
+    """Bredderna för ett av de 14 standardtypsnitten (Helvetica, Times-Roman ...), som en pdf får lämna utan
+    /Widths. Ur pypdf:s tabeller, med WinAnsi som kodning (issue #97). None för andra typsnitt och när pypdf saknar
+    tabellerna (_standardtabell)."""
+    try:
+        matt = _standardtabell()[namn].character_widths
+    except (TypeError, KeyError, AttributeError):
+        return None
+    standard = matt.get("default")
+
+    def bredd(kod):
+        try:
+            return matt.get(bytes([kod]).decode("cp1252"), standard)
+        except UnicodeDecodeError:
+            return standard
+    return bredd, 1, 32
+
+
+def _bredder_okanda(font):
+    """True när bredderna saknas för att den här pypdf-versionen saknar standardtabellen, inte för att typsnittet
+    är ett som inte går att läsa: ett Type1-typsnitt utan /Widths och med en kodning som _teckenbredder godtar.
+    Sidan ska då inte räknas som osäker, för det vet vi inte (ett tabellfel som aldrig syns är bättre än grå belopp
+    på sidor som lästes rätt förut)."""
+    if font is None or _standardtabell() is not None:
+        return False
+    font = font.get_object()
+    return (font.get("/Subtype") == "/Type1" and font.get("/Widths") is None
+            and font.get("/Encoding") in (None, "/WinAnsiEncoding", "/StandardEncoding"))
 
 
 def _strangens_byte(v):
@@ -1089,6 +1132,283 @@ def _tj_delar(matris, lage, fonter):
         delar[-1][1].append(v)
     delar = [(x0, element) for x0, element in delar if element]
     return delar if len(delar) > 1 else None
+
+
+STRANGLUCKA = 1.0  # em: ett glapp så brett eller bredare mellan två tecken i samma textsträng skiljer två fält
+STRANGLUCKA_MELLANSLAG = 2  # så många mellanslag i rad skiljer också två fält, hur smala de än är
+RADSTRANG = re.compile(rb" {2,}")  # det som skiljer två fält i en sträng: minst två mellanslag i rad
+BELOPPSFALT = re.compile(rb"[-(\x96\x97]?\d[\d .,\xa0]*\)?")  # ett fält som är ett tal: "-12", "(345)", "50 000"
+
+
+TUSENTAL = re.compile(rb"[-(\x96\x97]?\d{1,3}(?:[ \xa0]\d{3})+\)?")  # ett belopp med tusentalsavgränsning
+
+
+def _blanka_koder(font, steg):
+    """Koderna som är mellanslag i typsnittet (issue #97): de som /ToUnicode ger U+0020 för, och i ett enkelt
+    typsnitt kod 32 när /ToUnicode inte ger den något annat tecken. Hårt mellanslag (U+00A0) räknas inte: det står
+    mellan tusentalen. None för ett sammansatt typsnitt utan /ToUnicode, där mellanslagen inte går att avgöra."""
+    tu = font.get_object().get("/ToUnicode")
+    if tu is None:
+        return {32} if steg == 1 else None
+    try:
+        text = tu.get_object().get_data().decode("latin-1")
+    except Exception:
+        return {32} if steg == 1 else None
+    siffror, blanka, satta = 2 * steg, set(), set()
+    for block in re.findall(r"beginbfchar(.*?)endbfchar", text, re.S):
+        for kod, mal in re.findall(r"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>", block):
+            if len(kod) == siffror:
+                satta.add(int(kod, 16))
+                if int(mal, 16) == 0x20:
+                    blanka.add(int(kod, 16))
+    for block in re.findall(r"beginbfrange(.*?)endbfrange", text, re.S):
+        for a, b, mal in re.findall(r"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>", block):
+            if len(a) != siffror:
+                continue
+            a, b, bas = int(a, 16), int(b, 16), int(mal, 16)
+            if a <= 32 <= b:
+                satta.add(32)
+            if bas <= 0x20 <= bas + b - a:
+                blanka.add(a + 0x20 - bas)
+    if steg == 1 and 32 not in satta:
+        blanka.add(32)
+    return blanka
+
+
+def _strangens_falt(matris, lage, fonter, cache=None):
+    """[(x, element)] för en textvisning som har ett glapp mellan två tecken som inte är mellanslag, minst
+    STRANGLUCKA em eller minst STRANGLUCKA_MELLANSLAG mellanslag i rad: ett fält per sträcka mellan glappen, x i textrymd från visningens början och element som i
+    TJ-matrisen (byte och förskjutningar), utan mellanslagen och förskjutningarna i glappen. Mellanslagen inne i ett
+    fält (tusentalen i "50 000") står kvar. Det första fältet har x 0 och börjar med det som står före dess första
+    tecken, så att det ritas precis som förut, och det sista slutar med det som står efter dess sista tecken, så att
+    textmatrisen efter visningen är densamma som förut. Returnerar (fält eller None, bredd): None när visningen inte ska delas.
+    bredd är hur långt visningen flyttar textmatrisen, None när den inte går att räkna. cache: en dict som
+    bredderna och mellanslagen sparas i per typsnittsnamn på sidan, så att /Widths och /ToUnicode tolkas en gång per sida."""
+    namn, storlek = lage[b"Tf"]
+    font = fonter.get(namn) if namn is not None else None
+    if font is None:
+        return None, None
+    if cache is not None and namn in cache:  # namnen är unika i sidans /Font
+        bredder, blanka = cache[namn]
+    else:
+        bredder = _teckenbredder(font)
+        blanka = _blanka_koder(font, bredder[1]) if bredder is not None else None
+        if cache is not None:
+            cache[namn] = (bredder, blanka)
+    if bredder is None:
+        return None, None
+    bredd, steg, mellanslag = bredder
+    th = lage[b"Tz"] / 100
+    poster, x = [], 0.0  # ("k", förskjutning) och ("g", byte, x0, x1, blank)
+    for v in matris:
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            x -= float(v) / 1000 * storlek * th
+            poster.append(("k", v))
+            continue
+        b = _strangens_byte(v)
+        if len(b) % steg:
+            return None, None
+        for p in range(0, len(b), steg):
+            kod = int.from_bytes(b[p:p + steg], "big")
+            w = bredd(kod)
+            if w is None:
+                return None, None
+            poster.append(("g", b[p:p + steg], x, x + w / 1000 * storlek * th, blanka is None or kod in blanka))
+            x += (w / 1000 * storlek + lage[b"Tc"] + (lage[b"Tw"] if kod == mellanslag else 0)) * th
+    if blanka is None:
+        return None, x
+    grans = STRANGLUCKA * storlek * th
+    falt, vantande, slut = [], [], None  # vantande: mellanslag och förskjutningar efter fältets senaste tecken
+    for post in poster:
+        if post[0] == "g" and not post[4]:
+            blanka_i_rad = sum(1 for v in vantande if v[0] == "g")
+            if slut is None:  # första fältet står kvar där visningen börjar, med det som står före det
+                falt.append((0.0, vantande))
+            elif post[2] - slut >= grans or blanka_i_rad >= STRANGLUCKA_MELLANSLAG:
+                falt.append((post[2], []))
+            else:
+                falt[-1][1].extend(vantande)
+            vantande = []
+            falt[-1][1].append(post)
+            slut = post[3]
+        else:
+            vantande.append(post)
+    if len(falt) < 2:
+        return None, x
+    falt[-1][1].extend(vantande)  # det som står efter sista tecknet följer med, så att textmatrisen hamnar rätt
+    ut = []
+    for x0, delar in falt:
+        element = []
+        for post in delar:
+            if post[0] == "k":
+                element.append(post[1])
+            elif element and isinstance(element[-1], bytes):
+                element[-1] += post[1]
+            else:
+                element.append(post[1])
+        ut.append((x0, element))
+    return ut, x
+
+
+def _ser_ut_som_tabellrad(matris):
+    """True när en textvisning ser ut att ha beloppskolumner (issue #97): minst två fält som är tal, eller ett belopp
+    med tusentalsavgränsning ("1 795 000"), med minst två mellanslag (RADSTRANG) eller en förskjutning på minst
+    STOR_FORSKJUTNING mellan fälten. Rader som "Org.nr  556677-8899" eller "Sida  3" i en sidfot har inga belopp och
+    räknas inte; annars skulle en enda sådan rad göra alla tabeller på sidan osäkra."""
+    text = b""
+    for v in matris:
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            if -float(v) >= STOR_FORSKJUTNING and text:
+                text += b"  "
+            continue
+        text += _strangens_byte(v).replace(b"\x00", b"")
+    falt = [f.strip() for f in RADSTRANG.split(text)]
+    tal = [f for f in falt[1:] if f and BELOPPSFALT.fullmatch(f)]
+    return len(tal) >= 2 or any(TUSENTAL.fullmatch(f) for f in tal)
+
+
+def _osaker_visning(matris, bredd, lage, fonter):
+    """True när en textvisning ser ut som en tabellrad (_ser_ut_som_tabellrad) men bredderna saknas, så att
+    kolumnerna inte går att läsa ut säkert. Inte när bredderna saknas för att pypdf saknar standardtabellen."""
+    namn = lage[b"Tf"][0] if lage[b"Tf"] is not None else None
+    if bredd is not None or namn is None or _bredder_okanda(fonter.get(namn)):
+        return False
+    return _ser_ut_som_tabellrad(matris)
+
+
+def _dela_strangrader(sida, ops=None):
+    """Delar en textsträng som är en hel tabellrad i ett textobjekt per fält, med fältets x räknat ur
+    teckenbredderna (issue #97, två filer i fas 4-gruppens material från olika pdf-program).
+
+    En del program skriver varje tabellrad som en enda sträng, "(Belopp vid årets ingång      50 000      -30 000)
+    Tj", där kolumnernas läge bara framgår av mellanslagen och teckenbredderna. pypdf:s layoutläge skriver strängen
+    tecken för tecken, så att ett mellanslag (en fjärdedels em) tar lika stor plats som en siffra (en halv em).
+    Beloppen hamnar då längre åt höger ju fler mellanslag som står före dem: i eget kapital-tabellen blev tre
+    kolumner sex, och belopp som står under varandra i pdf:en hamnade i olika kolumner.
+
+    Varje tecken i en textvisning (Tj eller TJ) får sitt läge ur bredderna, Tc, Tw, Tz och förskjutningarna. Ett glapp
+    mellan två tecken som inte är mellanslag skiljer två fält när det är minst STRANGLUCKA em brett eller är minst
+    två mellanslag i rad (programmets utfyllnad). Ett ensamt mellanslag (en fjärdedels em) gör det aldrig, så
+    "50 000" står kvar som ett belopp; ett ensamt mellanslag som är minst en em brett (ordavstånd) delar. Med stort
+    Tw kan marginaljusterad brödtext då bli ett textobjekt per ord, men det är ofarligt: varje ord får sitt läge ur
+    geometrin och står där det stod, så layouttexten blir densamma utom mellanrummen.
+
+    Det första fältet står kvar i textobjektet som förut. Varje följande fält får ett eget textobjekt med en Tm som
+    sätter dess läge, och mellanslagen och förskjutningarna i glappen tas bort. Geometrin är oförändrad. En visning
+    delas inte när en ny visning i samma textobjekt fortsätter där den slutade och en placering från radens början
+    (Td, TD, T*, ' eller ") kommer senare i objektet: det sista fältets Tm har då flyttat radens början. Typsnittets
+    bredder och mellanslag ska gå att läsa (_teckenbredder, _blanka_koder).
+
+    Så ser raderna ut i en av filerna i issuen: varje belopp är "-12", " " och "345" i samma textobjekt, och beloppet
+    i nästa kolumn står i samma TJ efter en stor förskjutning ("[(345) -5200 (12)] TJ", påhittade tal).
+
+    Returnerar (ändrad, osäker): osäker är True när en visning ser ut som en tabellrad (_ser_ut_som_tabellrad) men
+    bredderna saknas, så att kolumnerna inte går att läsa ut säkert. ops: sidans
+    operationer om de redan är tolkade."""
+    from pypdf.generic import ArrayObject, ByteStringObject, ContentStream, FloatObject, NameObject, NumberObject
+
+    ops = _operationer(sida) if ops is None else ops
+    if ops is None:
+        return False, False
+    res = sida.get("/Resources")
+    res = res.get_object() if res is not None else {}
+    fonter = res.get("/Font")
+    fonter = fonter.get_object() if fonter is not None else {}
+
+    def tal(v):
+        v = float(v)
+        return NumberObject(int(v)) if v.is_integer() else FloatObject(round(v, 6))
+
+    lage = {b"Tc": 0.0, b"Tw": 0.0, b"Tz": 100.0, b"Tf": None, b"TL": 0.0}
+    stack, dela, osaker = [], {}, False  # index för visningen -> (textmatris, fält, radmatris, mer efter)
+    cache = {}  # typsnittets namn -> (bredder, mellanslag), för _strangens_falt
+    placering = (b"Tm", b"Td", b"TD", b"T*", b"'", b'"')
+    n, i = len(ops), 0
+    try:
+        while i < n:
+            operander, op = ops[i]
+            if op == b"q":
+                stack.append(dict(lage))
+            elif op == b"Q":
+                lage = stack.pop() if stack else lage
+            elif op in (b"Tc", b"Tw", b"Tz", b"TL") and operander:
+                lage[op] = float(operander[0])
+            elif op == b"Tf" and len(operander) == 2:
+                lage[b"Tf"] = (operander[0], float(operander[1]))
+            elif op == b"BT":
+                j = i + 1
+                while j < n and ops[j][1] != b"ET":
+                    j += 1
+                tlm = tm = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+                inre = dict(lage)
+                efter = {}  # k -> (nästa placering eller visning efter k, kommer en placering från radens början senare)
+                nasta, relativ = None, False
+                for k in range(j - 1, i, -1):  # bakifrån, så att ett stort textobjekt inte gås igenom en gång per visning
+                    efter[k] = (nasta, relativ)
+                    y = ops[k][1]
+                    if y in placering or y in (b"Tj", b"TJ"):
+                        nasta = y
+                    relativ = relativ or y in placering[1:]
+                for k in range(i + 1, j):
+                    o, x = ops[k]
+                    if x in (b"Tc", b"Tw", b"Tz", b"TL") and o:
+                        inre[x] = float(o[0])
+                    elif x == b"Tf" and len(o) == 2:
+                        inre[b"Tf"] = (o[0], float(o[1]))
+                    elif x == b"Tm" and len(o) == 6:
+                        tlm = tm = [float(v) for v in o]
+                    elif x in (b"Td", b"TD") and len(o) == 2:
+                        tlm = tm = _mult6([1, 0, 0, 1, float(o[0]), float(o[1])], tlm)
+                        if x == b"TD":
+                            inre[b"TL"] = -float(o[1])
+                    elif x in (b"T*", b"'", b'"'):
+                        tlm = tm = _mult6([1, 0, 0, 1, 0, -inre[b"TL"]], tlm)
+                        tm = None if x != b"T*" else tm  # ' och " visar text: läget efter dem räknas inte
+                        if x != b"T*" and o and not isinstance(o[-1], (int, float)):
+                            osaker = osaker or _osaker_visning([o[-1]], _strangens_falt([o[-1]], inre, fonter, cache)[1],
+                                                               inre, fonter)
+                    elif x in (b"q", b"Q", b"cm"):
+                        break  # ogiltigt i ett textobjekt: rör inte resten av det
+                    elif x in (b"Tj", b"TJ") and o:
+                        matris = o[0] if x == b"TJ" else [o[0]]
+                        if x == b"TJ" and not isinstance(matris, list):
+                            break
+                        falt, bredd = _strangens_falt(matris, inre, fonter, cache)
+                        osaker = osaker or _osaker_visning(matris, bredd, inre, fonter)
+                        if tm is None:
+                            continue
+                        nasta, relativ = efter[k]
+                        if falt and (not relativ or nasta in placering):
+                            dela[k] = (tm, falt, tlm, relativ, x)
+                        tm = _mult6([1, 0, 0, 1, bredd, 0], tm) if bredd is not None else None
+                lage = inre
+                i = j
+            i += 1
+    except (TypeError, ValueError, IndexError, KeyError, AttributeError):
+        return False, osaker
+    if not dela:
+        return False, osaker
+
+    ut = []
+    for k, (operander, op) in enumerate(ops):
+        if k not in dela:
+            ut.append((operander, op))
+            continue
+        tm, falt, tlm, mer, slag = dela[k]
+        for nr, (x, element) in enumerate(falt):
+            if nr:  # första fältet står kvar i textobjektet, där visningen stod (som i _dela_tj)
+                ut.extend([([], b"ET"), ([], b"BT"), ([tal(v) for v in _mult6([1, 0, 0, 1, x, 0], tm)], b"Tm")])
+            if slag == b"Tj":
+                ut.append(([ByteStringObject(b"".join(element))], b"Tj"))
+            else:
+                ut.append(([ArrayObject([ByteStringObject(e) if isinstance(e, bytes) else e for e in element])],
+                           b"TJ"))
+        if mer:  # det som följer i textobjektet flyttar från radens början (Td, TD, T*, ' eller ")
+            ut.extend([([], b"ET"), ([], b"BT"), ([tal(v) for v in tlm], b"Tm")])
+    ny = ContentStream(None, None)
+    ny.operations = ut
+    sida[NameObject("/Contents")] = ny
+    return True, osaker
 
 
 class PdfFel(ValueError):
@@ -1404,6 +1724,15 @@ def oppna(path):
         except Exception:
             pass
         try:
+            andrad, osaker = _dela_strangrader(sida, ops)
+            if andrad:
+                lag.setdefault("strangrader", []).append(nr)
+                ops = _operationer(sida)
+            if osaker:
+                lag.setdefault("osakra_kolumner", []).append(nr)
+        except Exception:
+            pass
+        try:
             if ops is not None and _ta_bort_text_utanfor_sidan(sida, ops):
                 lag.setdefault("utanfor", []).append(nr)
                 ops = _operationer(sida)
@@ -1466,6 +1795,11 @@ def beskrivning(reader):
         delar.append(f"{len(lag['textobjekt'])} sidor med flera fält i samma textobjekt delades upp per fält")
     if lag.get("tj"):
         delar.append(f"{len(lag['tj'])} sidor med flera fält i samma TJ delades upp per fält")
+    if lag.get("strangrader"):
+        delar.append(f"{len(lag['strangrader'])} sidor med hela tabellrader i en textsträng delades upp per fält")
+    if lag.get("osakra_kolumner"):
+        delar.append(f"{len(lag['osakra_kolumner'])} sidor med hela tabellrader i en textsträng kunde inte delas "
+                     "upp (teckenbredderna saknas)")
     if lag["typsnitt"]:
         delar.append(f"{lag['typsnitt']} felkodade bokstäver (å, ä, ö) lagades")
     if lag.get("vridna"):

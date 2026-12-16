@@ -50,7 +50,7 @@ pilotversionen går att leverera och testa före och strax efter årsskiftet, ut
 | G1 | Fjolårets årsredovisning läses alltid in; går det inte, sägs det utan gissningar | Skannad fjolårsfil läses av som standard, utan att användaren behöver be om det. Användaren kan avstå om den själv ber om det | Uppfyllt i 0.4.15 (#94). Inte prövat hos piloten |
 | G2 | Avläsning med AI när skript inte räcker; användaren får veta det | AI läser av skannade sidor, två oberoende läsningar, bara lika belopp används. Textfiler läses bara med kod (princip 3). Utskriften säger när sidor har lästs av | Tre riktiga skannade fjolårsfiler från piloten lästes lika i båda läsningarna (0.4.15, #94). Fas 4-gruppens åtta skannade filer är inte avlästa |
 | G3 | En fil som inte har lästs av ger ingen rapport, och misslyckandet sägs tydligt | Årets fil som inte går att läsa: ingen rapport (slutkod 3, som i dag). Fjolårsfil vars avläsning misslyckas helt: ingen rapport som ser fullständig ut, utan ett besked. Enstaka belopp som inte lästs lika blir grå, som i dag | Uppfyllt i 0.4.15 (#94) |
-| G4–G5 | Stöd för alla signeringsverktyg och bokslutsprogram inom Accru | Pilotversionen: varje program och verktyg som finns som riktig fil i testbanken ger inga kända falsklarm. Övriga program prövas i fas 4 när filer finns (avsnitt 9 fråga 2) | Testbanken har riktiga filer från pilotbyråerna, som använder Capego och Kapel. 25 filer från fas 4-gruppen är körda men ligger ännu inte i testbanken, och vilka program de kommer från är inte kartlagt |
+| G4–G5 | Stöd för alla signeringsverktyg och bokslutsprogram inom Accru | Pilotversionen: varje program och verktyg som finns som riktig fil i testbanken ger inga kända falsklarm. Övriga program prövas i fas 4 när filer finns (avsnitt 9 fråga 2) | Testbanken har riktiga filer från pilotbyråerna, som använder Capego och Kapel. Fas 4-gruppens 16 textfiler ligger i en egen bank, `testbank-fas4/` (avsnitt 8.1), med 12 kända falsklarm (#95–#97). Kartlagt ur filernas metadata och layout (2026-12-16): 11 digitalt inlämnade (iXBRL omritad med wkhtmltopdf, två layouter; bokslutsprogrammet syns inte), 4 från ett program som skriver med DynamicPDF for .NET (programmet syns inte), 1 från Visma Skatt & Bokslut, och 9 skannade (8 årsfiler och en fjolårsfil). Signeringsverktyg som syns: Verified 2, Visma Sign 1 |
 | G6 | Kr eller tkr avgörs ur dokumentet och båda kan kontrolleras | `gemensamt.Enhet` (S3, S4, S6, S7, S10) | Uppfyllt |
 | G7 | RR och BR läses med den uppställning som står i pdf:en | Princip 1, ingen mall | Uppfyllt |
 
@@ -205,7 +205,9 @@ Varje portad fil får en rad överst om varifrån den kommer (fil och version), 
   anonymiserade testfall.
 - **Testbank med verkliga filer, aldrig i git.** `verktyg/regress.py` kör banken mot ett facit före varje
   ihopslagning: en fil är sämre när färre belopp prickas av eller avvikelserna ändras. `verktyg/mutation.py` ändrar
-  ett belopp i taget och mäter hur många ändringar som inte ger larm.
+  ett belopp i taget och mäter hur många ändringar som inte ger larm. Bankerna är `testbank/` (piloten och påhittade
+  testfall) och `testbank-fas4/` (fas 4-gruppens textfiler, se avsnitt 8.1). Rättningar som rör fas 4-filerna körs
+  mot båda.
 
 ## 8. Faser (förslag, stäms av med piloten)
 
@@ -246,6 +248,26 @@ utanför testbanken (`inkommande/`, aldrig i git):
   flerårsöversikt i tkr). 12 är falsklarm med tre orsaker (#95, #96, #97).
 - 8 filer är skannade och är inte avlästa. Tillsammans med tre skannade fjolårsfiler från piloten är det de första
   riktiga skanningarna (#94).
+- Textfilerna ligger sedan 2026-12-16 i en egen regressbank, `testbank-fas4/` i huvudcheckouten (utanför git, med en
+  `LASMIG.md` som pekar ut falsklarmen). Facit 0.4.15 är nuläget med de kända falsklarmen: 1 567 av 1 781 belopp
+  avprickade (88 %), 17 avvikelser, varav 12 falsklarm (#95 4, #96 4, #97 4) och 5 bedömda verkliga fel. Rättningarna
+  ska alltså ge färre avvikelser i just de filerna, vilket `regress.py` visar som sämre tills facit skrivs om.
+  Mutationsspärren: 37 av 1 567 avprickade belopp ger inget larm, alla i fem filer, och fyra av dem är #95-filerna.
+- Program per fil, ur metadata (Producer/Creator), typsnitt, sidhuvud och intyg:
+
+  | Ursprung | Filer | Kännetecken |
+  |---|---|---|
+  | Digitalt inlämnad (iXBRL), layout 1 | 5 | wkhtmltopdf 0.12.6 / Qt 4.8.7, Times New Roman, innehållsförteckning med sidnummer, elektroniskt fastställelseintyg på sidan 1 |
+  | Digitalt inlämnad (iXBRL), layout 2 | 6 | Som layout 1, rubriken på flera rader, oftast även Liberation Serif. Fyra av sex har #95-falsklarmet |
+  | Bokslutsprogram som skriver med DynamicPDF for .NET | 4 | Arial, sidhuvud "Bolagsnamn 1(n)", fastställelseintyg för papperskopia. En utskriven med Microsoft Print to PDF, en omskriven vid e-signeringen. #96 och #97 kommer härifrån |
+  | Visma Skatt & Bokslut | 1 | Producer "Skatt & Bokslut", sidhuvud "Bolagsnamn 1/8" |
+  | Skannad | 9 | 3-Heights Image to PDF Converter, samma som pilotens skanningar från Bolagsverket (8 årsfiler, en fjolårsfil) |
+
+  Vilket program som gjort iXBRL-filerna syns inte i pdf:en, och inte heller vilket program som använder DynamicPDF;
+  det får byrån svara på. Signeringsverktyg som syns: Verified 2 (DynamicPDF-gruppen) och Visma Sign 1. De digitalt
+  inlämnade bär det elektroniska fastställelseintyget men inget signeringsverktyg. Ingen textfil har spår av
+  AllaBolag eller Bolagsverket; de 11 digitalt inlämnade är skapade samma dag som fastställelseintyget, alltså vid
+  inlämningen. Varifrån byrån hämtat filerna syns inte i dem.
 - Byråns egna fyra kända fel är text eller saknad not, alltså utanför v1.
 
 Öppna issues:
