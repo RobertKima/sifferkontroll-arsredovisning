@@ -15,6 +15,7 @@ Status per kontroll: "stammer", "avviker" (med beräknat värde och differens) e
 | S9 | belopp i förvaltningsberättelsens text mot RR/BR ("Nettoomsättningen uppgick till 22,4 Mkr") |
 | S10 | årets avskrivningar i anläggningsnoterna mot avskrivningsraden i resultaträkningen |
 | S11 | årets ingående värden i noterna mot utgående: jämförelsekolumnen i samma not, och fjolårets not när den anges |
+| S12 | omklassificeringarna i noterna tar ut varandra, bland anskaffningsvärden och avskrivningar var för sig |
 | S13 | delbelopp i noterna ("varav från koncernföretag", "senare än fem år") inte större än posten i RR/BR |
 """
 import re
@@ -22,7 +23,7 @@ from collections import Counter
 
 from . import (avskrivningar, balans, disposition, eget_kapital, enheter, flerar, ingaende, jamforelse, lopande_text, noter,
                notsummor, summor)
-from . import delbelopp
+from . import delbelopp, omklassificeringar
 
 KONTROLLER = {
     "S1": summor.kontrollera,
@@ -36,6 +37,7 @@ KONTROLLER = {
     "S9": lopande_text.kontrollera,
     "S10": avskrivningar.kontrollera,
     "S11": ingaende.kontrollera,
+    "S12": omklassificeringar.kontrollera,
     "S13": delbelopp.kontrollera,
 }
 

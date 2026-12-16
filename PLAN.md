@@ -105,6 +105,7 @@ Ingen rad placeras om. En rad som inte går att tolka säkert flaggas.
 | S9 | Belopp i löptext mot RR/BR | Från `belopp_i_text.py` |
 | S10 | Årets avskrivningar i anläggningsnoterna mot resultaträkningen | Ny 0.4.8 (issue #48, från piloten) |
 | S11 | Årets ingående värden i noterna mot jämförelsekolumnens utgående och mot fjolårets fil | Ny 0.4.10 (issue #70, från piloten) |
+| S12 | Omklassificeringarna i noterna tar ut varandra | Issue #91, från piloten |
 
 Avrundning: i tkr/Mkr godtas högst en enhet per rad, som i dag. Belopp i olika enheter (flerår i tkr, RR i kr) räknas om till den grövre enheten och
 en enhet godtas. Detaljer och utdataformatet: [docs/kontroller-1.md](docs/kontroller-1.md).

@@ -70,6 +70,7 @@ KONTROLLNAMN = {"S1": "Summa", "S2": "Balansräkningen går ihop", "S3": "Årets
                 "S8": "Jämförelse med fjolårets årsredovisning", "S9": "Belopp i förvaltningsberättelsens text",
                 "S10": "Årets avskrivningar i noterna mot resultaträkningen",
                 "S11": "Ingående värden i noten mot utgående",
+                "S12": "Omklassificeringarna i noterna tar ut varandra",
                 "S13": "Delbelopp i noten mot posten"}
 KOD = re.compile(r"\bS\d{1,2}\b")
 FORSTA_BELOPPSKOLUMN = 4  # A sida, B text, C not, D ... belopp
