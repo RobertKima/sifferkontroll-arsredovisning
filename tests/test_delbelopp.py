@@ -336,3 +336,38 @@ def test_rapporten_sager_vad_som_provades_och_att_det_inte_ar_en_avprickning(arb
     assert "S13" not in kommentar
     kontrolltext = [c.value for c in rad if isinstance(c.value, str) and "inte större än" in c.value]
     assert kontrolltext and not kontrolltext[0].startswith("Stämmer"), kontrolltext
+
+
+# Pilotfynd 2026-12-16: delnoten visar delen före ett avdrag, avdraget och en summarad. Posten i balansräkningen är
+# redovisad efter avdraget, så summaraden prövas och delen före avdraget prövas inte.
+AVDRAG = "Förutbetalda låneomkostnader"
+
+
+def _not4_med_avdrag(fore, avdrag, summa):
+    return "\n".join([_rad(FEM_AR, *fore), _rad(AVDRAG, *avdrag), _rad("", *summa)])
+
+
+def _s13_not4(res):
+    return [k for k in res["kontroller"] if k["kontroll"] == "S13" and k["text"].startswith("Not 4")]
+
+
+def test_delnot_med_avdrag_provar_summaraden(tmp_path):
+    t = _byt(HAN, NOT4, _not4_med_avdrag(("500 000", "600 000"), ("-5 000", "-6 000"), ("495 000", "594 000")))
+    _, res = _kor(tmp_path, t)
+    s13 = _s13_not4(res)
+    assert [(k["angivet"], k["status"]) for k in s13] == [(495_000, "stammer"), (594_000, "stammer")], s13
+    assert not [k for k in res["kontroller"] if k["status"] == "avviker" and "Not 4" in k["text"]]
+
+
+def test_delen_fore_avdraget_far_vara_storre_an_posten(tmp_path):
+    # 1 003 000 före avdrag är större än posten 1 000 000, men 998 000 efter avdrag är det inte.
+    t = _byt(HAN, NOT4, _not4_med_avdrag(("1 003 000", "600 000"), ("-5 000", "-6 000"), ("998 000", "594 000")))
+    _, res = _kor(tmp_path, t)
+    assert {k["status"] for k in _s13_not4(res)} == {"stammer"}, _s13_not4(res)
+
+
+def test_summaraden_efter_avdrag_storre_an_posten_avviker(tmp_path):
+    t = _byt(HAN, NOT4, _not4_med_avdrag(("1 300 000", "600 000"), ("-5 000", "-6 000"), ("1 295 000", "594 000")))
+    _, res = _kor(tmp_path, t)
+    fel = [k for k in _s13_not4(res) if k["status"] == "avviker"]
+    assert [(k["angivet"], k["differens"]) for k in fel] == [(1_295_000, 295_000)], fel
