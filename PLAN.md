@@ -1,6 +1,6 @@
 # Plan: Sifferkontroll för årsredovisningar
 
-Status: pilot pågår, uppdaterad 2026-12-16 (version 0.4.16). Fas 1 och 2 klara, fas 3 pågår (se avsnitt 8). Pilotens
+Status: pilot pågår, uppdaterad 2026-12-16 (version 0.4.17). Fas 1 och 2 klara, fas 3 pågår (se avsnitt 8). Pilotens
 kravspecifikation (2026-12-15) är införd som kriterier för pilotversionen (avsnitt 2.1). Ägare: Robert Klima (Accru
 Partners). Pilot: About Value och Grissle.
 
@@ -48,7 +48,7 @@ pilotversionen går att leverera och testa före och strax efter årsskiftet, ut
 | Nr | Krav (i sak) | Så möter v1 det | Läge 2026-12-16 |
 |---|---|---|---|
 | G1 | Fjolårets årsredovisning läses alltid in; går det inte, sägs det utan gissningar | Skannad fjolårsfil läses av som standard, utan att användaren behöver be om det. Användaren kan avstå om den själv ber om det | Uppfyllt i 0.4.15 (#94). Inte prövat hos piloten |
-| G2 | Avläsning med AI när skript inte räcker; användaren får veta det | AI läser av skannade sidor, två oberoende läsningar, bara lika belopp används. Textfiler läses bara med kod (princip 3). Utskriften säger när sidor har lästs av | Tre riktiga skannade fjolårsfiler från piloten lästes lika i båda läsningarna (0.4.15, #94). Fas 4-gruppens åtta skannade årsfiler lästes av med 0.4.15: 1 276 av 1 281 belopp lika i båda läsningarna ([docs/avlasning-verkliga-skanningar.md](docs/avlasning-verkliga-skanningar.md)) |
+| G2 | Avläsning med AI när skript inte räcker; användaren får veta det | AI läser av skannade sidor, två oberoende läsningar, bara lika belopp används. Textfiler läses bara med kod (princip 3). Utskriften säger när sidor har lästs av | Tre riktiga skannade fjolårsfiler från piloten lästes lika i båda läsningarna (0.4.15, #94). Fas 4-gruppens åtta skannade årsfiler lästes av med 0.4.15: 1 276 av 1 281 belopp lika i båda läsningarna ([docs/avlasning-verkliga-skanningar.md](docs/avlasning-verkliga-skanningar.md)). Varningen för teckenidentiska läsningar gav falsklarm och visas inte längre för användaren (0.4.17, #112) |
 | G3 | En fil som inte har lästs av ger ingen rapport, och misslyckandet sägs tydligt | Årets fil som inte går att läsa: ingen rapport (slutkod 3, som i dag). Fjolårsfil vars avläsning misslyckas helt: ingen rapport som ser fullständig ut, utan ett besked. Enstaka belopp som inte lästs lika blir grå, som i dag | Uppfyllt i 0.4.15 (#94) |
 | G4–G5 | Stöd för alla signeringsverktyg och bokslutsprogram inom Accru | Pilotversionen: varje program och verktyg som finns som riktig fil i testbanken ger inga kända falsklarm. Övriga program prövas i fas 4 när filer finns (avsnitt 9 fråga 2) | Testbanken har riktiga filer från pilotbyråerna, som använder Capego och Kapel. Fas 4-gruppens 16 textfiler ligger i en egen bank, `testbank-fas4/` (avsnitt 8.1). Deras 12 kända falsklarm (#95–#97) är rättade i 0.4.16. Kartlagt ur filernas metadata och layout (2026-12-16): 11 digitalt inlämnade (iXBRL omritad med wkhtmltopdf, två layouter; bokslutsprogrammet syns inte), 4 från ett program som skriver med DynamicPDF for .NET (programmet syns inte), 1 från Visma Skatt & Bokslut, och 9 skannade (8 årsfiler och en fjolårsfil). Signeringsverktyg som syns: Verified 2, Visma Sign 1 |
 | G6 | Kr eller tkr avgörs ur dokumentet och båda kan kontrolleras | `gemensamt.Enhet` (S3, S4, S6, S7, S10) | Uppfyllt |
@@ -218,7 +218,7 @@ Varje portad fil får en rad överst om varifrån den kommer (fil och version), 
 | 2 | S3–S8 + Excel-rapport + plugin med ett kommando | Klar 2026-12-08 (bara påhittade testfiler; testpaketets alla kända fel hittas) |
 | 2b | Skannade pdf:er: sidbilder, två oberoende avläsningar, jämförelse i kod | Klar 2026-12-08 (prövat med genererade sidbilder och läsningar ur facit; Claudes avläsning av riktiga skanningar är inte prövad) |
 | 2c | Varianter för programmen och signeringsverktygen i systemkartläggningen | Klar 2026-12-08 (0.3.1; generiska varianter, inte riktiga pdf:er från programmen) |
-| 3 | Pilot hos About Value och Grissle, S9 till S11, rättningar | Pågår v. 51–52. Version 0.4.14 (2026-12-11) är ute hos piloten; 0.4.15 och 0.4.16 (2026-12-16) är klara men inte utskickade. Läget står i avsnitt 8.1, historiken per version i [docs/versionshistorik.md](docs/versionshistorik.md) |
+| 3 | Pilot hos About Value och Grissle, S9 till S11, rättningar | Pågår v. 51–52. Version 0.4.14 (2026-12-11) är ute hos piloten; 0.4.15 till 0.4.17 (2026-12-16) är klara men inte utskickade. Läget står i avsnitt 8.1, historiken per version i [docs/versionshistorik.md](docs/versionshistorik.md) |
 | 3b | Pilotversionen enligt avsnitt 2.1: G1/G3 för skannade fjolårsfiler och kända falsklarm rättade | V. 52. G1, G3 och #89 till #92 finns i 0.4.15, falsklarmen #95 till #97 och #106 är rättade i 0.4.16. Nästa steg är att piloten kör om och tar ställning till mål 5 |
 | 4 | Utökad testgrupp (Henrik), skannade pdf:er från Bolagsverket i skarp miljö | Första materialet kom 2026-12-15 (avsnitt 8.1). Testgruppen igång kring årsskiftet; realistiskt före jul är att byråerna är utsedda |
 | 5 | Bred utrullning till byråerna; separat beslut om tjänst med databas | Efter årsskiftet |
