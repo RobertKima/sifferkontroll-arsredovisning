@@ -1,7 +1,7 @@
 # Så fungerar sifferkontrollen
 
 En genomgång av kedjan från fil till rapport, hur konverteringsmotorn läser en årsredovisning och vad var och en av
-kontrollerna S1–S11 gör. Formaten beskrivs fält för fält i [dokument/1](dokument-1.md) och
+kontrollerna S1–S12 gör. Formaten beskrivs fält för fält i [dokument/1](dokument-1.md) och
 [kontroller/1](kontroller-1.md); den här sidan förklarar logiken.
 
 Två principer gäller hela vägen:
@@ -114,7 +114,7 @@ Ett enhetsfält mellan radnamnet och beloppen ("Nettoomsättning   tkr   22 386"
 kolumn och ingen del av radnamnet. Det sparas som radens `enhet`. En rad i en annan kronenhet än tabellen räknas
 inte om och kan inte kontrolleras.
 
-## Kontrollerna S1–S11
+## Kontrollerna S1–S12
 
 ![Vad kontrollerna jämför](bilder/kontroller.svg)
 
@@ -172,10 +172,10 @@ jämförs inte; en rad som hänvisar till en not som saknas avviker.
 
 Tre fall blir aldrig gröna av att beloppen är lika, eftersom noten bara visar en del av posten:
 
-- **Delar av posten.** Alla beloppsrader säger att de är en del ("varav", "förfaller senare än fem år"). Delen får
-  inte vara större än posten: större avviker, annars blir beloppet grått.
+- **Delar av posten.** Alla beloppsrader säger att de är en del ("varav", "förfaller senare än fem år"). Noten
+  jämförs inte med posten här; att delen inte är större prövas av S13.
 - **Koncerninterna belopp.** "Räntekostnader, koncernföretag" är en del av "Räntekostnader och liknande
-  resultatposter" och prövas som en del. Heter posten själv koncernföretag är noten en specifikation.
+  resultatposter" och prövas som en del (S13). Heter posten själv koncernföretag är noten en specifikation.
 - **Skulder som avser flera poster** (`flera_poster.py`). Varje rad i noten paras på namn med raden i
   balansräkningen och avviker bara om noten är större. Står ett totalbelopp i notens text ("banklån om 1 250 000 kr
   redovisas under följande poster") ska notens rader summera till det.
@@ -237,6 +237,24 @@ andelar, fordringar) är årets ingående värde fjolårets utgående (`ingaende
 "Utgående X" i fjolårets kolumn i fjolårets not (noterna paras på rubrik som i S8). Paren tas ur notens struktur: en
 ingående rad och närmast följande utgående rad med samma namn. En avvikelse visas på den ingående raden.
 
+### S12 Omklassificeringarna i noterna tar ut varandra
+
+En omklassificering ut ur en anläggningsnot ska motsvaras av en lika stor in i en annan (`omklassificeringar.py`,
+issue #91). Per årskolumn summeras raderna "Omklassificeringar" (och "Omföringar", "Omfördelningar") i alla noter, var
+för sig bland anskaffningsvärdena och bland ackumulerade av-, ned- och uppskrivningar; blocket läses ur raderna
+"Ingående ..." och "Utgående ..." runt raden. Summan 0: varje rad stämmer. En rad utan motpost bland
+omklassificeringarna kan inte kontrolleras (motposten kan vara bokförd som inköp eller gälla en omsättningstillgång
+utan not). Annars avviker raderna, med summan som differens. Noterna i en grupp ska ha samma enhet.
+
+### S13 Delbelopp i noterna mot posten
+
+En delnot ("varav från koncernföretag", "räntekostnader som avser skulder till koncernföretag", "skulder som ska
+betalas senare än fem år efter balansdagen") prövas mot posten som hänvisar till den (`delbelopp.py`, issue #92):
+delen får inte vara större till beloppet. Större avviker. Inte större: kontrollen stämmer men prickar inte av
+beloppet (`ej_avprickad`), eftersom det inte visar att delen är rätt; beloppet förblir grått och skälet säger vad som
+prövades. Bara rena delnoter prövas, och aldrig noter om ställda säkerheter, eventualförpliktelser, krediter,
+verkligt värde eller taxeringsvärde. Förr gjorde S4 prövningen och gav bara resultat när delen var större.
+
 ## Avprickningen: grönt, blå ränder, rött och grått
 
 `_avprickning` i `kontroller/__init__.py` ger varje belopp i årsredovisningen en status:
@@ -246,7 +264,7 @@ ingående rad och närmast följande utgående rad med samma namn. En avvikelse 
 | Grön (`stammer`) | beloppet är prövat i minst en kontroll som stämmer (som summan, eller jämfört med en annan plats: not, annan del, fjolåret), och ingen annan kontroll av det avviker eller kunde inte göras |
 | Ljusblå ränder (`bara_i_summa`, "Bara i summa") | som grön, men beloppet ingår bara som term i summor som stämmer och är inte prövat på annat sätt (issue #43). Vilka roller som räknas som prövade: [kontroller-1.md](kontroller-1.md) |
 | Röd (`avviker`) | beloppet är det som kontrolleras i en kontroll som avviker |
-| Grå (`ej_kontrollerad`) | ingen kontroll omfattar beloppet, en kontroll kunde inte göras, eller beloppet ingår i en summa som avviker |
+| Grå (`ej_kontrollerad`) | ingen kontroll omfattar beloppet, en kontroll kunde inte göras, beloppet ingår i en summa som avviker, eller beloppet är en del av en post och bara prövat mot att det inte är större än posten (S13) |
 
 En rad i en summa som avviker blir grå, inte röd: det är summan som avviker, och det går inte att säga vilken av
 raderna som är fel. Grönt betyder alltså att allt som prövades för beloppet stämde.

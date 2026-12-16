@@ -7,7 +7,7 @@ Ersätter sifferdelen av pluginet `granskningsstod-arsredovisning` med en enklar
 står i årsredovisningen, utan uppställningsmall. En konverteringsmotor gör om pdf:en till ett gemensamt format;
 verktyget integreras inte med bokslutsprogram eller signeringsverktyg.
 
-**Status:** fas 2 klar: inläsning, konverteringsmotor, kontrollerna S1–S11, Excel-rapport och plugin. Skannade
+**Status:** fas 2 klar: inläsning, konverteringsmotor, kontrollerna S1–S12, Excel-rapport och plugin. Skannade
 pdf:er läses av (två läsningar som koden jämför).
 Pilot pågår hos About Value och Grissle. Se [PLAN.md](PLAN.md).
 
@@ -33,9 +33,10 @@ dokumentet och kontrollerna som JSON.
 
 Utskriften visar hur många belopp som prickades av, varje avvikelse med beräknat värde, och det som inte kunde
 kontrolleras med skäl. Slutkod 1 betyder minst en avvikelse, 3 att filen inte gick att läsa, 5 att skannade sidor
-behöver läsas av, 6 att kontrollen är klar utan avvikelser men utan jämförelse med fjolåret, eftersom fjolårets fil
-är skannad och inte lästes av (`--avlas-fjolar` läser av den), 7 att en spärr stoppade körningen (en inlämnad
-läsning har ändrats, eller rapporten eller avläsningen skulle hamna i ett git-repo).
+behöver läsas av (en skannad fjolårsfil läses av utan att någon ber om det, och ingen rapport skrivs förrän den är
+avläst; misslyckas avläsningen blir det slutkod 3 utan rapport), 6 att kontrollen är klar utan avvikelser men utan
+jämförelse med fjolåret, eftersom fjolårets fil är skannad och `--utan-avlasning-fjolar` angavs, 7 att en spärr
+stoppade körningen (en inlämnad läsning har ändrats, eller rapporten eller avläsningen skulle hamna i ett git-repo).
 
 **Skannade pdf:er** (till exempel från Bolagsverket) läses av i två steg. Första körningen tar ut sidbilderna till
 `<namn>_avlasning/` (bredvid filen, eller i mappen `--avlasning`) och skriver i `uppdrag.json` vilka läsningar som
@@ -157,7 +158,7 @@ Turer, anrop och programtid per steg, för textfil och skannad fil: [Hastighet](
 |---|---|---|
 | Inläsning | `sifferkontroll/inlasning/` | pdf, Excel eller layouttext till sidor med rader; lagar kända pdf-fel |
 | Konvertering | `sifferkontroll/konvertering/` | sidorna till [dokument/1](docs/dokument-1.md): delar, tabeller, kolumner, rader |
-| Kontroller | `sifferkontroll/kontroller/` | S1–S11, status per belopp ([kontroller/1](docs/kontroller-1.md)) |
+| Kontroller | `sifferkontroll/kontroller/` | S1–S12, status per belopp ([kontroller/1](docs/kontroller-1.md)) |
 | Rapport | `sifferkontroll/rapport.py` | Excel-rapporten |
 
 | Kod | Kontroll |
@@ -173,6 +174,8 @@ Turer, anrop och programtid per steg, för textfil och skannad fil: [Hastighet](
 | S9 | Belopp i förvaltningsberättelsens text mot RR/BR ("Nettoomsättningen uppgick till 22,4 Mkr") |
 | S10 | Summan av årets avskrivningar i anläggningsnoterna mot avskrivningsraden i resultaträkningen |
 | S11 | Årets ingående värden i noterna mot utgående: jämförelsekolumnen i samma not, och fjolårets not med `--fjolar` |
+| S12 | Omklassificeringarna i noterna tar ut varandra, bland anskaffningsvärden och avskrivningar var för sig |
+| S13 | Delbelopp i noterna ("varav från koncernföretag", "senare än fem år") inte större än posten i RR/BR; grått, bara rött om delen är större |
 
 ## Tester
 

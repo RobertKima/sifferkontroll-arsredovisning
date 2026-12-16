@@ -1,6 +1,8 @@
 # Plan: Sifferkontroll för årsredovisningar
 
-Status: pilot pågår, uppdaterad 2026-12-14 (version 0.4.14). Fas 1 och 2 klara, fas 3 pågår (se avsnitt 8). Ägare: Robert Klima (Accru Partners). Pilot: About Value och Grissle.
+Status: pilot pågår, uppdaterad 2026-12-16 (version 0.4.15). Fas 1 och 2 klara, fas 3 pågår (se avsnitt 8). Pilotens
+kravspecifikation (2026-12-15) är införd som kriterier för pilotversionen (avsnitt 2.1). Ägare: Robert Klima (Accru
+Partners). Pilot: About Value och Grissle.
 
 ## 1. Bakgrund och beslut
 
@@ -32,6 +34,54 @@ gör den kvalificerade granskningen.
 3. Alla planterade fel i testkorpusen hittas.
 4. Samma fil ger alltid samma resultat, oavsett vem som kör.
 5. About Value och Grissle har kört verktyget på egna årsredovisningar och godkänt det för en större testgrupp.
+   Vad godkännandet prövas mot står i avsnitt 2.1.
+
+### 2.1 Pilotversionen: vad som levereras
+
+Piloten skickade sin kravspecifikation 2026-12-15 (Caroline, för About Value och Grissle). Den säger i sak samma
+sak som avsnitt 2–4: v1 stämmer av årsredovisningen mot sig själv och mot fjolårets årsredovisning, och granskning
+mot regelverk, underlag och register väntar. Kraven nedan är därför kriterierna för mål 5. De är tolkade så att
+pilotversionen går att leverera och testa före och strax efter årsskiftet, utan att verktyget blir större än i dag.
+
+**Generella krav**
+
+| Nr | Krav (i sak) | Så möter v1 det | Läge 2026-12-16 |
+|---|---|---|---|
+| G1 | Fjolårets årsredovisning läses alltid in; går det inte, sägs det utan gissningar | Skannad fjolårsfil läses av som standard, utan att användaren behöver be om det. Användaren kan avstå om den själv ber om det | Uppfyllt i 0.4.15 (#94). Inte prövat hos piloten |
+| G2 | Avläsning med AI när skript inte räcker; användaren får veta det | AI läser av skannade sidor, två oberoende läsningar, bara lika belopp används. Textfiler läses bara med kod (princip 3). Utskriften säger när sidor har lästs av | Tre riktiga skannade fjolårsfiler från piloten lästes lika i båda läsningarna (0.4.15, #94). Fas 4-gruppens åtta skannade filer är inte avlästa |
+| G3 | En fil som inte har lästs av ger ingen rapport, och misslyckandet sägs tydligt | Årets fil som inte går att läsa: ingen rapport (slutkod 3, som i dag). Fjolårsfil vars avläsning misslyckas helt: ingen rapport som ser fullständig ut, utan ett besked. Enstaka belopp som inte lästs lika blir grå, som i dag | Uppfyllt i 0.4.15 (#94) |
+| G4–G5 | Stöd för alla signeringsverktyg och bokslutsprogram inom Accru | Pilotversionen: varje program och verktyg som finns som riktig fil i testbanken ger inga kända falsklarm. Övriga program prövas i fas 4 när filer finns (avsnitt 9 fråga 2) | Testbanken har riktiga filer från pilotbyråerna, som använder Capego och Kapel. 25 filer från fas 4-gruppen är körda men ligger ännu inte i testbanken, och vilka program de kommer från är inte kartlagt |
+| G6 | Kr eller tkr avgörs ur dokumentet och båda kan kontrolleras | `gemensamt.Enhet` (S3, S4, S6, S7, S10) | Uppfyllt |
+| G7 | RR och BR läses med den uppställning som står i pdf:en | Princip 1, ingen mall | Uppfyllt |
+
+**Kontrollområden** (för årets kolumn och jämförelseåret, där underlag finns)
+
+| Nr | Område | Kontroll i v1 | Läge 2026-12-16 |
+|---|---|---|---|
+| K1 | Uppställningsform i RR/BR | Princip 1 | Uppfyllt |
+| K2 | Flerårsöversikt post för post mot RR/BR; äldre år mot fjolårets årsredovisning; kr i en årsredovisning i tkr | S6, S8 | Uppfyllt. Texten "beräknat" om en jämförelse är rättad i 0.4.15 (#93) |
+| K3 | Resultatdisposition mot BR och RR, summorna | S7 | Falsklarm vid enradig disposition (#95) |
+| K4 | Eget kapital mot BR och fjolåret, i kr eller tkr; som tabell i förvaltningsberättelsen eller som not | S3, S8 | #63 del 4 väntar på besked. Eget kapital som not är inte prövat på riktig fil |
+| K5 | Jämförelsetal och ingående balanser mot fjolårets årsredovisning | S8, S11 | Uppfyllt. Summarader i noter som saknas i fjolåret rättade i 0.4.15 (#89, #90), inte prövat på pilotens fil |
+| K6 | Noterna mot RR och BR | S4, S5 | Falsklarm när RR hänvisar till noten om medelantal anställda (#96). Delbelopp ("varav", "senare än fem år") prövas av S13 i 0.4.15 och förblir grå med skälet (#92) |
+| K7 | Avskrivningarna i noterna mot RR | S10 | Uppfyllt |
+| K8 | Summeringar i RR och BR | S1, S2 | Uppfyllt |
+| K9 | Resultatet som Excel där det är lätt att se rätt och fel | Rapporten (avsnitt 5.4) | Uppfyllt. Notnummer grönt väntar på beslut (#64) |
+
+Utöver kravspecen finns S9 (belopp i förvaltningsberättelsens text) och S11, och #91 (omklassificeringar) har
+kommit från piloten. De ingår i pilotversionen bara om de inte ger falsklarm på testbankens verkliga filer; annars
+väntar de.
+
+**Pilotversionen är klar när**
+
+1. G1 och G3 är uppfyllda (#94), och minst en riktig skannad fjolårsfil har gått igenom hela kedjan.
+2. Inga kända falsklarm är öppna från pilotens filer och fas 4-gruppens textfiler (i dag #95, #96, #97).
+3. `regress.py` och `mutation.py` är körda på hela testbanken och varje avvikelse på en verklig fil är granskad:
+   verkligt fel eller rättat falsklarm.
+4. About Value och Grissle har kört pilotversionen på egna filer och sagt ja till en större testgrupp (mål 5).
+
+Det som inte behövs för pilotversionen: täckning av varje bokslutsprogram och signeringsverktyg (G4–G5 prövas
+vidare i fas 4), nya kontroller utöver K1–K9, och något ur version 2-listan i avsnitt 3.
 
 ## 3. Avgränsning
 
@@ -46,6 +96,12 @@ gör den kvalificerade granskningen.
 | Resultatdispositionen mot BR | SIE-avstämning (kan komma senare) |
 | Jämförelsetal mot fjolårets årsredovisning | Beslut/arkiv mellan körningar |
 | Belopp i löptext mot RR/BR (sista fasen i v1) | Koncernredovisning |
+
+Version 2 enligt pilotens kravspecifikation (2026-12-15), överenskommet att vänta: visuellt uttryck, koppling till
+mappar för uppladdning och sparande per kund, flera årsredovisningar i samma körning, K2→K3-konvertering, avstämning
+mot underlag (marknadsvärde, ställda säkerheter), undertecknare mot Bolagsverket, språkgranskning,
+regelverksgranskning (förvaltningsberättelse, obligatoriska delar, struktur, noter, redovisningsprinciper), resultatet
+också som pdf, och en stämpel där en kvalitetsgranskare går i god för årsredovisningen.
 
 ## 4. Principer
 
@@ -105,6 +161,7 @@ Ingen rad placeras om. En rad som inte går att tolka säkert flaggas.
 | S9 | Belopp i löptext mot RR/BR | Från `belopp_i_text.py` |
 | S10 | Årets avskrivningar i anläggningsnoterna mot resultaträkningen | Ny 0.4.8 (issue #48, från piloten) |
 | S11 | Årets ingående värden i noterna mot jämförelsekolumnens utgående och mot fjolårets fil | Ny 0.4.10 (issue #70, från piloten) |
+| S12 | Omklassificeringarna i noterna tar ut varandra | Issue #91, från piloten |
 
 Avrundning: i tkr/Mkr godtas högst en enhet per rad, som i dag. Belopp i olika enheter (flerår i tkr, RR i kr) räknas om till den grövre enheten och
 en enhet godtas. Detaljer och utdataformatet: [docs/kontroller-1.md](docs/kontroller-1.md).
@@ -159,22 +216,37 @@ Varje portad fil får en rad överst om varifrån den kommer (fil och version), 
 | 2 | S3–S8 + Excel-rapport + plugin med ett kommando | Klar 2026-12-08 (bara påhittade testfiler; testpaketets alla kända fel hittas) |
 | 2b | Skannade pdf:er: sidbilder, två oberoende avläsningar, jämförelse i kod | Klar 2026-12-08 (prövat med genererade sidbilder och läsningar ur facit; Claudes avläsning av riktiga skanningar är inte prövad) |
 | 2c | Varianter för programmen och signeringsverktygen i systemkartläggningen | Klar 2026-12-08 (0.3.1; generiska varianter, inte riktiga pdf:er från programmen) |
-| 3 | Pilot hos About Value och Grissle, S9 till S11, rättningar | Pågår v. 51–52. Version 0.4.14 (2026-12-11) är ute hos piloten. Läget står i avsnitt 8.1, historiken per version i [docs/versionshistorik.md](docs/versionshistorik.md) |
-| 4 | Utökad testgrupp (Henrik), skannade pdf:er från Bolagsverket i skarp miljö | Före årsskiftet |
+| 3 | Pilot hos About Value och Grissle, S9 till S11, rättningar | Pågår v. 51–52. Version 0.4.14 (2026-12-11) är ute hos piloten; 0.4.15 (2026-12-16) är klar men inte utskickad. Läget står i avsnitt 8.1, historiken per version i [docs/versionshistorik.md](docs/versionshistorik.md) |
+| 3b | Pilotversionen enligt avsnitt 2.1: G1/G3 för skannade fjolårsfiler och kända falsklarm rättade | V. 52. G1, G3 och #89 till #92 finns i 0.4.15; kvar är falsklarmen #95 till #97. Sedan kör piloten om och tar ställning till mål 5 |
+| 4 | Utökad testgrupp (Henrik), skannade pdf:er från Bolagsverket i skarp miljö | Första materialet kom 2026-12-15 (avsnitt 8.1). Testgruppen igång kring årsskiftet; realistiskt före jul är att byråerna är utsedda |
 | 5 | Bred utrullning till byråerna; separat beslut om tjänst med databas | Efter årsskiftet |
 
-### 8.1 Läge 2026-12-14
+### 8.1 Läge 2026-12-16
 
-Mätt på main efter 0.4.14:
+Mätt på 0.4.15 (2026-12-16; 0.4.14 inom parentes):
 
-- Testsviten: 2289 godkända, 1 överhoppad (ett valfritt beroende).
-- Testbanken, 18 filer, ingen sämre än facit 0.4.14. Nio verkliga årsredovisningar: 1 633 av 1 806 belopp avprickade
-  (90 %) och 4 avvikelser, som inte är granskade var för sig här. Nio påhittade testfall med planterade fel:
-  1 435 av 1 605 avprickade och 36 avvikelser.
-- Mutationsspärren på samma bank: av 3 068 avprickade belopp ger 7 inget larm när beloppet ändras med 100, och 47
-  när det ändras med 3.
-- Ingen verklig fil i banken har skannade sidor. Avläsningen av skannade sidor är alltså fortfarande bara prövad
-  med genererade sidbilder.
+- Testsviten: 2399 godkända, 1 överhoppad (ett valfritt beroende).
+- Testbanken, 18 filer, granskad mot facit 0.4.14 och skriven som facit 0.4.15. Nio verkliga årsredovisningar: 1 681
+  av 1 806 belopp avprickade (93 %; 1 633) och samma 4 avvikelser. Två filer fick färre avprickade, granskat: nollor
+  i en not som saknas i fjol är grå (#89), och en omklassificering utan motpost är grå (S12). S12 och S13 ger inga
+  nya avvikelser i banken. Nio påhittade testfall med planterade fel: 1 441 av 1 605 avprickade (1 435) och 36
+  avvikelser.
+- Mutationsspärren på samma bank: av 3 122 avprickade belopp ger 6 inget larm när beloppet ändras med 100, och 46
+  när det ändras med 3 (7 och 47 av 3 068).
+- Avläsningen är prövad på tre verkliga skannade fjolårsfiler från piloten (issue #94, 2026-12-16): efter rättningarna
+  lästes alla belopp lika i båda läsningarna, och summorna i de avlästa filerna stämmer. Utfall, fel och det som
+  återstår: [docs/avlasning-verkliga-skanningar.md](docs/avlasning-verkliga-skanningar.md). En av bankens
+  fjolårsfiler är skannad; regressionen har inga läsningar av den, så S8 uteblir där som förut.
+
+Fas 4-gruppens första material (2026-12-15, 25 filer från en byrå, de flesta hämtade från AllaBolag), kört på 0.4.14
+utanför testbanken (`inkommande/`, aldrig i git):
+
+- 16 filer har textlager: 1 532 av 1 781 belopp avprickade (86 %), 17 röda. 5 av de röda bedöms vara verkliga fel i
+  årsredovisningarna, men byrån har inte bekräftat det (avrundning mellan BR och disposition, avskrivningar som noten inte förklarar, en rad i kr i en
+  flerårsöversikt i tkr). 12 är falsklarm med tre orsaker (#95, #96, #97).
+- 8 filer är skannade och är inte avlästa. Tillsammans med tre skannade fjolårsfiler från piloten är det de första
+  riktiga skanningarna (#94).
+- Byråns egna fyra kända fel är text eller saknad not, alltså utanför v1.
 
 Öppna issues:
 
@@ -183,6 +255,12 @@ Mätt på main efter 0.4.14:
 | #61 Sidnummer som belopp | Rättat i 0.4.9. Väntar på att pilotens skannade fil körs om |
 | #63 Eget kapital-tabellen | Del 1 till 3 rättade i 0.4.9, inte bekräftade på pilotens fil. Del 4 (fler kontroller mot tabellens rader, troligen Utdelning mot fjolårets resultatdisposition) väntar på besked om vilka rader som avses |
 | #64 Notnumret grönt i stället för beloppet | Prototyp bakom `--notnummer-gront`. Väntar på pilotgruppens beslut |
+| #89, #90 Summarader i noter (S5, S8) | Rättat i 0.4.15. Väntar på att pilotens fil körs om |
+| #91 Omklassificeringar mot varandra | S12 i 0.4.15, inga falsklarm i testbanken. Väntar på att pilotens fil körs om |
+| #92 Delbelopp i noter syns som prövade (S4) | S13 i 0.4.15: delen prövas mot att den inte är större än posten och förblir grå med skälet |
+| #93 S8-text och skuldnoter | Texten rättad i 0.4.15. Skuldnoterna väntar på pilotens fil |
+| #94 Skannade fjolårsfiler (G1, G3) | Rättat i 0.4.15 och prövat på pilotens tre skannade fjolårsfiler. Väntar på pilotens omkörning |
+| #95, #96, #97 Falsklarm i fas 4-materialet | Inte påbörjade |
 
 Mål 5 i avsnitt 2 är inte nått: piloten har inte godkänt verktyget för en större testgrupp.
 
@@ -212,7 +290,12 @@ Mål 5 i avsnitt 2 är inte nått: piloten har inte godkänt verktyget för en s
 7. Ska notnumret bli grönt i stället för beloppet när en post stämmer med sin not (issue #64)? Förslag från en
    pilotanvändare 2026-12-10, övriga har inte svarat. (Pilotgruppen)
 8. Vad krävs för att piloten ska godkänna verktyget för en större testgrupp (mål 5), vilka ingår i gruppen och när
-   startar den? (Pilotgruppen)
+   startar den? (Pilotgruppen) **Delvis besvarad 2026-12-15:** kravspecifikationen ger kriterierna, tolkade i
+   avsnitt 2.1. Tolkningen ska stämmas av med piloten. Vilka som ingår i testgruppen och när den startar är öppet.
+9. Krav G2 säger att AI ska läsa av "när skript inte räcker". Avses bara skannade sidor, som i princip 3, eller
+   också textfiler som koden läser fel? Förslag: bara skannade sidor; fel i textfiler rättas i koden. (Pilotgruppen)
+10. Krav K4 nämner eget kapital som not hos större bolag. Det är inte prövat på en riktig fil. Kan piloten skicka en
+    sådan årsredovisning? (Pilotgruppen)
 
 ## 10. Styrning
 
