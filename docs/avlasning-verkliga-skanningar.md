@@ -87,3 +87,60 @@ kontroller och uttaget av 13 sidbilder, tog ungefär 8 sekunder.
 - **S8 är bara mätt på en fil**, eftersom årets filer för de två bokslutsprogramfilerna saknas.
 - **Inte prövat:** Claude Chat utan underagenter (läsning B i samma samtal), skanningar i lägre upplösning, sneda
   sidor och handskrivna belopp.
+
+# Fas 4: åtta skannade årsredovisningar (0.4.15, 2026-12-16)
+
+Fas 4-gruppen skickade 25 årsredovisningar 2026-12-15. Åtta av dem saknar textlager helt och lästes av med 0.4.15
+som skillen beskriver. Det var första gången årets fil (inte fjolårets) lästes av på riktiga skanningar. Filerna
+kommer från flera bokslutsprogram, och några är signerade med en e-signeringstjänst. Ingen hade en fjolårsfil, så
+jämförelsen med fjolåret (S8) prövades inte.
+
+Läsningarna gjordes i underagenter, alla i samma våg: 18 agenter för läsning A och 21 för läsning B, med 3–7 sidor
+var. Läsning A och B av samma sida gjordes alltid av olika agenter. Varje agent använde 90 000–122 000 tokens, totalt
+ungefär 4 miljoner för 84 sidor. En våg tog under en minut. Läsningar och rapporter ligger utanför git.
+
+## Utfall
+
+| Fil | Sidor (avlästa före underskrifterna) | Belopp lika i båda läsningarna | Avprickade | Röda | Bedömning av de röda |
+|---|---|---|---|---|---|
+| 1 | 11 (8) | 178 av 178 | 160 av 176 | 2 | falsklarm, #96 |
+| 2 | 8 (8) | 148 av 148 | 115 av 146 | 2 | falsklarm, #96 |
+| 3 | 14 (11) | 226 av 231 | 158 av 189 | 2 | falsklarm, #96 |
+| 4 | 16 (9) | 151 av 151 | 133 av 147 | 2 | falsklarm, #96 |
+| 5 | 8 (8) | 137 av 137 | 128 av 137 | 0 | |
+| 6 | 7 (7) | 128 av 128 | 115 av 128 | 1 | verklig avvikelse i dokumentet (S6, se nedan) |
+| 7 | 8 (8) | 112 av 112 | 103 av 112 | 0 | |
+| 8 | 12 (9) | 196 av 196 | 172 av 194 | 6 | 2 falsklarm #96, 4 falsklarm #106 |
+| **Summa** | **84 (68)** | **1 276 av 1 281** | **1 084 av 1 229 (88 %)** | **15** | **14 falsklarm, 1 verklig** |
+
+"Avprickade" är prövade och stämmer plus bara i summa. Varje rött belopp är jämfört med sidbilden.
+
+## Vad det visar
+
+- **Avläsningen håller.** Alla åtta filer lästes av. 1 276 av 1 281 belopp lästes lika i båda läsningarna. De fem
+  som skilde sig var tre sidnummer i en innehållsförteckning, som inte kontrolleras, och två belopp i en not där en
+  rubrikrad över dotterföretagen bara fanns i den ena läsningen. De blev grå, inte röda. Ingen avvikelse beror på en
+  felläsning: ingen summa, ingen balans och inget årets resultat avviker, utom där enheten blev fel (#106).
+- **Underskrifterna.** I fyra filer slutade avläsningen vid underskrifterna, och 16 sidor revisionsberättelse och
+  signeringslogg användes inte. Läsning A gjordes ändå för alla sidor, eftersom programmet först ser var
+  underskrifterna står när läsningarna finns. Läsning B begärdes också för sidorna efter underskrifterna.
+- **Signeringsstämpeln** (ett id i sidfoten) i en fil togs bort som sidfot och blev inget belopp.
+- **Falsklarm finns kvar** (krav 2 i pilotens kravspec). Ingen av orsakerna har med skanningen att göra.
+  - #96 (S4, medelantalet anställda jämförs med Personalkostnader): 10 av 14. Fem av åtta filer har en personalnot
+    med bara medelantal, och resultaträkningen hänvisar till den.
+  - #106 (ny): dokumentets enhet tas från flerårsöversiktens "Belopp i Tkr", fast resten av årsredovisningen står i
+    kronor. Balansräkningens andra sida tappar dessutom sin "Belopp i kr". S3 och S7 räknar då om mellan kr och
+    tkr: 4 av 14.
+- **Den verkliga avvikelsen.** I en fil stämmer soliditeten för fjolåret i flerårsöversikten inte med fjolårets
+  kolumn i balansräkningen. Siffran i översikten går ihop med en balansräkning där en negativ kassa och en negativ
+  skatteskuld är omförda. Troligen är den hämtad ur fjolårets årsredovisning utan att räknas om. Det är en avvikelse
+  i dokumentet, inte i programmet. Den ansvariga medarbetaren bedömer den.
+
+## Vad som återstår
+
+- **Varningen "lika i varje tecken"** kom på 16 av 68 avlästa sidor (förut 3 av 51). Agenterna var olika och såg
+  aldrig den andra läsningen, så varningen är ett falsklarm på alla 16. På rena skanningar av tabellsidor är
+  teckenidentiska läsningar vanliga, och varningen bör ses över innan den visas för användare.
+- **Läsning B efter underskrifterna** kostar tokens utan att användas, här 16 av 84 sidor. Programmet kunde begära
+  läsning B bara för sidorna före underskrifterna, när läsning A visar var de står.
+- **Fas 4-gruppens fjolårsfil** (en skannad fjolårsfil till en av textfilerna) är inte avläst.
