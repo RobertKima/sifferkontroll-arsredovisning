@@ -510,3 +510,137 @@ def esignerad_tj(sokvag, mal):
     with open(str(mal), "wb") as fh:
         w.write(fh)
     return mal
+
+
+def _winansi_bredder(typsnitt="Helvetica"):
+    """/FirstChar 32, /LastChar 255 och /Widths för ett standardtypsnitt med WinAnsiEncoding, som ett program som
+    bäddar in bredderna skriver dem."""
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+    def bredd(kod):
+        try:
+            return round(stringWidth(bytes([kod]).decode("cp1252"), typsnitt, 1000))
+        except UnicodeDecodeError:
+            return 0
+    return 32, 255, [bredd(k) for k in range(32, 256)]
+
+
+def en_strang_per_rad(sokvag, mal, ordavstand=0.0, kolumner="mellanslag"):
+    """Skriver om pdf:en så att kolumnerna på en textrad bara framgår av teckenbredderna inne i en textvisning
+    (issue #97). Typsnittet får /Widths, som i de filer där felet hittades.
+
+    kolumner="mellanslag": varje textrad blir en enda textsträng, "BT /F1 8.5 Tf Tw 1 0 0 1 x y Tm (Belopp vid årets
+    ingång      50 000        -30 000) Tj ET". Luckan mellan två fält fylls med så många mellanslag som närmast ger
+    fältets läge (minst ett). ordavstand: Tw i punkter, som gör varje mellanslag bredare, så att luckorna mellan
+    kolumnerna blir några få och breda mellanslag. Fälten står högst ett halvt mellanslag från sina lägen.
+
+    kolumner="forskjutning": som de två verkliga filerna i issuen. Sidan har "1 0 0 -1 0 h cm", teckenstorlek 1 och
+    textmatrisen "g 0 0 -g x y Tm" (g är teckenstorleken). Radens första fält (radnamnet) står i ett eget textobjekt,
+    och resten av fälten i ett textobjekt med en enda TJ där varje nästa fält följer efter en stor förskjutning:
+    "[(50 000) -6800 (12 345)] TJ". Fälten står exakt på sina lägen."""
+    if kolumner == "forskjutning":
+        return _forskjutna_kolumner(sokvag, mal)
+    import pypdf
+    from pypdf.generic import (ArrayObject, ByteStringObject, ContentStream, FloatObject, NameObject,
+                               NumberObject)
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+    forsta, sista, bredder = _winansi_bredder()
+    r = pypdf.PdfReader(str(sokvag))
+    w = pypdf.PdfWriter()
+    for sida in r.pages:
+        bitar, typsnitt, storlek, tm = [], None, None, None
+        for operander, op in ContentStream(sida.get_contents(), None).operations:
+            if op == b"Tf" and len(operander) == 2:
+                typsnitt, storlek = operander[0], float(operander[1])
+            elif op == b"Tm" and len(operander) == 6:
+                tm = (float(operander[4]), float(operander[5]))
+            elif op == b"Tj" and tm is not None:
+                bitar.append((typsnitt, storlek, tm[0], tm[1], str(operander[0])))
+        rader = {}
+        for b in bitar:
+            rader.setdefault((b[0], b[1], b[3]), []).append(b)
+        ut = []
+        for (typsnitt, grad, y), falt in rader.items():
+            falt.sort(key=lambda b: b[2])
+            mellanslag = stringWidth(" ", "Helvetica", grad) + ordavstand
+            x0, pos, strang = falt[0][2], falt[0][2], ""
+            for i, (_, _, x, _, t) in enumerate(falt):
+                if i:
+                    n = max(1, round((x - pos) / mellanslag))
+                    strang += " " * n
+                    pos += n * mellanslag
+                strang += t
+                pos += stringWidth(t, "Helvetica", grad) + t.count(" ") * ordavstand
+            ut += [([], b"BT"), ([typsnitt, FloatObject(grad)], b"Tf"), ([FloatObject(ordavstand)], b"Tw"),
+                   ([NumberObject(1), NumberObject(0), NumberObject(0), NumberObject(1), FloatObject(round(x0, 3)),
+                     FloatObject(round(y, 3))], b"Tm"),
+                   ([ByteStringObject(strang.encode("cp1252"))], b"Tj"), ([], b"ET")]
+        ny = ContentStream(None, None)
+        ny.operations = ut
+        sida[NameObject("/Contents")] = ny
+        fonter = sida["/Resources"].get_object()["/Font"].get_object()
+        for ref in fonter.values():
+            font = ref.get_object()
+            font[NameObject("/FirstChar")] = NumberObject(forsta)
+            font[NameObject("/LastChar")] = NumberObject(sista)
+            font[NameObject("/Widths")] = ArrayObject([NumberObject(b) for b in bredder])
+        w.add_page(sida)
+    with open(str(mal), "wb") as fh:
+        w.write(fh)
+    return mal
+
+
+def _forskjutna_kolumner(sokvag, mal):
+    import pypdf
+    from pypdf.generic import (ArrayObject, ByteStringObject, ContentStream, FloatObject, NameObject,
+                               NumberObject)
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+    def tal(v):
+        return FloatObject(round(v, 6))
+
+    forsta, sista, bredder = _winansi_bredder()
+    r = pypdf.PdfReader(str(sokvag))
+    w = pypdf.PdfWriter()
+    for sida in r.pages:
+        hojd = float(sida.mediabox.height)
+        bitar, typsnitt, storlek, tm = [], None, None, None
+        for operander, op in ContentStream(sida.get_contents(), None).operations:
+            if op == b"Tf" and len(operander) == 2:
+                typsnitt, storlek = operander[0], float(operander[1])
+            elif op == b"Tm" and len(operander) == 6:
+                tm = (float(operander[4]), float(operander[5]))
+            elif op == b"Tj" and tm is not None:
+                bitar.append((typsnitt, storlek, tm[0], tm[1], str(operander[0])))
+        rader = {}
+        for b in bitar:
+            rader.setdefault((b[0], b[1], b[3]), []).append(b)
+        ut = [([NumberObject(1), NumberObject(0), NumberObject(0), NumberObject(-1), NumberObject(0), tal(hojd)],
+               b"cm")]
+        for (typsnitt, grad, y), falt in rader.items():
+            falt.sort(key=lambda b: b[2])
+            grupper = [falt[:1], falt[1:]] if len(falt) > 1 else [falt]
+            for grupp in grupper:
+                x0, pos, matris = grupp[0][2], grupp[0][2], []
+                for i, (_, _, x, _, t) in enumerate(grupp):
+                    if i:
+                        matris.append(NumberObject(-round((x - pos) / grad * 1000)))
+                        pos += round((x - pos) / grad * 1000) / 1000 * grad
+                    matris.append(ByteStringObject(t.encode("cp1252")))
+                    pos += stringWidth(t, "Helvetica", grad)
+                ut += [([], b"BT"), ([typsnitt, NumberObject(1)], b"Tf"),
+                       ([tal(grad), NumberObject(0), NumberObject(0), tal(-grad), tal(x0), tal(hojd - y)], b"Tm"),
+                       ([ArrayObject(matris)], b"TJ") if len(matris) > 1 else ([matris[0]], b"Tj"), ([], b"ET")]
+        ny = ContentStream(None, None)
+        ny.operations = ut
+        sida[NameObject("/Contents")] = ny
+        for ref in sida["/Resources"].get_object()["/Font"].get_object().values():
+            font = ref.get_object()
+            font[NameObject("/FirstChar")] = NumberObject(forsta)
+            font[NameObject("/LastChar")] = NumberObject(sista)
+            font[NameObject("/Widths")] = ArrayObject([NumberObject(b) for b in bredder])
+        w.add_page(sida)
+    with open(str(mal), "wb") as fh:
+        w.write(fh)
+    return mal

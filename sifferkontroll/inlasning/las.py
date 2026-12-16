@@ -34,6 +34,8 @@ class Inlast:
     skannade_sidor: list = field(default_factory=list)
     sidhuvuden: list = field(default_factory=list)  # texten i sidhuvudet som rensningen tog bort (bolagsnamnet)
     avbrott: dict = None  # satt när avläsningen avbröts efter underskrifterna (konvertering/underskrifter.py)
+    # Sidor där tabellraderna står som en textsträng och kolumnerna inte gick att läsa ut säkert (issue #97)
+    osakra_kolumnsidor: list = field(default_factory=list)
 
 
 def _rader(text):
@@ -89,7 +91,8 @@ def las_pdf(path: Path) -> Inlast:
     except Exception:  # klassningen är en varning, inte ett krav för att läsa textsidorna
         skannade = []
     sidor, lag, huvuden = _rensa(sidor, [besk] if besk else [])
-    return Inlast(str(path), "pdf", sidor, lag, skannade, huvuden)
+    return Inlast(str(path), "pdf", sidor, lag, skannade, huvuden,
+                  osakra_kolumnsidor=list(pdftext.lagningar(reader).get("osakra_kolumner", [])))
 
 
 def _cellvarde(c):

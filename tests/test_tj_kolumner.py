@@ -45,7 +45,10 @@ def _tjpdf(tmp_path, t=None):
 
 
 def _utan_tj(monkeypatch):
+    """Utan uppdelningen av TJ. Uppdelningen av textsträngar (issue #97) delar också en TJ vid stora luckor, så den
+    stängs av med."""
     monkeypatch.setattr(pdftext, "_dela_tj", lambda sida, ops=None: False)
+    monkeypatch.setattr(pdftext, "_dela_strangrader", lambda sida, ops=None: (False, False))
 
 
 def _ek_sida(reader):
@@ -182,7 +185,7 @@ def test_andra_filtyper_ger_samma_text_med_och_utan_uppdelningen(filtyp, tmp_pat
 def _sida_utan_uppdelning(tmp_path, monkeypatch):
     """E-signeringssidan efter de tidigare lagningarna, före uppdelningen av TJ."""
     with monkeypatch.context() as m:
-        m.setattr(pdftext, "_dela_tj", lambda sida, ops=None: False)
+        _utan_tj(m)
         reader = pdftext.oppna(_tjpdf(tmp_path))
     return _ek_sida(reader)
 
@@ -280,3 +283,13 @@ def test_radavstandet_gar_med_in_i_textobjektet_fran_utanfor(utanfor, tmp_path, 
     # Tm [1 0 0 -1 x y] flyttas av T* till y + TL; alla delar efter den första ska stå på den raden
     assert any(m[5] == pytest.approx(tm[5] + 13.5) and m[4] > tm[4] for m in nya), nya
     assert not any(m[5] == pytest.approx(tm[5]) and m[4] > tm[4] for m in nya)
+
+
+def test_uppdelningen_av_textstrangar_klarar_ocksa_filen(tmp_path, monkeypatch):
+    """Uppdelningen av textsträngar (issue #97) räknar läget för varje tecken i en TJ, också förskjutningarna, och
+    ger samma kolumner som uppdelningen av TJ när den ensam får dela sidan."""
+    monkeypatch.setattr(pdftext, "_dela_tj", lambda sida, ops=None: False)
+    inlast, dok, _ = _kor(_tjpdf(tmp_path))
+    assert any("textsträng delades upp per fält" in r for r in inlast.lagningar), inlast.lagningar
+    assert _kolumner_och_belopp(dok) == (FEM, VANTAT)
+    assert dok["varningar"] == []
