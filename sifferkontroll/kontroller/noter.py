@@ -16,6 +16,12 @@ postens namn, Redovisat värde-raden eller Summa-raden. Flera Utgående-rader ut
 (Medelantal anställda, en text) är ingen specifikation av beloppet och jämförs inte. En not som raden hänvisar till
 men som inte finns kan inte kontrolleras, och det sägs.
 
+**Antal personer** (issue #96). Rader under rubriken "Medelantalet anställda" (och "Medelantal anställda", "Antal
+anställda", "varav män", "Kvinnor") är antal personer, inte kronor, och är aldrig summarader eller delar av posten,
+också när blocket har en egen Summa- eller Totalt-rad (`_antalsrader`). Har noten bara antal prövas kopplingen till
+Personalkostnader inte, och raderna får skälet "antal anställda, jämförs inte med resultaträkningen". Har den också
+löner och sociala kostnader prövas bara kronbeloppen mot posten. Antalsraderna summeras fortfarande av S5.
+
 I resultaträkningen stämmer också samma belopp med omvänt tecken: noter visar ofta kostnader utan minus.
 
 **Delar av posten.** En not vars beloppsrader alla säger att de är en del av posten ("varav ...", "... som avser
@@ -81,6 +87,46 @@ DELMANGD = re.compile(r"^varav\b|\bsom avser\b|\b(?:förfaller|ska betalas|skall
 KONCERN = re.compile(r"\bkoncern")
 REDOVISAT = re.compile(r"^(?:summa )?(?:redovisat|bokfört) värde(?: vid (?:årets|räkenskapsårets|periodens) "
                        r"(?:slut|utgång))?$")
+# Antal personer, inte kronor (issue #96): "Medelantalet anställda", "Antal anställda", "varav män", "Kvinnor".
+# Inte "Antal aktier": bara antal personer.
+ANTAL = re.compile(r"\bmedelantal|\bantal\b.*\b(?:anställda|personer|årsarbet|heltid)|^(?:varav )?(?:män|kvinnor)\b")
+# En rad med kronor avslutar ett block med antal: löner, sociala avgifter och pensionskostnader.
+KRONOR = re.compile(r"lön|ersättning|arvode|social|pension|kostnad|avgift|skatt")
+ANTAL_SKAL = "antal anställda, jämförs inte med resultaträkningen"
+
+
+def _antalsrader(t):
+    """id för tabellens rader som är antal personer (issue #96): rader som själva säger det (ANTAL), och raderna under
+    en rubrik som säger det (också notens egen rubrik, "Not 2 Medelantal anställda"), till och med blockets första
+    summarad. En annan rubrik eller en rad med kronor (KRONOR) avslutar blocket."""
+    ut, i_block = set(), bool(ANTAL.search(normalisera_namn(t.get("rubrik") or "")))
+    for r in t["rader"]:
+        n = normalisera_namn(r["text"])
+        if r["typ"] != "belopp":
+            if n:
+                i_block = bool(ANTAL.search(n))
+            continue
+        if ANTAL.search(n):
+            ut.add(id(r))
+            i_block = True
+        elif KRONOR.search(n):
+            i_block = False
+        elif i_block:
+            ut.add(id(r))
+            if r.get("summaord") == "stark":
+                i_block = False
+    return ut
+
+
+def antalsrader(dokument):
+    """{(tabell, rad)} för noternas rader med antal personer: S4 jämför dem aldrig med räkningarna (issue #96)."""
+    ut = set()
+    for a in dokument["avsnitt"]:
+        if a["typ"] == "noter":
+            for t in a["tabeller"]:
+                antal = _antalsrader(t)
+                ut.update((t["id"], r["nr"]) for r in t["rader"] if id(r) in antal)
+    return ut
 
 
 def notnummer(text):
@@ -103,8 +149,10 @@ def _noter(dokument):
 
 
 def _summarader(tabeller, posttext=None):
-    """(grupp, [(avsnitt, tabell, rad)]) för notens summarader, enligt ordningen i modulens beskrivning."""
-    alla = [(a, t, r) for a, t in tabeller for r in t["rader"] if r["typ"] == "belopp"]
+    """(grupp, [(avsnitt, tabell, rad)]) för notens summarader, enligt ordningen i modulens beskrivning. Rader med
+    antal personer (_antalsrader) är aldrig summarader."""
+    alla = [(a, t, r) for a, t in tabeller for antal in [_antalsrader(t)] for r in t["rader"]
+            if r["typ"] == "belopp" and id(r) not in antal]
     postnamn = jamforelsenamn(posttext or "")
     if postnamn:
         samma = [x for x in alla if jamforelsenamn(x[2]["text"]) == postnamn]
@@ -124,8 +172,10 @@ def _summarader(tabeller, posttext=None):
 
 def _ar_del(text, posttext):
     """Säger raden i noten att den är en del av posten? DELMANGD, eller en rad om koncernföretag när posten själv
-    inte gäller koncernföretag."""
+    inte gäller koncernföretag. "Varav män" är antal personer, ingen del av posten (issue #96)."""
     n = normalisera_namn(text)
+    if ANTAL.search(n):
+        return False
     return bool(DELMANGD.search(n) or (KONCERN.search(n) and not KONCERN.search(normalisera_namn(posttext))))
 
 

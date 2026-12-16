@@ -157,6 +157,7 @@ def _avprickning(dokument, kontroller, fjolar=None, fjolar_skal=None, rak=frozen
             for n in [egen] + omfattar:
                 orsak.setdefault(n, []).append(k.get("orsak"))
     provade = _provade(kontroller, orsak, rak)
+    antal = noter.antalsrader(dokument)  # antal anställda i noterna (issue #96)
     celler = []
     for a in dokument["avsnitt"]:
         if not a.get("kontrolleras"):
@@ -168,6 +169,9 @@ def _avprickning(dokument, kontroller, fjolar=None, fjolar_skal=None, rak=frozen
                         continue
                     n = (t["id"], r["nr"], c["kolumn"])
                     s = status.get(n, "ej_kontrollerad")
+                    if s == "ej_kontrollerad" and n[:2] in antal and not c["osaker"]:
+                        # först bland skälen, och i stället för "ingen kontroll omfattar beloppet"
+                        orsak[n] = [noter.ANTAL_SKAL] + orsak.get(n, [])
                     if (s == "ej_kontrollerad" and n in notkopplade and not orsak.get(n) and not c.get("orsak")
                             and not c["osaker"]):
                         s = "notkopplad"  # bara notkopplingen prövade beloppet (issue #64)
