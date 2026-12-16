@@ -121,7 +121,10 @@ def forbered(inlast, mapp):
     upp_fil = mapp / "uppdrag.json"
     if upp_fil.is_file():
         upp = json.loads(upp_fil.read_text(encoding="utf-8"))
-        if upp.get("sha1") == sha and all((mapp / s["bild"]).is_file() for s in upp["sidor"]):
+        # Ett misslyckat uttag (saknad Pillow, diskfel) sparas inte: det görs om tills inga läsningar har lämnats in.
+        omforsok = bool(upp.get("fel")) and not any((mapp / INLAMNAT).glob("sida*")) and not any(
+            mapp.glob("sida*_[AB].txt"))
+        if upp.get("sha1") == sha and all((mapp / s["bild"]).is_file() for s in upp["sidor"]) and not omforsok:
             return upp
     for gammal in list(mapp.glob("sida*.png")) + list(mapp.glob("sida*_[AB].txt")):
         _ta_bort(gammal)

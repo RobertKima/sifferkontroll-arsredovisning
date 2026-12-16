@@ -117,12 +117,8 @@ def _dokument(fil, bas, saknas, hoppa_over=None, meddelanden=None, mapptillagg="
         raise Spard(f"Sidbilderna och läsningarna av {Path(fil).name} skulle hamna i git-repot {repo}. En kunds "
                     "årsredovisning får inte ligga i ett git-repo. Kör igen med --avlasning <mapp> utanför repot.")
     upp = avlasning.forbered(inl, mapp)
-    if upp["fel"]:  # krav G3: hellre inget resultat än en kontroll där sidans belopp saknas
-        sidor = ", ".join(str(f["sida"]) for f in upp["fel"])
-        raise LasFel("avlasning", f"Avläsningen av {Path(fil).name} misslyckades: sidbilden för sida {sidor} kunde "
-                     f"inte tas ut ({upp['fel'][0]['orsak']}). Ingen rapport skrevs, eftersom beloppen på sidorna "
-                     "annars skulle saknas i kontrollen. Be om en annan fil, till exempel pdf:en från "
-                     "bokslutsprogrammet eller en ny skanning.")
+    gran = _forsta_avskuren(inl, upp, mapp)
+    _stoppa_vid_fel(fil, [f for f in upp["fel"] if gran is not None and f["sida"] < gran])
     medd = avlasning.ta_emot(upp, mapp)  # låser läsningarna; B tas bara emot när A redan är låst
     if meddelanden is not None:
         meddelanden.extend(f"{Path(fil).name}: {m}" for m in medd)
@@ -130,9 +126,31 @@ def _dokument(fil, bas, saknas, hoppa_over=None, meddelanden=None, mapptillagg="
     if kvar:
         saknas.append((fil, mapp, upp, kvar))
         return None
+    # Först när läsningarna finns syns var underskrifterna slutar; en sida efter dem används aldrig.
+    gran = _forsta_avskuren(inl, upp, mapp)
+    _stoppa_vid_fel(fil, [f for f in upp["fel"] if gran is None or f["sida"] < gran])
     dok = avlasning.konvertera_med_avlasning(inl, mapp)
     _kontrollera_avlasning(fil, inl, dok)
     return dok
+
+
+def _forsta_avskuren(inl, upp, mapp):
+    """Första sidan efter underskrifterna så långt den går att se av läsningarna som finns, annars None."""
+    avbrott = avlasning.avbrott_for(inl, upp, mapp)
+    return avbrott["forsta_avskuren"] if avbrott else None
+
+
+def _stoppa_vid_fel(fil, fel):
+    """Krav G3: hellre inget resultat än en kontroll där sidans belopp saknas (LasFel, slutkod 3)."""
+    if not fel:
+        return
+    sidor = ", ".join(str(f["sida"]) for f in fel)
+    rad = ("Installera Pillow (python -m pip install Pillow) och kör igen."
+           if any("Pillow" in f["orsak"] for f in fel) else
+           "Be om en annan fil, till exempel pdf:en från bokslutsprogrammet eller en ny skanning.")
+    raise LasFel("avlasning", f"Avläsningen av {Path(fil).name} misslyckades: sidbilden för sida {sidor} kunde "
+                 f"inte tas ut ({fel[0]['orsak']}). Ingen rapport skrevs, eftersom beloppen på sidorna "
+                 f"annars skulle saknas i kontrollen. {rad}")
 
 
 def _kontrollera_avlasning(fil, inl, dok):
