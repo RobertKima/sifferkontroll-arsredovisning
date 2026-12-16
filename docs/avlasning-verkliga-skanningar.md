@@ -53,9 +53,11 @@ kontroller och uttaget av 13 sidbilder, tog ungefär 8 sekunder.
 ## Vad som inte fungerade (rättat i #94)
 
 1. **Fjolårets avläsning startade inte utan kommando.** Sedan 0.4.5 (issue #42) krävde den flaggan
-   `--avlas-fjolar`, och skillen skulle fråga användaren först. Nu startar avläsningen direkt. Årets kontroller och
-   en rapport utan jämförelsen med fjolåret skrivs redan vid första körningen. `--utan-avlasning-fjolar` finns för
-   den som inte vill läsa av fjolåret.
+   `--avlas-fjolar`, och skillen skulle fråga användaren först. Nu startar avläsningen direkt, enligt pilotens krav
+   G1 (2026-12-15). Ingen rapport skrivs förrän fjolåret är avläst. `--utan-avlasning-fjolar` används bara när
+   användaren själv avstår. Misslyckas avläsningen (krav G3) blir det slutkod 3 utan rapport: en sidbild går inte
+   att ta ut, eller inget belopp på de skannade sidorna lästes lika i båda läsningarna. Enstaka osäkra belopp blir
+   som förut grå.
 2. **Läsarna skrev samma sak på olika sätt, och beloppen kastades.** Före rättningen användes bara 161 av 214 och
    149 av 275 belopp. Nästan alla de övriga (137 av 179) blev osäkra av skälet "olika kolumner eller enhet", inte för
    att en siffra lästes olika. Orsakerna:

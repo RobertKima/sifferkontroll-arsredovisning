@@ -45,10 +45,10 @@ Rapporten heter `<namn>_sifferkontroll_UTKAST.xlsx`. I Claude Code hamnar den br
 `--rapport <fil.xlsx>` för en annan plats.
 
 Slutkoder: 0 inga avvikelser, 1 minst en avvikelse (också när jämförelsen med fjolåret uteblev), 3 filen gick inte
-att läsa (skälet skrivs ut), 4 Python, ett paket eller sifferkontrollens programkod saknas (skriptet skriver vad som
+att läsa eller läsas av (skälet skrivs ut, ingen rapport), 4 Python, ett paket eller sifferkontrollens programkod saknas (skriptet skriver vad som
 behövs), 5 skannade sidor behöver läsas av (nedan), 6 klart och inga avvikelser men utan jämförelse med fjolåret
 (användaren ville inte att den skannade fjolårsfilen läses av, se nedan), 7 en spärr stoppade körningen (nedan).
-Rapporten är skriven vid 0, 1 och 6, och vid 5 när bara fjolårets sidor återstår (då utan jämförelsen med fjolåret).
+Rapporten är skriven vid 0, 1 och 6, aldrig vid 3 eller 5.
 
 Saknas ett paket (slutkod 4): i Chats körmiljö installerar du `pypdf`, `openpyxl` och `Pillow` med pip. På
 användarens egen dator frågar du först, med kommandot som skriptet skrev ut; säger användaren nej, säg att
@@ -58,12 +58,11 @@ kontrollen inte kan köras utan paketen.
 
 Fjolårets fil från Bolagsverket är ofta inskannat papper, och en fil där textlagret bara är en signeringsrad räknas
 också som skannad. Skriptet läser då av fjolårets sidor på samma sätt som årets, och avläsningen startar direkt
-(slutkod 5, nedan). Fråga inte användaren först: gör läsningarna. Är årets fil läsbar har skriptet redan kört årets
-kontroller och skrivit rapporten utan jämförelsen med fjolåret (raden "Årets kontroller är körda ..."). Det är ett
-mellanresultat: visa hela resultatet när fjolårets sidor är avlästa och slutkoden inte längre är 5.
+(slutkod 5, nedan). Fråga inte användaren först: gör läsningarna, och säg kort att fjolårets sidor är skannade
+och läses av. Ingen rapport skrivs förrän fjolåret är avläst.
 
-Säger användaren att fjolårets sidor inte ska läsas av, före eller under avläsningen, kör samma kommando med
-`--utan-avlasning-fjolar`. Då blir körningen klar utan jämförelsen med fjolåret (S8), slutkod 6 om inget avviker,
+Avstå från fjolåret bara om användaren själv ber om det, före eller under avläsningen: kör då samma kommando med
+`--utan-avlasning-fjolar`. Föreslå det inte. Då blir körningen klar utan jämförelsen med fjolåret (S8), slutkod 6 om inget avviker,
 och utskriften och rapporten säger varför. Beloppen i jämförelsekolumnen är då inte kontrollerade mot fjolåret: de
 blir varken gröna eller avvikelser av det. Be gärna om en pdf från bokslutsprogrammet för fjolåret om de har den.
 
@@ -131,4 +130,5 @@ slutsats om vilket som är rätt. Frågar användaren varför något avviker: h�
 rapporten och till årsredovisningen; den ansvariga medarbetaren avgör.
 
 Med slutkod 3: säg vad som inte gick att läsa och be om en annan fil (pdf:en från bokslutsprogrammet, Excel-utkastet
-eller en ny skanning).
+eller en ny skanning). Börjar utskriften med att avläsningen misslyckades, säg det rakt ut: ingen rapport skrevs och
+inget resultat finns, varken för årets fil eller jämförelsen. Ge inga siffror ur läsningarna och gissa inte.

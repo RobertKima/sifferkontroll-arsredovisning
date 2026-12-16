@@ -8,10 +8,14 @@ Användning:
 Har en pdf skannade sidor läses de av först (avlasning.py): körningen tar ut sidbilderna, skriver vilka läsningar
 som behövs och slutar med slutkod 5. När läsningarna finns ger samma kommando kontrollen.
 
-Är fjolårets fil skannad (eller har bara en signeringsstämpel i textlagret) läses den av som årets (issue #94). Är
-årets fil klar körs årets kontroller ändå direkt och rapporten skrivs, med S8 som "kan inte kontrolleras" tills
-fjolårets sidor är avlästa; slutkoden är 5 så länge läsningar återstår. Med --utan-avlasning-fjolar (användaren vill
-inte läsa av fjolåret) uteblir S8 med ett skäl och inga sidbilder tas ut (issue #42).
+Är fjolårets fil skannad (eller har bara en signeringsstämpel i textlagret) läses den av som årets, utan att någon
+behöver be om det (issue #94, pilotens krav G1). Ingen rapport skrivs förrän varje fil är inläst eller avläst. Med
+--utan-avlasning-fjolar, som bara anges när användaren själv avstår, uteblir S8 med ett skäl och inga sidbilder tas
+ut (issue #42).
+
+Misslyckas avläsningen av en fil (krav G3) skrivs ingen rapport, och slutkoden är 3 med skälet: en sidbild går inte
+att ta ut, eller ingen av de avlästa sidornas belopp lästes lika i båda läsningarna. Belopp som bara delvis gick att
+läsa ([?] eller olika i läsningarna) blir som förut "kan inte kontrolleras" på en sida som i övrigt lästes.
 
 Läsningarna lämnas in genom att filerna skrivs och kommandot körs: varje körning låser de läsningar som finns
 (avlasning.ta_emot). Läsning B av en sida lämnas ut och tas emot först när läsning A av sidan är låst.
@@ -20,7 +24,7 @@ Rapporten, dokumentet, kontrollerna och avläsningsmappen skrivs aldrig inuti et
 kunds årsredovisning inte kan hamna i en commit.
 
 Slutkod 0: inga avvikelser. 1: minst en avvikelse. 3: filen gick inte att läsa (orsaken skrivs ut). 5: skannade
-sidor behöver läsas av (vilka och hur skrivs ut; återstår bara fjolårets sidor är rapporten utan S8 redan skriven).
+sidor behöver läsas av (vilka och hur skrivs ut; ingen rapport än).
 6: klart och inga avvikelser, men utan jämförelse med fjolåret (fjolårets fil är skannad och
 --utan-avlasning-fjolar angavs). 7: en spärr stoppade körningen (en inlämnad läsning har ändrats, eller
 en utfil skulle hamna i ett git-repo); vad som hänt och vad som ska göras skrivs ut. Avviker något ges 1 också när
@@ -113,6 +117,12 @@ def _dokument(fil, bas, saknas, hoppa_over=None, meddelanden=None, mapptillagg="
         raise Spard(f"Sidbilderna och läsningarna av {Path(fil).name} skulle hamna i git-repot {repo}. En kunds "
                     "årsredovisning får inte ligga i ett git-repo. Kör igen med --avlasning <mapp> utanför repot.")
     upp = avlasning.forbered(inl, mapp)
+    if upp["fel"]:  # krav G3: hellre inget resultat än en kontroll där sidans belopp saknas
+        sidor = ", ".join(str(f["sida"]) for f in upp["fel"])
+        raise LasFel("avlasning", f"Avläsningen av {Path(fil).name} misslyckades: sidbilden för sida {sidor} kunde "
+                     f"inte tas ut ({upp['fel'][0]['orsak']}). Ingen rapport skrevs, eftersom beloppen på sidorna "
+                     "annars skulle saknas i kontrollen. Be om en annan fil, till exempel pdf:en från "
+                     "bokslutsprogrammet eller en ny skanning.")
     medd = avlasning.ta_emot(upp, mapp)  # låser läsningarna; B tas bara emot när A redan är låst
     if meddelanden is not None:
         meddelanden.extend(f"{Path(fil).name}: {m}" for m in medd)
@@ -120,7 +130,22 @@ def _dokument(fil, bas, saknas, hoppa_over=None, meddelanden=None, mapptillagg="
     if kvar:
         saknas.append((fil, mapp, upp, kvar))
         return None
-    return avlasning.konvertera_med_avlasning(inl, mapp)
+    dok = avlasning.konvertera_med_avlasning(inl, mapp)
+    _kontrollera_avlasning(fil, inl, dok)
+    return dok
+
+
+def _kontrollera_avlasning(fil, inl, dok):
+    """Krav G3 (issue #94): en fil vars avläsning misslyckades ger ingen rapport. Misslyckad är den när inget belopp
+    på de avlästa sidorna lästes lika i båda läsningarna och filens belopp står på de skannade sidorna (en sidbild
+    som inte går att ta ut stoppas redan i _dokument). Då ger körningen LasFel (slutkod 3) med skälet."""
+    namn = Path(fil).name
+    av = dok.get("avlasning") or {}
+    textsidor = len(inl.sidor) - len(inl.skannade_sidor)
+    if av and av["lika"] == 0 and (av["belopp"] > 0 or textsidor == 0):
+        raise LasFel("avlasning", f"Avläsningen av {namn} misslyckades: {av['belopp']} belopp på de skannade sidorna, "
+                     "och inget av dem lästes lika i båda läsningarna. Ingen rapport skrevs. Be om en annan fil, till "
+                     "exempel pdf:en från bokslutsprogrammet eller en ny skanning.")
 
 
 class Spard(Exception):
@@ -155,13 +180,6 @@ def _fjolar_ej_last(fil, antal):
     return (f"Fjolårets fil är skannad och har inte lästs av ({Path(fil).name}, {antal} sidor). Jämförelsen med "
             "fjolåret (S8) gjordes inte och jämförelsetalen är inte kontrollerade mot fjolåret. Vill du läsa av "
             "fjolårets sidor (två läsningar per sida), kör samma kommando utan --utan-avlasning-fjolar")
-
-
-def _fjolar_avlases(fil, kvar):
-    sidor = len({s for s, _, _ in kvar})
-    return (f"Fjolårets fil är skannad och avläsningen av den är inte klar ({Path(fil).name}, {sidor} sidor kvar att "
-            "läsa av). Jämförelsen med fjolåret (S8) är inte gjord än och jämförelsetalen är inte kontrollerade mot "
-            "fjolåret. Den görs när fjolårets sidor är avlästa")
 
 
 def _skriv(a, dok, res):
@@ -226,17 +244,8 @@ def main(argv=None):
     for m in meddelanden:
         print(f"AVLÄSNING: {m}")
     if saknas:
-        if dok is not None:
-            # Bara fjolårets sidor återstår (issue #94): årets kontroller körs nu och rapporten skrivs utan S8, så att
-            # ett resultat finns medan fjolåret läses av. Avläsningen fortsätter utan att någon behöver be om den.
-            skal = _fjolar_avlases(saknas[0][0], saknas[0][3])
-            res = kontroller.kor(dok, fjolar=None, fjolar_skal=skal, notnummer_gront=a.notnummer_gront)
-            _skriv(a, dok, res)
-            s = res["sammanfattning"]
-            print(f"Årets kontroller är körda utan jämförelse med fjolåret: {s['belopp_avprickade']} av "
-                  f"{s['belopp_totalt']} belopp avprickade, {s['belopp_avviker']} avviker."
-                  + (f" Rapport utan S8 (preliminär): {Path(a.rapport).resolve()}" if a.rapport else "")
-                  + " Hela resultatet, med jämförelsen, visas när fjolårets sidor är avlästa.")
+        # Ingen rapport förrän varje fil är läst (issue #94, krav G1 och G3): en rapport utan fjolåret får inte se
+        # färdig ut medan fjolåret läses av.
         print(_skannade(saknas))
         return 5
     skal = _fjolar_ej_last(*hoppad[0]) if hoppad else None

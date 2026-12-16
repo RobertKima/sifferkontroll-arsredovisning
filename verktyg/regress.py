@@ -31,7 +31,8 @@ def kor(ar, fg):
         ut = Path(tmp) / "k.json"
         cmd = [sys.executable, "-m", "sifferkontroll", str(ar), "--ut", str(ut), "--avlasning", str(Path(tmp) / "avl")]
         if fg:
-            cmd += ["--fjolar", str(fg)]
+            # Banken har inga läsningar av skannade fjolårsfiler; utan flaggan skulle körningen vänta på dem (issue #94).
+            cmd += ["--fjolar", str(fg), "--utan-avlasning-fjolar"]
         p = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True)
         if not ut.exists():
             return f"ingen sammanfattning (slutkod {p.returncode}): {p.stderr.strip()[-200:]}"
