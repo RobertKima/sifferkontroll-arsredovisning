@@ -173,6 +173,7 @@ Turer, anrop och programtid per steg, för textfil och skannad fil: [Hastighet](
 | S9 | Belopp i förvaltningsberättelsens text mot RR/BR ("Nettoomsättningen uppgick till 22,4 Mkr") |
 | S10 | Summan av årets avskrivningar i anläggningsnoterna mot avskrivningsraden i resultaträkningen |
 | S11 | Årets ingående värden i noterna mot utgående: jämförelsekolumnen i samma not, och fjolårets not med `--fjolar` |
+| S13 | Delbelopp i noterna ("varav från koncernföretag", "senare än fem år") inte större än posten i RR/BR; grått, bara rött om delen är större |
 
 ## Tester
 

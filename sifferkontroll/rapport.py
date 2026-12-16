@@ -14,7 +14,7 @@ Flikar:
 3. Kontroller: varje kontroll som kördes, för den som vill se hur ett belopp prickades av.
 
 Varje färgat belopp har en kommentar som börjar med kontrollens namn i klartext och säger vad beloppet jämfördes med.
-Koderna S1–S11 är utvecklarens arbetsnamn: de finns i kontroller/1 men visas inte i rapporten.
+Koderna (S1, S2 ...) är utvecklarens arbetsnamn: de finns i kontroller/1 men visas inte i rapporten.
 
 Rapporten räknar inget själv. Den visar bara dokument/1 och kontroller/1.
 """
@@ -69,8 +69,9 @@ KONTROLLNAMN = {"S1": "Summa", "S2": "Balansräkningen går ihop", "S3": "Årets
                 "S6": "Flerårsöversikten mot räkningarna", "S7": "Resultatdispositionen",
                 "S8": "Jämförelse med fjolårets årsredovisning", "S9": "Belopp i förvaltningsberättelsens text",
                 "S10": "Årets avskrivningar i noterna mot resultaträkningen",
-                "S11": "Ingående värden i noten mot utgående"}
-KOD = re.compile(r"\bS(?:1[01]|[1-9])\b")
+                "S11": "Ingående värden i noten mot utgående",
+                "S13": "Delbelopp i noten mot posten"}
+KOD = re.compile(r"\bS\d{1,2}\b")
 FORSTA_BELOPPSKOLUMN = 4  # A sida, B text, C not, D ... belopp
 
 
@@ -120,6 +121,8 @@ def _beskriv(k):
         delar.append(f"Kunde inte kontrolleras: {k.get('orsak')}.")
     if k.get("mot"):
         delar.append(f"Jämfört med {k['mot'].get('text')} (sida {k['mot'].get('sida')}).")
+    if k.get("ej_avprickad"):
+        delar.append(k["ej_avprickad"][0].upper() + k["ej_avprickad"][1:] + ".")
     if k.get("fjolar"):
         delar.append(_fjolarets(k, decimal))
     if k.get("formel"):
@@ -158,6 +161,9 @@ def _vad(k, nyckel):
         return "mot fjolårets årsredovisning"
     if kod == "S2":
         return "balansräkningen går ihop"
+    if kod == "S13" and egen and " är en del av " in text:
+        # bara att delen inte är större än posten (issue #92), aldrig "mot posten", som läses som lika
+        return f"inte större än {text.split(' är en del av ', 1)[1]} i {k.get('jamfort_med') or 'räkningarna'}"
     lika = text[0].lower() + text[1:].replace(" = ", " är lika med ") if " = " in text else None
     if i_rader:
         if k.get("jamfort_med") == "notens text":
