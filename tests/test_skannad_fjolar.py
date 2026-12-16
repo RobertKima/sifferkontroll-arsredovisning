@@ -172,6 +172,38 @@ def test_misslyckat_uttag_gors_om_nar_orsaken_ar_borta(tmp_path, capsys, monkeyp
     assert "SKANNADE SIDOR: fjol.pdf" in capsys.readouterr().out
 
 
+def test_sida_som_misslyckades_en_gang_tas_ut_igen_utan_att_lasningar_rors(tmp_path, capsys, monkeypatch):
+    """En sidbild som inte gick att ta ut en gång (diskfel) tas ut på nytt vid nästa körning, också när läsningar
+    av de andra sidorna redan finns. De läsningarna rörs inte."""
+    from sifferkontroll.inlasning import sidbilder
+    from skanning import lamna_in
+    riktig = sidbilder.ta_ut
+    txt = text("HAN-REN", "fg_arsredovisning_2025.txt")
+    sista = max(sidor(txt))
+    fel_en_gang = {"pa": True}
+
+    def ta_ut(pdf, sidlista, mapp):
+        ut = riktig(pdf, [s for s in sidlista if not (fel_en_gang["pa"] and s == sista)], mapp)
+        if fel_en_gang["pa"] and sista in sidlista:
+            ut["fel"].append({"sida": sista, "orsak": "bilden kunde inte sparas (OSError)"})
+        return ut
+
+    monkeypatch.setattr(sidbilder, "ta_ut", ta_ut)
+    fjol = _fjolar_pdf("bild", tmp_path)
+    argv = [str(_ars(tmp_path)), "--fjolar", str(fjol), "--avlasning", str(tmp_path / "avl")]
+    assert main(argv) == 5
+    mapp = tmp_path / "avl" / "fjol_avlasning"
+    lamna_in(mapp, {nr: ("\n".join(till_lasning(r)),) * 2 for nr, r in sidor(txt).items() if nr != sista},
+             vag=("A",))
+    capsys.readouterr()
+    last_a = (mapp / "inlamnat" / "sida01_A.txt").read_text(encoding="utf-8")
+    fel_en_gang["pa"] = False
+    main(argv)
+    assert (mapp / f"sida{sista:02d}.png").is_file()
+    assert (mapp / "inlamnat" / "sida01_A.txt").read_text(encoding="utf-8") == last_a
+    assert json.loads((mapp / "uppdrag.json").read_text(encoding="utf-8"))["fel"] == []
+
+
 def test_sida_efter_underskrifterna_som_inte_gar_att_ta_ut_stoppar_inte(tmp_path, capsys, monkeypatch):
     """Sidan efter underskrifterna används aldrig; att dess sidbild inte gick att ta ut ger inte slutkod 3."""
     from sifferkontroll.inlasning import sidbilder
