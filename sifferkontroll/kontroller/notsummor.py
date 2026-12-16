@@ -6,6 +6,8 @@ omfattar. Raderna tas ur noten själv, aldrig ur en mall.
 En summa som bara upprepar en enda post (en enradig not med summarad) stämmer inte av något och ger ingen
 kontroll; en summa av en enda delsumma som själv kontrollerats (Redovisat värde = Utgående anskaffningsvärden) gör det.
 En Summa-rad som INTE är lika med sin enda rad avviker däremot (issue #47): summan kan inte vara något annat än raden.
+En summarad utan text eller "Summa ..." direkt under notens enda rad prövas mot raden (issue #90): lika ger en kontroll
+som stämmer, men beloppen blir bara i summa tills raden är prövad på annat sätt (S8); olika avviker.
 Det gäller nottabellen som börjar med notens rubrik; i en senare tabell i samma not (en ny kolumnrubrik mitt i noten)
 kan summan omfatta rader ovanför kolumnrubriken, och där kan den inte kontrolleras som förut.
 """

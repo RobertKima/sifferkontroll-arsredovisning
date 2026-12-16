@@ -102,7 +102,7 @@ def test_avvikande_jamforelsetal_visar_fjolarets_belopp(testpaket):
     assert _farg(c) == rapport.ROD
     t = c.comment.text
     assert t.startswith("Jämförelse med fjolårets årsredovisning")
-    assert "Står 1 100 000, beräknat 1 080 000" in t
+    assert "Står 1 100 000, i fjolårets årsredovisning 1 080 000" in t  # issue #93
     assert "I fjolårets årsredovisning, Kundfordringar, sida 4: 1 080 000." in t
 
 

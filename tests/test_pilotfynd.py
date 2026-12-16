@@ -348,9 +348,10 @@ def test_summarad_som_bara_finns_ena_aret_namns_inte(tmp_path):
     res = _kor_med_fjol(tmp_path, _byt(HAN, rad, rad + "\n" + summa), HAN_FJOL)
     assert _s8_ej(res) == []
     sum_rad = [c for c in res["belopp"] if c["text"] == "" and c["belopp"] == "3 000 000"]
-    # Summaraden nämns inte i S8. Grön blir den inte heller: en enradig not stämmer inte av något (issue #1).
-    assert sum_rad and all(c["status"] == "ej_kontrollerad" and c["orsak"] == "ingen kontroll omfattar beloppet"
-                           for c in sum_rad), sum_rad
+    # Ingen S8-avvikelse eller rad som inte kunde kontrolleras för summaraden. Sedan issue #90 prövas den mot notens
+    # enda rad (S5) och dess jämförelsetal mot fjolårets rad (S8): grön i jämförelsekolumnen, bara i summa i årets
+    # kolumn, där inget prövar raden (issue #1).
+    assert sorted((c["kolumn"], c["status"]) for c in sum_rad) == [(0, "bara_i_summa"), (1, "stammer")], sum_rad
     # och tvärtom: summaraden finns bara i fjolårets not
     rad_f = _rad_med(HAN_FJOL, "Företagsinteckningar")
     summa_f = " " * len("Företagsinteckningar") + rad_f[len("Företagsinteckningar"):]

@@ -107,6 +107,12 @@ def _fjolarets(k, decimal):
     return f"Samma som i {plats}: {belopp}." if k["status"] == "stammer" else f"I {plats}: {belopp}."
 
 
+def _jamfort_med(k):
+    """Vad det angivna beloppet jämfördes med i en avvikelse: "i fjolårets årsredovisning" när beloppet är fjolårets
+    och inte uträknat (S8, issue #93), annars "beräknat"."""
+    return "i fjolårets årsredovisning" if k["kontroll"] == "S8" and k.get("fjolar") else "beräknat"
+
+
 def _beskriv(k):
     """En kontroll i några meningar, för kommentarer och listor: kontrollens namn först, sedan vad som jämfördes."""
     decimal = isinstance(k.get("angivet"), float)
@@ -114,7 +120,7 @@ def _beskriv(k):
     if k["status"] == "avviker" and k.get("beraknat") is None and k.get("orsak"):
         delar.append(f"Avviker: {k['orsak']}.")  # inget belopp att jämföra med, till exempel en not som saknas
     elif k["status"] == "avviker":
-        delar.append(f"Står {_tal(k.get('angivet'), decimal)}, beräknat {_tal(k.get('beraknat'), decimal)}, "
+        delar.append(f"Står {_tal(k.get('angivet'), decimal)}, {_jamfort_med(k)} {_tal(k.get('beraknat'), decimal)}, "
                      f"differens {_tal(k.get('differens'), decimal)}.")
     elif k["status"] == "kan_ej_kontrolleras":
         delar.append(f"Kunde inte kontrolleras: {k.get('orsak')}.")
@@ -153,6 +159,9 @@ def _vad(k, nyckel):
     i_rader = nyckel[0] == k.get("tabell") and nyckel[1] in (k.get("rader") or [])
     notnr = re.match(r"Not (\S+?):", text)
     if kod == "S8":
+        if k["status"] == "stammer" and not k.get("fjolar"):
+            # inget belopp i fjolåret parades: raden finns inte där, och 0 stämmer med det (issue #89)
+            return "raden finns inte i fjolårets årsredovisning, och 0 i jämförelsekolumnen stämmer med det"
         if k.get("avsnittstyp") == "flerarsoversikt":
             return "mot samma år i fjolårets flerårsöversikt"  # issue #62
         return "mot fjolårets årsredovisning"
@@ -258,7 +267,8 @@ def _kontrolltext(b, berorda, nyckel):
                 delar.append(f"Avviker: {k['orsak']}.")  # skälet säger själv vad som prövades
                 continue
             delar.append(f"Avviker ({_utan_koder(_vad(k, nyckel))}): står {_tal(k.get('angivet'), decimal)}, "
-                         f"beräknat {_tal(k.get('beraknat'), decimal)}, differens {_tal(k.get('differens'), decimal)}.")
+                         f"{_jamfort_med(k)} {_tal(k.get('beraknat'), decimal)}, "
+                         f"differens {_tal(k.get('differens'), decimal)}.")
         text = " ".join(delar + [_det_som_stamde(berorda, nyckel)]).strip()
     else:
         text = _ej_kontrollerat(b, berorda, nyckel, mellan=" ")

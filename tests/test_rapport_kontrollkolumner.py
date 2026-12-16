@@ -63,8 +63,8 @@ def test_kundfordringar_avviker_bara_i_jamforelsearet(ws):
     rad = _rader(ws, "Kundfordringar", sida=4)[0]
     assert rad[AR - 1].value == ("Bara i summa: ingår i summan Summa kortfristiga fordringar, som stämmer. Beloppet "
                                  "är inte prövat mot något annat.")  # issue #43
-    assert rad[JMF - 1].value == ("Avviker (mot fjolårets årsredovisning): står 1 100 000, beräknat 1 080 000, "
-                                  "differens 20 000. Det här prövades och stämde: ingår i summan Summa kortfristiga "
+    assert rad[JMF - 1].value == ("Avviker (mot fjolårets årsredovisning): står 1 100 000, i fjolårets "
+                                  "årsredovisning 1 080 000, differens 20 000. Det här prövades och stämde: ingår i summan Summa kortfristiga "
                                   "fordringar.")
 
 
