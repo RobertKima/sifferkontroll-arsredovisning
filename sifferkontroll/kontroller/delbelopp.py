@@ -83,7 +83,7 @@ def _delnot(tabeller, poster):
 
     def ar_del(r):
         return not KONCERNBIDRAG.search(normalisera_namn(r["text"])) and \
-            all(noter_modul._ar_del(r["text"], p["text"]) for _, _, p, _ in poster)
+            all(noter_modul._ar_kronedel(r["text"], p["text"]) for _, _, p, _ in poster)
 
     def summarad(r):
         return r.get("summaord") == "stark" or not jamforelsenamn(r["text"])

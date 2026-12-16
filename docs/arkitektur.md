@@ -170,6 +170,14 @@ ordningen Redovisat/Bokfört värde, Summa/Totalt, en ensam Utgående-rad. I res
 eftersom noter ofta visar kostnader utan minus. En not utan summarad (Medelantal anställda) är ingen specifikation och
 jämförs inte; en rad som hänvisar till en not som saknas avviker.
 
+Antal personer är aldrig en summarad (issue #96, `noter._antalsrader`). Rader under en rubrik om medelantalet
+anställda ("Medelantalet anställda", "Antal anställda", också notens egen rubrik) fram till blockets första summarad
+räknas som antal, liksom rader som själva säger det ("varav män", "Kvinnor"). En rubrik som också nämner löner
+("Medelantalet anställda samt löner, andra ersättningar ...") öppnar inget sådant block. Har noten bara antal prövas
+kopplingen till Personalkostnader inte, och raderna får skälet "antal anställda, jämförs inte med
+resultaträkningen". Har den också löner jämförs bara kronbeloppen. S5 summerar antalsraderna som förut, S13 prövar
+dem inte som delar av posten, och S8 behandlar "varav män" som en del, som förut.
+
 Tre fall blir aldrig gröna av att beloppen är lika, eftersom noten bara visar en del av posten:
 
 - **Delar av posten.** Alla beloppsrader säger att de är en del ("varav", "förfaller senare än fem år"). Noten
