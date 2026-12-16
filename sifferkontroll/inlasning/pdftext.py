@@ -1175,21 +1175,29 @@ def _blanka_koder(font, steg):
     return blanka
 
 
-def _strangens_falt(matris, lage, fonter):
+def _strangens_falt(matris, lage, fonter, cache=None):
     """[(x, element)] för en textvisning som har ett glapp mellan två tecken som inte är mellanslag, minst
     STRANGLUCKA em eller minst STRANGLUCKA_MELLANSLAG mellanslag i rad: ett fält per sträcka mellan glappen, x i textrymd från visningens början och element som i
     TJ-matrisen (byte och förskjutningar), utan mellanslagen och förskjutningarna i glappen. Mellanslagen inne i ett
     fält (tusentalen i "50 000") står kvar. Det första fältet har x 0 och börjar med det som står före dess första
     tecken, så att det ritas precis som förut, och det sista slutar med det som står efter dess sista tecken, så att
     textmatrisen efter visningen är densamma som förut. Returnerar (fält eller None, bredd): None när visningen inte ska delas.
-    bredd är hur långt visningen flyttar textmatrisen, None när den inte går att räkna."""
+    bredd är hur långt visningen flyttar textmatrisen, None när den inte går att räkna. cache: en dict som
+    bredderna och mellanslagen sparas i per typsnittsnamn på sidan, så att /Widths och /ToUnicode tolkas en gång per sida."""
     namn, storlek = lage[b"Tf"]
     font = fonter.get(namn) if namn is not None else None
-    bredder = _teckenbredder(font) if font is not None else None
+    if font is None:
+        return None, None
+    if cache is not None and namn in cache:  # namnen är unika i sidans /Font
+        bredder, blanka = cache[namn]
+    else:
+        bredder = _teckenbredder(font)
+        blanka = _blanka_koder(font, bredder[1]) if bredder is not None else None
+        if cache is not None:
+            cache[namn] = (bredder, blanka)
     if bredder is None:
         return None, None
     bredd, steg, mellanslag = bredder
-    blanka = _blanka_koder(font, steg)
     th = lage[b"Tz"] / 100
     poster, x = [], 0.0  # ("k", förskjutning) och ("g", byte, x0, x1, blank)
     for v in matris:
@@ -1281,7 +1289,9 @@ def _dela_strangrader(sida, ops=None):
     Varje tecken i en textvisning (Tj eller TJ) får sitt läge ur bredderna, Tc, Tw, Tz och förskjutningarna. Ett glapp
     mellan två tecken som inte är mellanslag skiljer två fält när det är minst STRANGLUCKA em brett eller är minst
     två mellanslag i rad (programmets utfyllnad). Ett ensamt mellanslag (en fjärdedels em) gör det aldrig, så
-    "50 000" står kvar som ett belopp; ett ensamt mellanslag som är minst en em brett (ordavstånd) delar.
+    "50 000" står kvar som ett belopp; ett ensamt mellanslag som är minst en em brett (ordavstånd) delar. Med stort
+    Tw kan marginaljusterad brödtext då bli ett textobjekt per ord, men det är ofarligt: varje ord får sitt läge ur
+    geometrin och står där det stod, så layouttexten blir densamma utom mellanrummen.
 
     Det första fältet står kvar i textobjektet som förut. Varje följande fält får ett eget textobjekt med en Tm som
     sätter dess läge, och mellanslagen och förskjutningarna i glappen tas bort. Geometrin är oförändrad. En visning
@@ -1311,6 +1321,7 @@ def _dela_strangrader(sida, ops=None):
 
     lage = {b"Tc": 0.0, b"Tw": 0.0, b"Tz": 100.0, b"Tf": None, b"TL": 0.0}
     stack, dela, osaker = [], {}, False  # index för visningen -> (textmatris, fält, radmatris, mer efter)
+    cache = {}  # typsnittets namn -> (bredder, mellanslag), för _strangens_falt
     placering = (b"Tm", b"Td", b"TD", b"T*", b"'", b'"')
     n, i = len(ops), 0
     try:
@@ -1330,6 +1341,14 @@ def _dela_strangrader(sida, ops=None):
                     j += 1
                 tlm = tm = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
                 inre = dict(lage)
+                efter = {}  # k -> (nästa placering eller visning efter k, kommer en placering från radens början senare)
+                nasta, relativ = None, False
+                for k in range(j - 1, i, -1):  # bakifrån, så att ett stort textobjekt inte gås igenom en gång per visning
+                    efter[k] = (nasta, relativ)
+                    y = ops[k][1]
+                    if y in placering or y in (b"Tj", b"TJ"):
+                        nasta = y
+                    relativ = relativ or y in placering[1:]
                 for k in range(i + 1, j):
                     o, x = ops[k]
                     if x in (b"Tc", b"Tw", b"Tz", b"TL") and o:
@@ -1346,7 +1365,7 @@ def _dela_strangrader(sida, ops=None):
                         tlm = tm = _mult6([1, 0, 0, 1, 0, -inre[b"TL"]], tlm)
                         tm = None if x != b"T*" else tm  # ' och " visar text: läget efter dem räknas inte
                         if x != b"T*" and o and not isinstance(o[-1], (int, float)):
-                            osaker = osaker or _osaker_visning([o[-1]], _strangens_falt([o[-1]], inre, fonter)[1],
+                            osaker = osaker or _osaker_visning([o[-1]], _strangens_falt([o[-1]], inre, fonter, cache)[1],
                                                                inre, fonter)
                     elif x in (b"q", b"Q", b"cm"):
                         break  # ogiltigt i ett textobjekt: rör inte resten av det
@@ -1354,12 +1373,11 @@ def _dela_strangrader(sida, ops=None):
                         matris = o[0] if x == b"TJ" else [o[0]]
                         if x == b"TJ" and not isinstance(matris, list):
                             break
-                        falt, bredd = _strangens_falt(matris, inre, fonter)
+                        falt, bredd = _strangens_falt(matris, inre, fonter, cache)
                         osaker = osaker or _osaker_visning(matris, bredd, inre, fonter)
                         if tm is None:
                             continue
-                        nasta = next((y for _, y in ops[k + 1:j] if y in placering or y in (b"Tj", b"TJ")), None)
-                        relativ = any(y in placering[1:] for _, y in ops[k + 1:j])
+                        nasta, relativ = efter[k]
                         if falt and (not relativ or nasta in placering):
                             dela[k] = (tm, falt, tlm, relativ, x)
                         tm = _mult6([1, 0, 0, 1, bredd, 0], tm) if bredd is not None else None
