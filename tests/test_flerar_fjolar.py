@@ -94,7 +94,7 @@ def test_avvikelsen_anger_bada_beloppen(tmp_path):
     assert k["fjolar"]["dokument"] == "fjolar" and k["fjolar"]["text"] == RES and k["fjolar"]["sida"]
     beskrivning = rapport._beskriv(k)
     assert "2023 mot samma år i fjolårets flerårsöversikt" in beskrivning
-    assert "Står 450, beräknat 410, differens 40." in beskrivning
+    assert "Står 450, i fjolårets årsredovisning 410, differens 40." in beskrivning  # issue #93
     assert f"I fjolårets årsredovisning, {RES}, sida {k['fjolar']['sida']}: 410." in beskrivning
 
 

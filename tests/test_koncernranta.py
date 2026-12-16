@@ -72,7 +72,7 @@ def test_ren_koncernnot_storre_an_raden_avviker(tmp_path):
     res = _kor(tmp_path, _med_not([("Räntekostnader, koncernföretag", "120 000", "35 000")]))
     fel = [k for k in res["kontroller"] if k["status"] == "avviker"]
     assert len(fel) == 1, fel
-    assert fel[0]["kontroll"] == "S4" and "större än hela posten" in fel[0]["orsak"]
+    assert fel[0]["kontroll"] == "S13" and "större än hela posten" in fel[0]["orsak"]  # S4 före issue #92
     assert fel[0]["differens"] == 28_000
 
 

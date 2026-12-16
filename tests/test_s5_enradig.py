@@ -19,17 +19,21 @@ def _belopp(res, radtext):
     return [b for b in res["belopp"] if b["text"] == radtext]
 
 
-def test_enradig_not_med_summa_ger_ingen_s5(kor):
+def test_enradig_not_med_summa_ger_s5_som_stammer(kor):
+    """Issue #90: en Summa-rad direkt under notens enda rad prövas mot raden (förut ingen kontroll alls)."""
     _, res = kor(_med_summa(HAN))
-    assert not [k for k in res["kontroller"] if k["kontroll"] == "S5"
-                and k["text"] in ("Summa ställda säkerheter", "Företagsinteckningar")]
+    s5 = [k for k in res["kontroller"] if k["kontroll"] == "S5"
+          and k["text"] in ("Summa ställda säkerheter", "Företagsinteckningar")]
+    assert [(k["text"], k["status"], len(k["rader"])) for k in s5] == [("Summa ställda säkerheter", "stammer", 1)] * 2
 
 
 def test_enradig_not_med_summa_blir_inte_gron(kor):
+    """Summan av en enda rad prövar inget mot något annat: beloppen blir bara i summa, inte gröna (issue #1). Förut
+    gråa; med issue #90 blåa, eftersom summan nu prövas."""
     _, res = kor(_med_summa(HAN))
     for radtext in ("Företagsinteckningar", "Summa ställda säkerheter"):
         b = _belopp(res, radtext)
-        assert len(b) == 2 and all(x["status"] == "ej_kontrollerad" for x in b), b
+        assert len(b) == 2 and all(x["status"] == "bara_i_summa" for x in b), b
 
 
 def test_enradig_not_ger_inga_nya_larm(kor):

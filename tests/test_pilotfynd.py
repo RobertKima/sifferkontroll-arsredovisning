@@ -32,7 +32,7 @@ def test_del_av_posten_storre_an_posten_avviker(kor):
     _, res = kor(_byt(HAN, NOT4, NOT4.replace(" " * 49 + "       0", " " * 48 + "1 200 000")))
     fel = [k for k in res["kontroller"] if k["status"] == "avviker"]
     assert len(fel) == 1, fel
-    assert fel[0]["kontroll"] == "S4" and "är en del av Övriga skulder till kreditinstitut" in fel[0]["text"]
+    assert fel[0]["kontroll"] == "S13" and "är en del av Övriga skulder till kreditinstitut" in fel[0]["text"]
     assert "större än hela posten" in fel[0]["orsak"] and fel[0]["differens"] == 200_000
 
 
@@ -40,7 +40,9 @@ def test_del_av_posten_lika_stor_som_posten_ger_inget_resultat(kor):
     _, ren = kor(HAN)
     _, res = kor(_byt(HAN, NOT4, NOT4.replace(" " * 49 + "       0", " " * 48 + "1 000 000")), namn="b.txt")
     assert _status(res) == _status(ren)
-    assert not [k for k in res["kontroller"] if "är en del av" in k["text"]]
+    # S13 (issue #92) redovisar att delen inte är större, men prickar inte av beloppet
+    assert {k["status"] for k in res["kontroller"] if "är en del av" in k["text"]} == {"stammer"}
+    assert all(k.get("ej_avprickad") for k in res["kontroller"] if "är en del av" in k["text"])
 
 
 # --- Soliditet utan angiven definition ---
@@ -348,9 +350,10 @@ def test_summarad_som_bara_finns_ena_aret_namns_inte(tmp_path):
     res = _kor_med_fjol(tmp_path, _byt(HAN, rad, rad + "\n" + summa), HAN_FJOL)
     assert _s8_ej(res) == []
     sum_rad = [c for c in res["belopp"] if c["text"] == "" and c["belopp"] == "3 000 000"]
-    # Summaraden nämns inte i S8. Grön blir den inte heller: en enradig not stämmer inte av något (issue #1).
-    assert sum_rad and all(c["status"] == "ej_kontrollerad" and c["orsak"] == "ingen kontroll omfattar beloppet"
-                           for c in sum_rad), sum_rad
+    # Ingen S8-avvikelse eller rad som inte kunde kontrolleras för summaraden. Sedan issue #90 prövas den mot notens
+    # enda rad (S5) och dess jämförelsetal mot fjolårets rad (S8): grön i jämförelsekolumnen, bara i summa i årets
+    # kolumn, där inget prövar raden (issue #1).
+    assert sorted((c["kolumn"], c["status"]) for c in sum_rad) == [(0, "bara_i_summa"), (1, "stammer")], sum_rad
     # och tvärtom: summaraden finns bara i fjolårets not
     rad_f = _rad_med(HAN_FJOL, "Företagsinteckningar")
     summa_f = " " * len("Företagsinteckningar") + rad_f[len("Företagsinteckningar"):]

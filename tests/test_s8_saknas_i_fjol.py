@@ -154,13 +154,16 @@ def test_ny_not_med_jamforelsetal_kan_ej_kontrolleras_som_forut(tmp_path):
     assert {c["status"] for c in res["belopp"] if c["tabell"] == tabell and c["kolumn"] == 1} == {"ej_kontrollerad"}
 
 
-def test_ny_not_med_noll_stammer_som_forut(tmp_path):
+def test_ny_not_med_noll_stammer_inte(tmp_path):
+    """Issue #89: en not som saknas i fjolåret ger ingen grön rad, inte heller med 0 (förut stämde 0). Inget belopp i
+    fjolåret har prövats; noten kan vara en ny upplysning om belopp som fanns i fjol."""
     ny = NY_NOT.replace("7 400 000", "        0").replace("  600 000", "        0").replace("8 000 000\n", "        0\n")
     res = _kor(tmp_path, _byt(HAN, NOT6, NOT6 + ny), HAN_FJOL)
-    assert _s8(res, "Not 7 Byggnader och mark") == []
-    nollor = [k for k in res["kontroller"] if k["kontroll"] == "S8"
-              and k.get("anmarkning") == "noten finns inte i fjolårets årsredovisning; 0 stämmer"]
-    assert [k["status"] for k in nollor] == ["stammer"] * 3
+    nya = _s8(res, "Not 7 Byggnader och mark")
+    assert [k["status"] for k in nya] == ["kan_ej_kontrolleras"], nya
+    assert "jämförelsekolumnen (3 belopp)" in nya[0]["orsak"]
+    assert not [k for k in res["kontroller"] if k["kontroll"] == "S8" and k.get("tabell") == nya[0]["tabell"]
+                and k["status"] == "stammer"]
 
 
 def _skannad_sida(fjolar):
