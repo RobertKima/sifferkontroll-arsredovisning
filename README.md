@@ -28,6 +28,10 @@ python -m pip install -e .[test]
 python -m sifferkontroll arsredovisning.pdf --fjolar fjolarets_arsredovisning.pdf --rapport rapport.xlsx
 ```
 
+`--ai-kommentar` är ett tillval: när något avviker skriver körningen ett uppdrag bredvid rapporten, en AI-modell
+(skillen) läser sidan och skriver en trolig orsak per avvikelse, och samma kommando lägger kommentarerna i rapporten.
+De är märkta som AI, är inte prövade och ändrar aldrig ett resultat.
+
 `--fjolar` behövs bara för kontrollen av jämförelsetalen (S8). `--dokument` och `--ut` sparar det konverterade
 dokumentet och kontrollerna som JSON.
 

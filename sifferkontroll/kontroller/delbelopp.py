@@ -31,6 +31,9 @@ Smalare än S4 var förut, eftersom ett "inte större än" nu redovisas och fals
 - En not vars rubrik säger att den gäller något annat än posten (ställda säkerheter, eventualförpliktelser,
   ansvarsförbindelser, beviljad kredit, verkligt värde, taxeringsvärde, panter) prövas aldrig.
 
+Har delnoten också en rad som bara dras av (Förutbetalda låneomkostnader, belopp noll eller mindre) prövas bara
+notens summarader: posten är redovisad efter avdraget, och delen före avdraget får vara större än den.
+
 Helheten: posten som hänvisar till noten, eller för en rubrik utan belopp ("Långfristiga skulder  5") gruppens
 summarad ("Summa långfristiga skulder"). Hänvisar flera poster till samma delnot är helheten deras summa till
 beloppet; delen kan vara större än en av dem men aldrig än alla tillsammans. Posterna ska då stå i samma enhet.
@@ -89,6 +92,15 @@ def _delnot(tabeller, poster):
         return r.get("summaord") == "stark" or not jamforelsenamn(r["text"])
 
     namngivna = [r for r in belopp if not summarad(r) and id(r) not in kandidater]
+    # Delen före och efter ett avdrag (pilotfynd 2026-12-16): "Skulder som ska betalas senare än fem år 403 850",
+    # "Förutbetalda låneomkostnader -738" och en summarad 403 112. Posten i balansräkningen är redovisad efter
+    # avdraget, så det är summaraden som prövas. Delen före avdraget får vara större än posten och prövas inte.
+    avdrag = [r for r in namngivna if not ar_del(r) and flera_poster._ar_avdragsrad(r)]
+    if avdrag:
+        ovriga = [r for r in namngivna if r not in avdrag]
+        if not ovriga or not all(ar_del(r) for r in ovriga):
+            return []
+        return [r for r in belopp if summarad(r)]
     if not namngivna or not all(ar_del(r) for r in namngivna):
         return []
     if sum(bool(FORFALLER_INOM.search(normalisera_namn(r["text"]))) for r in namngivna) > 1:

@@ -78,5 +78,17 @@ def ar_principnot(rubrik: str) -> bool:
     return "principer" in normalisera_namn(rubrik or "").replace(" ", "")
 
 
+# Raden om när årsredovisningen beslutades, som står närmast före underskrifterna. I ett utkast är datumet inte
+# ifyllt ("Årsredovisningen beslutades 2026-       -"), och strecket lästes som beloppet 0 på en rad i sista noten
+# (pilotfynd 2026-12-16).
+BESLUTSRAD = re.compile(r"^årsredovisningen(?: och koncernredovisningen)? (?:har )?"
+                        r"(?:beslutades|beslutats|godkändes|godkänts|undertecknades|undertecknats|avgavs|avgivits)\b",
+                        re.IGNORECASE)
+
+
+def ar_beslutsrad(etikett: str) -> bool:
+    return bool(BESLUTSRAD.match((etikett or "").strip()))
+
+
 def ar_ort_och_datum(etikett: str) -> bool:
     return bool(NOTER_SLUT.match((etikett or "").strip()))

@@ -14,7 +14,7 @@ from itertools import combinations
 
 from ..belopp import normalisera_namn
 from ..namn import ar_dispositionsrubrik
-from .avsnitt import TABELLDELAR, ar_ort_och_datum, ar_principnot, avsnittstyp, notrubrik
+from .avsnitt import TABELLDELAR, ar_beslutsrad, ar_ort_och_datum, ar_principnot, avsnittstyp, notrubrik
 from .rader import ETIKETT_I_HUVUD, HUVUD_INDRAG, Falt, Rad, ar_kolumnhuvud, tolka_rad
 from .underskrifter import avbryt
 
@@ -180,7 +180,7 @@ def _i_disposition(r, nu):
     typ = avsnittstyp(et) if (not r.beloppsfalt or _rubrik_med_arskolumner(r)) else None
     if typ:
         return typ == "resultatdisposition"
-    if not r.beloppsfalt and (notrubrik(r.etikett) or ar_ort_och_datum(r.etikett)):
+    if ar_beslutsrad(r.etikett) or (not r.beloppsfalt and (notrubrik(r.etikett) or ar_ort_och_datum(r.etikett))):
         return False
     return nu
 
@@ -253,7 +253,8 @@ def _dela_i_avsnitt(rader):
                 avsnitt.append({"typ": "noter", "rubrik": None, "rader": []})
             avsnitt[-1]["rader"].append(("notrubrik", r))
             continue
-        if not r.beloppsfalt and ar_ort_och_datum(r.etikett) and cur["typ"] != "underskrifter":
+        if (((not r.beloppsfalt and ar_ort_och_datum(r.etikett)) or ar_beslutsrad(r.etikett))
+                and cur["typ"] != "underskrifter"):
             avsnitt.append({"typ": "underskrifter", "rubrik": None, "rader": [("text", r)]})
             continue
         cur["rader"].append((None, r))

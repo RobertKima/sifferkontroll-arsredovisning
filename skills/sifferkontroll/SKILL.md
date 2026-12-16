@@ -98,6 +98,20 @@ Programmet ser inte hur du läser en bild. Därför gäller vid själva läsande
 - Skiljer sig läsningarna åt blir beloppet osäkert; det är information, inte ett fel att rätta. Avviker en kontroll på
   en skannad sida, redovisa det som andra avvikelser. Användaren kan jämföra med sidbilden.
 
+## AI-kommentar på avvikelser (tillval)
+
+Bara när användaren ber om det ("varför avviker det", "kommentera avvikelserna", "med AI-kommentar"): lägg till
+`--ai-kommentar` i kommandot. Föreslå det gärna en gång när något avviker, men kör det inte oombett.
+
+1. Avviker något skriver utskriften en rad som börjar med `AI-KOMMENTAR:` med två filer: uppdraget och svarsfilen.
+2. Läs `instruktion` i uppdraget. Öppna sidan i årsredovisningen för varje avvikelse och skriv en mening om den
+   troliga orsaken, till exempel hur noten är uppställd. Skriv svarsfilen som instruktionen säger.
+3. Kör samma kommando igen. Kommentarerna står då i rapporten och utskriften, märkta som AI.
+
+Det här är det enda stället där du läser årsredovisningen själv. Kommentaren ändrar ingen status: avvikelsen är röd
+med och utan den. Skriv aldrig att årsredovisningen är rätt eller fel eller att avvikelsen kan bortses från. I svaret
+till användaren återger du kommentaren med märkningen från utskriften och säger att den inte är prövad.
+
 ## Spärr (slutkod 7)
 
 Utskriften börjar med `Spärr:` och säger vad som hände. Gör inte om körningen på ett sätt som går runt spärren.

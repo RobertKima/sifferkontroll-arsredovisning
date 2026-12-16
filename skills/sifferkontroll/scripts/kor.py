@@ -2,7 +2,7 @@
 
 Användning:
     python kor.py <årets årsredovisning> [--fjolar <fjolårets årsredovisning>] [--utan-avlasning-fjolar]
-                  [--rapport <rapport.xlsx>]
+                  [--rapport <rapport.xlsx>] [--ai-kommentar]
 
 Utan --rapport skrivs rapporten som <namn>_sifferkontroll_UTKAST.xlsx i
 1. mappen i miljövariabeln SIFFERKONTROLL_UTMAPP, om den är satt;

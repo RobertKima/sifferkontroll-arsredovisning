@@ -4,6 +4,11 @@ Användning:
     python -m sifferkontroll <årsredovisning.pdf|.xlsx|.txt> [--fjolar <fjolårets årsredovisning>]
                              [--utan-avlasning-fjolar] [--rapport rapport.xlsx] [--avlasning <mapp>]
                              [--dokument dokument.json] [--ut kontroller.json] [--notnummer-gront]
+                             [--ai-kommentar]
+
+Med --ai-kommentar (tillval) skrivs ett uppdrag bredvid rapporten när något avviker: en AI-modell läser sidan och
+skriver en trolig orsak per avvikelse, och samma kommando lägger sedan kommentarerna i rapporten (kommentarer.py).
+Kommentarerna är märkta som AI och ändrar aldrig en status, ett belopp eller slutkoden.
 
 Har en pdf skannade sidor läses de av först (avlasning.py): körningen tar ut sidbilderna, skriver vilka läsningar
 som behövs och slutar med slutkod 5. När läsningarna finns ger samma kommando kontrollen.
@@ -35,7 +40,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import avlasning, kontroller, rapport
+from . import avlasning, kommentarer, kontroller, rapport
 from .belopp import formatera
 from .inlasning import LasFel, las
 from .konvertering import konvertera
@@ -79,10 +84,14 @@ def sammanfattning(dok, res):
             kol = k.get("kolumnnamn") or ("kolumn " + str(k["kolumn"] + 1) if k.get("kolumn") is not None else "")
             if k.get("beraknat") is None and k.get("orsak"):  # till exempel en not som saknas
                 rader.append(f"  AVVIKER {k['kontroll']} {_var(k)}: {k['text']} ({kol}): {k['orsak']}")
+                if k.get("ai_kommentar"):
+                    rader.append(f"    {kommentarer.MARKNING}: {k['ai_kommentar']}")
                 continue
             rader.append(f"  AVVIKER {k['kontroll']} {_var(k)}: {k['text']} ({kol})"
-                         f" står {_tal(k, 'angivet')}, beräknat {_tal(k, 'beraknat')}"
+                         f" står {_tal(k, 'angivet')}, {rapport._jamfort_med(k)} {_tal(k, 'beraknat')}"
                          f" (differens {_tal(k, 'differens')})")
+            if k.get("ai_kommentar"):
+                rader.append(f"    {kommentarer.MARKNING}: {k['ai_kommentar']}")
     for k in res["kontroller"]:
         if k["status"] == "kan_ej_kontrolleras":
             kol = f" ({k['kolumnnamn']})" if k.get("kolumnnamn") else ""
@@ -231,11 +240,16 @@ def main(argv=None):
     ap.add_argument("--notnummer-gront", action="store_true",
                     help="PROTOTYP (issue #64, inte beslutat): notnumret blir grönt när noten stämmer med posten i "
                          "resultat- eller balansräkningen, i stället för beloppet. Av som standard")
+    ap.add_argument("--ai-kommentar", action="store_true",
+                    help="tillval: en AI-modell skriver en trolig orsak bredvid varje avvikelse. Kommentaren är märkt "
+                         "som AI och ändrar aldrig ett resultat. Kräver --rapport")
     ap.add_argument("--rapport", help="skriv Excel-rapporten (utkast) hit")
     ap.add_argument("--avlasning", help="mapp för avläsningen av skannade sidor (standard: filens egen mapp)")
     ap.add_argument("--dokument", help="skriv det konverterade dokumentet (dokument/1) hit")
     ap.add_argument("--ut", help="skriv kontrollerna (kontroller/1) hit")
     a = ap.parse_args(argv)
+    if a.ai_kommentar and not a.rapport:
+        ap.error("--ai-kommentar kräver --rapport")
     spard = _utfiler_i_git(a)
     if spard:
         print(spard)
@@ -268,8 +282,11 @@ def main(argv=None):
         return 5
     skal = _fjolar_ej_last(*hoppad[0]) if hoppad else None
     res = kontroller.kor(dok, fjolar=fjol, fjolar_skal=skal, notnummer_gront=a.notnummer_gront)
+    ai = kommentarer.hantera(dok, res, a.fil, a.rapport, rapport.beskriv) if a.ai_kommentar else []
     _skriv(a, dok, res)
     print(sammanfattning(dok, res))
+    for rad in ai:
+        print(rad)
     if a.rapport:
         print(f"Rapport (utkast): {Path(a.rapport).resolve()}")
     if res["sammanfattning"]["avvikelser"]:
