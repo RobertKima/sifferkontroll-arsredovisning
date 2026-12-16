@@ -78,7 +78,9 @@ def _delnot(tabeller, poster):
     """Raderna som prövas, eller [] när noten inte är en delnot för alla posterna (se modulens beskrivning)."""
     if any(ANNAT_AN_POSTEN.search(normalisera_namn(t.get("rubrik") or "")) for _, t in tabeller):
         return []
-    belopp = [r for _, t in tabeller for r in t["rader"] if r["typ"] == "belopp"]
+    # rader med antal personer ("varav män") är ingen del av posten (issue #96)
+    belopp = [r for _, t in tabeller for antal in [noter_modul._antalsrader(t)] for r in t["rader"]
+              if r["typ"] == "belopp" and id(r) not in antal]
     kandidater = {id(x[2]) for _, _, p, _ in poster for x in noter_modul._summarader(tabeller, p["text"])[1]}
 
     def ar_del(r):

@@ -80,6 +80,8 @@ def test_varianter_av_rubriken_med_varav(tmp_path, rubrik):
     rader = [(rubrik,), ("Summa", "5", "4"), ("varav män", "3", "2"), ("varav kvinnor", "2", "2")]
     _, res = _kor(tmp_path, _bolag(rader))
     assert _s4_not2(res) == [], _s4_not2(res)
+    # inte heller som delar av Personalkostnader i S13 (delbelopp)
+    assert [k for k in res["kontroller"] if k["kontroll"] == "S13" and "varav" in k["text"]] == []
     assert [k for k in res["kontroller"] if k["status"] == "avviker"] == []
 
 
@@ -115,3 +117,59 @@ def test_antal_och_loner_fel_i_lonebeloppet_avviker(tmp_path):
     fel = [k for k in _s4_not2(res) if k["status"] == "avviker"]
     assert [(k["angivet"], abs(k["beraknat"])) for k in fel] == [(6_601_000, 6_501_000)], fel
     assert all(k.get("angivet") != 5 for k in _s4_not2(res))
+
+
+# ---------- granskningsfynd på PR #104 ----------
+
+# Lönerader utan ord om kronor ("lön", "sociala"): bara blockets slut skiljer dem från antal personer. Påhittade
+# belopp som tillsammans är Personalkostnader i HAN-REN.
+LONEN_UNDER_RUBRIKEN = [("Styrelse och verkställande direktör", "2 000 000", "1 950 000"),
+                        ("Övriga anställda", "4 501 000", "4 299 000")]
+
+
+def _fel_i_lonesumman(rader):
+    """rader med lönesumman (den sista Summa-raden) 100 000 för hög i årets kolumn."""
+    return rader[:-1] + [("Summa", "6 601 000", "6 249 000")]
+
+
+def test_rubrik_med_bade_antal_och_loner_ar_inget_antalsblock(tmp_path):
+    """Notrubriken nämner både medelantalet och lönerna: lönerna under den jämförs med Personalkostnader."""
+    rubrik = "Not 2 Medelantalet anställda samt löner, andra ersättningar och sociala kostnader"
+    rader = LONEN_UNDER_RUBRIKEN + [("Summa", "6 501 000", "6 249 000")]
+    _, res = _kor(tmp_path, _bolag(rader, rubrik=rubrik))
+    assert [k["status"] for k in _s4_not2(res)] == ["stammer", "stammer"], _s4_not2(res)
+    _, res = _kor(tmp_path, _bolag(_fel_i_lonesumman(rader), rubrik=rubrik))
+    fel = [k for k in _s4_not2(res) if k["status"] == "avviker"]
+    assert [(k["angivet"], abs(k["beraknat"])) for k in fel] == [(6_601_000, 6_501_000)], fel
+
+
+def test_rubrikrad_med_bade_antal_och_loner_ar_inget_antalsblock(tmp_path):
+    """Samma rubrik som en rubrikrad efter antalsblocket: lönerna under den jämförs med Personalkostnader."""
+    rader = [("Medelantalet anställda",), ("Kvinnor", "3", "2"), ("Män", "2", "2"), ("Summa", "5", "4"), ("",),
+             ("Medelantalet anställda samt löner, andra ersättningar",)] + LONEN_UNDER_RUBRIKEN + [("Summa", "6 501 000", "6 249 000")]
+    _, res = _kor(tmp_path, _bolag(rader))
+    assert [k["status"] for k in _s4_not2(res)] == ["stammer", "stammer"], _s4_not2(res)
+    _, res = _kor(tmp_path, _bolag(_fel_i_lonesumman(rader)))
+    fel = [k for k in _s4_not2(res) if k["status"] == "avviker"]
+    assert [(k["angivet"], abs(k["beraknat"])) for k in fel] == [(6_601_000, 6_501_000)], fel
+
+
+def test_summarad_som_namnger_medelantalet_avslutar_blocket(tmp_path):
+    """"Summa medelantal anställda" är blockets sista rad: lönerna efter den är kronor."""
+    rader = [("Medelantalet anställda",), ("Kvinnor", "3", "2"), ("Män", "2", "2"),
+             ("Summa medelantal anställda", "5", "4")] + LONEN_UNDER_RUBRIKEN \
+        + [("Summa", "6 501 000", "6 249 000")]
+    _, res = _kor(tmp_path, _bolag(rader))
+    assert [k["status"] for k in _s4_not2(res)] == ["stammer", "stammer"], _s4_not2(res)
+    _, res = _kor(tmp_path, _bolag(_fel_i_lonesumman(rader)))
+    fel = [k for k in _s4_not2(res) if k["status"] == "avviker"]
+    assert [(k["angivet"], abs(k["beraknat"])) for k in fel] == [(6_601_000, 6_501_000)], fel
+
+
+def test_s8_varav_kvinnor_ar_en_del_som_forut(tmp_path):
+    """S8 behandlar "varav kvinnor" som en del av posten, som före issue #96: en ny rad blir inte röd, och 0 som
+    saknas i fjol blir inte grön (issue #7)."""
+    from test_s8_saknas_i_fjol import HAN_FJOL, _kor as _kor_s8, _ny_rad, _s8
+    for fg in ("50 000", "0"):
+        res = _kor_s8(tmp_path, _ny_rad(namn="varav kvinnor", fg=fg), HAN_FJOL)
+        assert [k["status"] for k in _s8(res, "varav kvinnor")] == ["kan_ej_kontrolleras"], fg
