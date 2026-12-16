@@ -225,7 +225,7 @@ Varje portad fil får en rad överst om varifrån den kommer (fil och version), 
 
 Mätt på 0.4.15 (2026-12-16; 0.4.14 inom parentes):
 
-- Testsviten: 2393 godkända, 1 överhoppad (ett valfritt beroende).
+- Testsviten: 2399 godkända, 1 överhoppad (ett valfritt beroende).
 - Testbanken, 18 filer, granskad mot facit 0.4.14 och skriven som facit 0.4.15. Nio verkliga årsredovisningar: 1 681
   av 1 806 belopp avprickade (93 %; 1 633) och samma 4 avvikelser. Två filer fick färre avprickade, granskat: nollor
   i en not som saknas i fjol är grå (#89), och en omklassificering utan motpost är grå (S12). S12 och S13 ger inga
