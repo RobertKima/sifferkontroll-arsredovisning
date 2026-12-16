@@ -11,7 +11,7 @@ som stämmer, men beloppen blir bara i summa tills raden är prövad på annat s
 Det gäller nottabellen som börjar med notens rubrik; i en senare tabell i samma not (en ny kolumnrubrik mitt i noten)
 kan summan omfatta rader ovanför kolumnrubriken, och där kan den inte kontrolleras som förut.
 """
-from .summor import kontrollera_tabell
+from .summor import kontrollera_tabell, notens_tabeller
 
 
 def kontrollera(dokument):
@@ -21,12 +21,9 @@ def kontrollera(dokument):
             continue
         tabeller = a["tabeller"]
         for n, t in enumerate(tabeller):
-            # Senare tabeller i samma not (tills nästa not börjar) med belopp: summan kan stå där.
-            efter = []
-            for u in tabeller[n + 1:]:
-                if u.get("not"):
-                    break
-                efter.append(u)
+            # Senare tabeller i samma not (tills en annan not börjar) med belopp: summan kan stå där.
+            noten = notens_tabeller(tabeller, t)
+            efter = noten[next(k for k, x in enumerate(noten) if x is t) + 1:]
             fortsatter = any(r["typ"] == "belopp" for u in efter for r in u["rader"])
             ut.extend(kontrollera_tabell(a, t, kontroll="S5", enradig=bool(t.get("not")), fortsatter=fortsatter))
     return ut
