@@ -17,20 +17,22 @@ Status per kontroll: "stammer", "avviker" (med beräknat värde och differens) e
 | S11 | årets ingående värden i noterna mot utgående: jämförelsekolumnen i samma not, och fjolårets not när den anges |
 | S12 | omklassificeringarna i noterna tar ut varandra, bland anskaffningsvärden och avskrivningar var för sig |
 | S13 | delbelopp i noterna ("varav från koncernföretag", "senare än fem år") inte större än posten i RR/BR |
+| S14 | kassaflödesanalysen mot RR (rörelseresultat, räntor) och BR (likvida medel) |
+| S15 | skattenotens resultat före skatt mot RR |
 """
 import re
 from collections import Counter
 
 from . import (avskrivningar, balans, disposition, eget_kapital, enheter, flerar, ingaende, jamforelse, lopande_text, noter,
                notsummor, summor)
-from . import delbelopp, omklassificeringar
+from . import delbelopp, kassaflode, omklassificeringar
 
 KONTROLLER = {
     "S1": summor.kontrollera,
     "S2": balans.kontrollera,
     "S3": eget_kapital.kontrollera,
     "S4": noter.kontrollera,
-    "S5": notsummor.kontrollera,
+    "S5": lambda dokument: notsummor.kontrollera(dokument) + noter.vagrata_balanser(dokument),
     "S6": flerar.kontrollera,
     "S7": disposition.kontrollera,
     "S8": jamforelse.kontrollera,
@@ -39,6 +41,8 @@ KONTROLLER = {
     "S11": ingaende.kontrollera,
     "S12": omklassificeringar.kontrollera,
     "S13": delbelopp.kontrollera,
+    "S14": kassaflode.kontrollera,
+    "S15": kassaflode.skattenot,
 }
 
 

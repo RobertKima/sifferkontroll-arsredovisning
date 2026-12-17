@@ -86,11 +86,13 @@ Skatt på årets resultat | | -64 202 | -52 738
 
 UTAN_NOTFALT = "\n".join(r.replace(" | | ", " | ") if not r.startswith("|") else r for r in LASNING.splitlines())
 
-SUMMOR = {"", "Rörelseresultat", "Resultat efter finansiella poster", "Resultat före skatt", "Årets resultat"}
+# Summaraderna utan namn heter "Delsumma utan namn (första raden … sista raden)" (issue #119); _s1 kortar texten.
+SUMMOR = {"Delsumma utan namn", "Rörelseresultat", "Resultat efter finansiella poster", "Resultat före skatt", "Årets resultat"}
 
 
 def _s1(res):
-    return sorted((k["text"], k["kolumn"], k["status"]) for k in res["kontroller"] if k["kontroll"] == "S1")
+    return sorted((k["text"].split(" (")[0], k["kolumn"], k["status"]) for k in res["kontroller"]
+                  if k["kontroll"] == "S1")
 
 
 def _avlast(tmp_path, a, b):
@@ -142,7 +144,7 @@ def test_fellast_belopp_ger_ingen_avvikelse_utan_en_osaker_summa(tmp_path):
     res = kontroller.kor(dok)
     assert dok["avlasning"]["osakra"] == 1
     assert _avvikelser_utom_noter(res) == []
-    assert ("", 0, "kan_ej_kontrolleras") in _s1(res)
+    assert ("Delsumma utan namn", 0, "kan_ej_kontrolleras") in _s1(res)
     person = [b for b in res["belopp"] if b["text"] == "Personalkostnader" and b["kolumn"] == 0]
     assert person and "läsning A: -1 688 900" in person[0]["orsak"] and "läsning B: -1 668 900" in person[0]["orsak"]
 

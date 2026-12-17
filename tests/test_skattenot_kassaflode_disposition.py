@@ -87,13 +87,13 @@ def _med_kassaflode(kor, summa):
 def test_mellanrubrik_delar_inte_kassaflodesanalysen(kor):
     a, k = _med_kassaflode(kor, "2 240")
     assert len(a["tabeller"]) == 1
-    delsumma = [x for x in k if not x["text"]]
+    delsumma = [x for x in k if x["text"].startswith("Delsumma utan namn")]  # issue #119
     assert len(delsumma) == 2 and all(x["status"] == "stammer" and len(x["rader"]) == 4 for x in delsumma), delsumma
 
 
 def test_fel_delsumma_i_kassaflodesanalysen_avviker(kor):
     _, k = _med_kassaflode(kor, "2 340")
-    assert [x["status"] for x in k if not x["text"] and x["kolumn"] == 0] == ["avviker"]
+    assert [x["status"] for x in k if x["text"].startswith("Delsumma utan namn") and x["kolumn"] == 0] == ["avviker"]
 
 
 DISP = HAN[HAN.index("Balanserat resultat   ", HAN.index("\nResultatdisposition\nStyrelsen")):HAN.index("Styrelsen anser")]

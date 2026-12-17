@@ -162,7 +162,7 @@ Turer, anrop och programtid per steg, för textfil och skannad fil: [Hastighet](
 |---|---|---|
 | Inläsning | `sifferkontroll/inlasning/` | pdf, Excel eller layouttext till sidor med rader; lagar kända pdf-fel |
 | Konvertering | `sifferkontroll/konvertering/` | sidorna till [dokument/1](docs/dokument-1.md): delar, tabeller, kolumner, rader |
-| Kontroller | `sifferkontroll/kontroller/` | S1–S12, status per belopp ([kontroller/1](docs/kontroller-1.md)) |
+| Kontroller | `sifferkontroll/kontroller/` | S1–S15, status per belopp ([kontroller/1](docs/kontroller-1.md)) |
 | Rapport | `sifferkontroll/rapport.py` | Excel-rapporten |
 
 | Kod | Kontroll |
@@ -180,6 +180,8 @@ Turer, anrop och programtid per steg, för textfil och skannad fil: [Hastighet](
 | S11 | Årets ingående värden i noterna mot utgående: jämförelsekolumnen i samma not, och fjolårets not med `--fjolar` |
 | S12 | Omklassificeringarna i noterna tar ut varandra, bland anskaffningsvärden och avskrivningar var för sig |
 | S13 | Delbelopp i noterna ("varav från koncernföretag", "senare än fem år") inte större än posten i RR/BR; grått, bara rött om delen är större |
+| S14 | Kassaflödesanalysen mot räkningarna: rörelseresultat, räntor (grått när de skiljer sig) och likvida medel |
+| S15 | Skattenotens resultat före skatt mot resultaträkningen |
 
 ## Tester
 
