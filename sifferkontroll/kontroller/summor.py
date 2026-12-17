@@ -29,7 +29,10 @@ SATT = ("plus", "absolut", "minus", "namn")
 ARETS_RESULTAT = re.compile(r"^(?:årets|periodens) (?:resultat|vinst|förlust)$")
 # Skatt på årets resultat är en post i resultaträkningen och en summa (aktuell plus uppskjuten skatt) bara i
 # skattenoten, där också avstämningen slutar i Redovisad skattekostnad. I noterna prövas namnen som svaga summor.
-BARA_NOTSUMMA = re.compile(r"^(?:skatt på (?:årets|periodens) resultat|redovisad (?:effektiv )?skatt(?:ekostnad)?)$")
+# "Likvida medel i kassaflödesanalysen" sist i noten Likvida medel är notens summa (issue #117).
+LIKVIDA_SUMMA = re.compile(r"^likvida medel(?: (?:i|enligt) kassaflödesanalysen)?$")
+BARA_NOTSUMMA = re.compile(r"^(?:skatt på (?:årets|periodens) resultat|redovisad (?:effektiv )?skatt(?:ekostnad)?)$"
+                           r"|" + LIKVIDA_SUMMA.pattern)
 KOSTNAD = re.compile(r"(?<!förutbetalda )(?<!upplupna )kostnad|skatt på|skatt\b|avskrivning|nedskrivning|förlust")
 NAMN_AVSNITT = ("resultatrakning", "noter")
 
@@ -147,6 +150,8 @@ def _envardes(rader, ri, stack, fortsatter=False):
         return False
     if r.get("summaord") == "stark":
         return True
+    if LIKVIDA_SUMMA.match(normalisera_namn(r["text"])):
+        return True  # "Likvida medel i kassaflödesanalysen" under notens enda rad (issue #117)
     # En rad utan text är bara en summa när inget belopp följer efter den; annars är den en post vars namn
     # gick förlorat, och en Summa längre ner summerar den (som förut), också i en senare tabell i noten (fortsatter).
     return (not r["text"].strip() and bool(r.get("summaord")) and not fortsatter
@@ -301,7 +306,20 @@ def kontrollera_tabell(avsnitt, tabell, kontroll="S1", enradig=False, fortsatter
             del stack[-m:]
             summor.add(ri)
         stack.append(ri)
-    return ut
+    return [_med_namn(k, rader) for k in ut]
+
+
+def _med_namn(k, rader):
+    """En summarad utan text får en text med raderna den summerar, så att rapporten inte säger "Summa – ." (issue
+    #119): "Delsumma utan namn (Övriga ränteintäkter … Räntekostnader)"."""
+    if k["text"].strip():
+        return k
+    nr = {r["nr"]: r for r in rader}
+    namn = [nr[i]["text"].strip() for i in k.get("rader", []) if i in nr and nr[i]["text"].strip()]
+    if not namn:
+        return dict(k, text="Delsumma utan namn")
+    vilka = namn[0] if len(namn) == 1 else f"{namn[0]} … {namn[-1]}"
+    return dict(k, text=f"Delsumma utan namn ({vilka})")
 
 
 def kontrollera(dokument):

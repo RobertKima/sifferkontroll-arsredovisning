@@ -78,7 +78,7 @@ from ..namn import jamforelsenamn
 from . import flera_poster
 from ..namn import namnnyckel
 from .gemensamt import (Enhet, annan_enhet_an_tabellen, ar_belopp, cell, dokumentets_ar, faktor, jamfor,
-                        jamfor_celler, kolumn_for_ar, post, radens_belopp_ar_kronor, ref, storre_an)
+                        jamfor_celler, kolumn_for_ar, kolumnnamn, post, radens_belopp_ar_kronor, ref, storre_an)
 
 DELMANGD = re.compile(r"^varav\b|\bsom avser\b|\b(?:förfaller|ska betalas|skall betalas)\b.*\b(?:senare|efter|inom)\b"
                       r"|\bsenare än (?:fem|5) år\b")
@@ -86,7 +86,9 @@ DELMANGD = re.compile(r"^varav\b|\bsom avser\b|\b(?:förfaller|ska betalas|skall
 # som inte själv gäller koncernföretag: lagen kräver bara att koncerndelen anges (issue #12).
 KONCERN = re.compile(r"\bkoncern")
 REDOVISAT = re.compile(r"^(?:summa )?(?:redovisat|bokfört) värde(?: vid (?:årets|räkenskapsårets|periodens) "
-                       r"(?:slut|utgång))?$")
+                       r"(?:slut|utgång))?$"
+                       # "Utgående restvärde enligt plan" är anläggningsnotens redovisade värde (issue #115)
+                       r"|^(?:utgående )?restvärde(?: enligt plan)?$")
 # Antal personer, inte kronor (issue #96): "Medelantalet anställda", "Antal anställda", "varav män", "Kvinnor".
 # Inte "Antal aktier": bara antal personer.
 ANTALORD = re.compile(r"\bmedelantal|\bantal\b.*\b(?:anställda|personer|årsarbet|heltid)")
@@ -96,6 +98,14 @@ ANTAL = re.compile(ANTALORD.pattern + "|" + KONSRAD.pattern)
 # En rad med kronor avslutar ett block med antal: löner, sociala avgifter och pensionskostnader.
 KRONOR = re.compile(r"lön|ersättning|arvode|social|pension|kostnad|avgift|skatt")
 ANTAL_SKAL = "antal anställda, jämförs inte med resultaträkningen"
+# Resultaträkningens avskrivningsrad, som ofta hänvisar till anläggningsnoten (issue #115).
+AVSKRIVNINGSPOST = re.compile(r"\b(?:av|ned)skrivning")
+# Kassaflödesanalysens rader som jämförs med en not de hänvisar till (issue #117). Andra rader i kassaflödesanalysen
+# prövas inte mot noter: deras noter (justeringar, betalda räntor) är inga specifikationer av ett saldo.
+LIKVIDA = re.compile(r"^likvida medel\b")
+# Kolumner med ett saldo per datum i en not med förändringar ("Balans per 2026-01-01", "Redovisat över
+# resultaträkningen", "Balans per 2026-12-31"): uppskjuten skatt (issue #121).
+BALANSKOLUMN = re.compile(r"^(?:balans|saldo|belopp)\s+(?:per\s+)?((?:19|20)\d\d-\d\d-\d\d)\b")
 
 
 def _antalsrubrik(text):
@@ -203,9 +213,12 @@ def _noter(dokument):
     return tabeller, rubriker
 
 
-def _summarader(tabeller, posttext=None):
+def _summarader(tabeller, posttext=None, namnlosa=False):
     """(grupp, [(avsnitt, tabell, rad)]) för notens summarader, enligt ordningen i modulens beskrivning. Rader med
-    antal personer (_antalsrader) är aldrig summarader."""
+    antal personer (_antalsrader) är aldrig summarader. Med namnlosa (S4 för en balanspost med flera noter) är en
+    namnlös summarad sist i noten en summarad när inget annat är det (specifikationen av andelar, issue #118). I
+    övrigt är en sådan rad oftast summan av en delmängd (räntor till koncernföretag, skulder efter fem år) eller av en
+    annan not som raden också hänvisar till (ställda säkerheter): de prövas av S13 som förut."""
     alla = [(a, t, r) for a, t in tabeller for antal in [_antalsrader(t)] for r in t["rader"]
             if r["typ"] == "belopp" and id(r) not in antal]
     postnamn = jamforelsenamn(posttext or "")
@@ -213,6 +226,12 @@ def _summarader(tabeller, posttext=None):
         samma = [x for x in alla if jamforelsenamn(x[2]["text"]) == postnamn]
         if samma:
             return "postnamn", samma
+    if LIKVIDA.match(postnamn):
+        # Kassaflödesanalysens "Likvida medel vid årets slut" mot notens "Likvida medel (i kassaflödesanalysen)"
+        # (issue #117): notens rad för likvida medel är dess summa, också utan ordet Summa.
+        likvida = [x for x in alla if LIKVIDA.match(jamforelsenamn(x[2]["text"]))]
+        if likvida:
+            return "postnamn", likvida[-1:]
     redovisat = [x for x in alla if REDOVISAT.match(jamforelsenamn(x[2]["text"]))]
     if redovisat:
         return "redovisat", redovisat
@@ -222,6 +241,10 @@ def _summarader(tabeller, posttext=None):
     utgaende = [x for x in alla if jamforelsenamn(x[2]["text"]).startswith("utgående")]
     if utgaende:
         return "utgaende", utgaende
+    # En summarad utan namn sist i noten (specifikationen av andelar i koncernföretag, issue #118).
+    namnlos = [x for x in alla if not x[2]["text"].strip() and x[2].get("summaord")] if namnlosa else []
+    if namnlos:
+        return "namnlos", namnlos[-1:]
     return None, []
 
 
@@ -325,7 +348,7 @@ def _valj(jamforda, grupp, nr, storre=()):
     traff = [p for p in jamforda if p["status"] == "stammer"]
     if traff:
         return traff[-1]
-    vald = jamforda[-1] if len(jamforda) == 1 or grupp in ("postnamn", "redovisat", "summa") else None
+    vald = jamforda[-1] if len(jamforda) == 1 or grupp in ("postnamn", "redovisat", "summa", "namnlos") else None
     if vald is not None and id(vald) in storre:
         return vald
     if any(p["status"] == "kan_ej_kontrolleras" for p in jamforda):
@@ -337,12 +360,95 @@ def _valj(jamforda, grupp, nr, storre=()):
                       "motsvarar posten")
 
 
-def _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, enheter, olasta=False):
+def balanstabeller(dokument):
+    """{notnummer: [(avsnitt, tabell, ingående kolumn, utgående kolumn, kolumnerna mellan)]} för noternas tabeller med
+    två saldokolumner per datum (BALANSKOLUMN), issue #121. En tabell utan eget notnummer och utan rubrik hör till
+    noten före den i samma notavsnitt: tabellen står ofta på nästa sida, efter notens rubrik och första tabell."""
+    ut = {}
+    for a in dokument["avsnitt"]:
+        if a["typ"] != "noter":
+            continue
+        senaste = None
+        for t in a["tabeller"]:
+            if t.get("not"):
+                senaste = str(t["not"])
+            elif t.get("rubrik"):
+                senaste = None
+            nr = str(t["not"]) if t.get("not") else senaste
+            datum = [(k["index"], m.group(1)) for k in t["kolumner"]
+                     for m in [BALANSKOLUMN.match((k.get("namn") or "").strip().lower())] if m]
+            if nr is None or len(datum) != 2 or datum[0][1] == datum[1][1]:
+                continue
+            (ing, d_ing), (utg, d_utg) = sorted(datum, key=lambda x: x[1])
+            mellan = [k["index"] for k in t["kolumner"] if k["index"] not in (ing, utg)]
+            ut.setdefault(nr, []).append((a, t, ing, utg, mellan, d_ing, d_utg))
+    return ut
+
+
+def _balanstabellens_summa(t):
+    """Balanstabellens summarad: den sista Summa-raden, annars tabellens enda beloppsrad."""
+    belopp = [r for r in t["rader"] if r["typ"] == "belopp"]
+    summor = [r for r in belopp if r.get("summaord") == "stark"]
+    return summor[-1] if summor else (belopp[0] if len(belopp) == 1 else None)
+
+
+def _dagen_fore(datum):
+    import datetime
+    return (datetime.date.fromisoformat(datum) - datetime.timedelta(days=1)).isoformat()
+
+
+def _mot_balanstabell(lage, a, t, r, ki, nr, tabeller):
+    """S4 för balansposten r mot notens balanstabell (issue #121): årets kolumn mot den utgående balansen,
+    jämförelsekolumnen mot den ingående (som är fjolårets utgående). Står ett datum i balansräkningens kolumn ska det
+    vara balanskolumnens datum, eller dagen före för den ingående balansen."""
+    ut = []
+    bdatum = re.search(r"(?:19|20)\d\d-\d\d-\d\d", kolumnnamn(t, ki) or "")
+    for na, nt, ing, utg, _, d_ing, d_utg in tabeller:
+        nk, d = (utg, d_utg) if lage == 0 else (ing, d_ing)
+        if bdatum and bdatum.group(0) not in (d, _dagen_fore(d)):
+            continue
+        srad = _balanstabellens_summa(nt)
+        if srad is None:
+            continue
+        p = jamfor_celler("S4", na, nt, srad, nk, a, t, r, ki, vad="balansräkningen",
+                          text=f"Not {nr}: {srad['text'] or 'Summa'} ({kolumnnamn(nt, nk)}) mot {r['text']}")
+        if p:
+            ut.append(p)
+    traff = [p for p in ut if p["status"] == "stammer"]
+    return traff[:1] or ut[-1:]
+
+
+def vagrata_balanser(dokument):
+    """S5 för noternas balanstabeller (issue #121): på varje rad är den ingående balansen plus förändringarna lika
+    med den utgående."""
+    ut = []
+    for nr, tabeller in balanstabeller(dokument).items():
+        for a, t, ing, utg, mellan, _, _ in tabeller:
+            for r in t["rader"]:
+                if r["typ"] != "belopp":
+                    continue
+                c_utg, delar = cell(r, utg), [cell(r, k) for k in [ing] + mellan]
+                if c_utg[0] == "tom" or all(c[0] == "tom" for c in delar):
+                    continue
+                p = post("S5", a, t, r, utg, text=f"Not {nr}: {r['text'] or 'Summa'}, {kolumnnamn(t, ing)} och "
+                                                     f"förändringarna mot {kolumnnamn(t, utg)}",
+                         delar=[[t["id"], r["nr"], k] for k in [ing] + mellan])
+                if c_utg[0] == "osaker" or any(c[0] == "osaker" for c in delar):
+                    ut.append(dict(p, status="kan_ej_kontrolleras", orsak="ett av beloppen kunde inte läsas säkert"))
+                    continue
+                summa = sum(c[1] for c in delar if c[0] == "varde")
+                ut.append(dict(p, **jamfor(c_utg[1], t.get("enhet"), summa, t.get("enhet"))))
+    return ut
+
+
+def _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, enheter, olasta=False, balans=None, namnlosa=False):
     """S4 för posten r mot not nr i ett års kolumn. [] när posten saknar belopp det året."""
     ki = kolumn_for_ar(t, artal, lage)
     if ki is None or cell(r, ki)[0] == "tom":
         return []
     tecken_fritt = a["typ"] == "resultatrakning"
+    if balans and nr in balans and a["typ"] == "balansrakning":
+        return _mot_balanstabell(lage, a, t, r, ki, nr, balans[nr])
     if nr not in rubriker and olasta:
         # Noten kan stå på en sida som programmet inte kunde läsa: då går det inte att säga att den saknas.
         return [dict(post("S4", a, t, r, ki, text=f"{r['text']} mot not {nr}"), status="kan_ej_kontrolleras",
@@ -353,16 +459,21 @@ def _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, enheter, olasta=F
         # (beslut 2026-12-10, efter körning mot testbank med facit): avviker, med skälet.
         return [dict(post("S4", a, t, r, ki, text=f"{r['text']} mot not {nr}"), status="avviker",
                      beraknat=None, differens=None, orsak=f"raden hänvisar till not {nr}, men den noten finns inte i årsredovisningen")]
-    grupp, kandidater = _summarader(noter.get(nr, []), r["text"])
+    grupp, kandidater = _summarader(noter.get(nr, []), r["text"], namnlosa=namnlosa)
     if not kandidater or _bara_delar(noter.get(nr, []), kandidater, r["text"]):
         return []  # noten är ingen specifikation av beloppet: delarna prövas av S13 (delbelopp.py)
+    if tecken_fritt and grupp in ("redovisat", "utgaende") and AVSKRIVNINGSPOST.search(normalisera_namn(r["text"])):
+        # Avskrivningsraden i resultaträkningen (Avskrivningar ... 7) som hänvisar till anläggningsnoten: notens
+        # utgående värde är ett saldo och ingen specifikation av posten. Årets avskrivningar prövas av S10 (issue #115).
+        return []
     jamforda, storre = [], set()
-    vad = "resultaträkningen" if tecken_fritt else "balansräkningen"
+    vad = {"resultatrakning": "resultaträkningen", "kassaflodesanalys": "kassaflödesanalysen"}.get(a["typ"],
+                                                                                                "balansräkningen")
     for na, nt, nrad in kandidater:
         nk = kolumn_for_ar(nt, artal, lage)
         if nk is None:
             continue
-        text = f"Not {nr}: {nrad['text']} mot {r['text']}"
+        text = f"Not {nr}: {nrad['text'] or 'Summa'} mot {r['text']}"
         best = enheter[nt["id"]]
         if best.enhet is None:
             if cell(nrad, nk)[0] != "tom":
@@ -406,12 +517,20 @@ def _namngiven_summarad(noter, nummer, per_not, posttext, kolumn, postens_kolumn
     return None
 
 
-def _kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker, enheter, flera=()):
+def _kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker, enheter, flera=(), balans=None,
+                      namnlosa=False):
     if nr in flera:
         return []  # Skulder som avser flera poster: prövas av flera_poster
     return [p for artal, lage in ((ar, 0), (fg, 1))
             for p in _kontrollera_ar(artal, lage, a, t, r, nr, noter, rubriker, enheter,
-                                     bool(dokument.get("skannade_sidor")))]
+                                     bool(dokument.get("skannade_sidor")), balans, namnlosa)]
+
+
+def _med_i_s4(a, r):
+    """Raderna som S4 jämför med noter: resultat- och balansräkningens, och kassaflödesanalysens rader för likvida
+    medel (issue #117)."""
+    return a["typ"] in ("resultatrakning", "balansrakning") or (
+        a["typ"] == "kassaflodesanalys" and bool(LIKVIDA.match(jamforelsenamn(r["text"]))))
 
 
 def _var(t, r):
@@ -522,17 +641,19 @@ def _notens_enheter(dokument, ar, fg, noter, flera, samlade):
     radernas summa (noten kan specificera summan eller varje rad för sig)."""
     jamforelser, mot = {}, {}
     for a in dokument["avsnitt"]:
-        if a["typ"] not in ("resultatrakning", "balansrakning"):
+        if a["typ"] not in ("resultatrakning", "balansrakning", "kassaflodesanalys"):
             continue
         for t in a["tabeller"]:
             for r in t["rader"]:
-                if r["typ"] != "belopp" or not r.get("not"):
+                if r["typ"] != "belopp" or not r.get("not") or not _med_i_s4(a, r):
                     continue
-                for nr in notnummer(r["not"]):
+                nummer = notnummer(r["not"])
+                namnlosa = a["typ"] == "balansrakning" and len(nummer) > 1  # som i kontrollera (issue #118)
+                for nr in nummer:
                     if nr in flera:
                         continue
                     # samma rader som kontrollen själv jämför: raden med postens namn går före summaraderna
-                    for na, nt, nrad in _summarader(noter.get(nr, []), r["text"])[1]:
+                    for na, nt, nrad in _summarader(noter.get(nr, []), r["text"], namnlosa)[1]:
                         mot.setdefault(nr, set()).add(a["typ"])
                         for artal, lage in ((ar, 0), (fg, 1)):
                             nk, ki = kolumn_for_ar(nt, artal, lage), kolumn_for_ar(t, artal, lage)
@@ -552,7 +673,8 @@ def _notens_enheter(dokument, ar, fg, noter, flera, samlade):
                 nk = kolumn_for_ar(nt, artal, lage)
                 if nk is not None:
                     jamforelser.setdefault(nt["id"], []).append((nrad, nk, srad, stab, 0))
-    namn = {"resultatrakning": "resultaträkningen", "balansrakning": "balansräkningen"}
+    namn = {"resultatrakning": "resultaträkningen", "balansrakning": "balansräkningen",
+            "kassaflodesanalys": "kassaflödesanalysen"}
     ut = {}
     for nr, tabeller in noter.items():
         typer = mot.get(nr, set())
@@ -609,15 +731,16 @@ def kontrollera(dokument):
     ar, fg, noter, rubriker, flera, samlade = _underlag(dokument)
     i_grupp = {id(r) for rader in samlade.values() for _, _, r in rader}
     enheter = _notens_enheter(dokument, ar, fg, noter, flera, samlade)
+    balans = balanstabeller(dokument)
     ut = []
     for (typ, nr), rader in samlade.items():
         ut.extend(_flera_rader(ar, fg, nr, rader, noter, rubriker, enheter, bool(dokument.get("skannade_sidor"))))
     for a in dokument["avsnitt"]:
-        if a["typ"] not in ("resultatrakning", "balansrakning"):
+        if a["typ"] not in ("resultatrakning", "balansrakning", "kassaflodesanalys"):
             continue
         for t in a["tabeller"]:
             for r in t["rader"]:
-                if not r.get("not"):
+                if not r.get("not") or not _med_i_s4(a, r):
                     continue
                 nummer = notnummer(r["not"])
                 if not any(c["varde"] is not None for c in r.get("celler", [])):
@@ -628,9 +751,16 @@ def kontrollera(dokument):
                     resultat, per_not = [], {}
                     for nr in nummer:
                         per_not[nr] = _kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker, enheter,
-                                                        flera)
+                                                        flera, balans)
+                        if not per_not[nr] and a["typ"] == "balansrakning":
+                            # Specifikationen av andelarna har ofta en summarad utan namn (issue #118). Den räknas
+                            # bara när den har postens belopp: ett fel i den syns i notens summering (S5).
+                            per_not[nr] = [p for p in _kontrollera_post(dokument, ar, fg, a, t, r, nr, noter, rubriker,
+                                                                        enheter, flera, balans, namnlosa=True)
+                                           if p["status"] == "stammer"]
                         resultat.extend(per_not[nr])
-                    # Raden hänvisar till flera noter: det räcker att en av dem har beloppet.
+                    # Raden hänvisar till flera noter: det räcker att en av dem har beloppet. Har flera av dem
+                    # beloppet är alla prövade (anläggningsnoten och specifikationen av andelarna, issue #118).
                     def postens_kolumn(p):
                         return p["mot"]["kolumn"] if "mot" in p else p["kolumn"]
 
@@ -638,7 +768,7 @@ def kontrollera(dokument):
                     for k in sorted({postens_kolumn(p) for p in resultat}):
                         s = [p for p in stammer if postens_kolumn(p) == k]
                         if s:
-                            ut.append(s[0])
+                            ut.extend(s)
                         else:
                             ovriga = [p for p in resultat if postens_kolumn(p) == k]
                             namnrad = _namngiven_summarad(noter, nummer, per_not, r["text"], k, postens_kolumn)
@@ -649,5 +779,6 @@ def kontrollera(dokument):
                                            orsak=f"raden hänvisar till noterna {', '.join(nummer)} och ingen av dem "
                                                  "har en summarad med beloppet"))
                     continue
-                ut.extend(_kontrollera_post(dokument, ar, fg, a, t, r, nummer[0], noter, rubriker, enheter, flera))
+                ut.extend(_kontrollera_post(dokument, ar, fg, a, t, r, nummer[0], noter, rubriker, enheter, flera,
+                                            balans))
     return ut + flera_poster.kontrollera(dokument, ar, fg, noter)

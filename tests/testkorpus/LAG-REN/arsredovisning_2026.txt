@@ -1,0 +1,206 @@
+=== SIDA 1 ===
+Årsredovisning för Lagerfastigheter Exempel Fjorton AB
+
+559999-0014
+Räkenskapsåret 2026-01-01 – 2026-12-31
+
+Fiktivt testbolag. Årsredovisningen är konstruerad för test av granskningsstöd och avser inget verkligt företag.
+Styrelsen avger följande årsredovisning. Om inte annat särskilt anges, redovisas alla belopp i tusentals kronor (tkr).
+
+=== SIDA 2 ===
+Förvaltningsberättelse
+
+Verksamheten
+
+Allmänt om verksamheten
+Lagerfastigheter Exempel Fjorton AB äger och förvaltar lagerfastigheter i Borås.
+Bolaget har sitt säte i Borås.
+
+Flerårsöversikt
+Belopp i tkr                                                                                        2026                    2025
+Hyresintäkter                                                                                     10 000                   9 500
+Resultat efter finansiella poster                                                                  4 000                   3 500
+Balansomslutning                                                                                  63 000                  60 500
+Soliditet (%)                                                                                         29                      27
+Soliditet: justerat eget kapital (eget kapital och 79,4 % av obeskattade reserver) i procent av balansomslutningen.
+
+Resultatdisposition
+Styrelsen föreslår att till förfogande stående vinstmedel (kr):
+Balanserat resultat                                                                           13 900 000
+Årets resultat                                                                                 2 779 000
+Summa                                                                                         16 679 000
+disponeras så att
+till aktieägarna utdelas                                                                       1 000 000
+i ny räkning överförs                                                                         15 679 000
+Summa                                                                                         16 679 000
+=== SIDA 3 ===
+Resultaträkning
+Belopp i tkr                                                                          Not           2026                    2025
+
+Hyresintäkter                                                                                     10 000                   9 500
+Rörelsens kostnader
+Fastighetskostnader                                                                               -3 000                  -2 900
+Avskrivningar av materiella anläggningstillgångar                                     2           -2 000                  -1 800
+Summa rörelsens kostnader                                                                         -5 000                  -4 700
+Rörelseresultat                                                                                    5 000                   4 800
+Resultat från finansiella poster
+Övriga ränteintäkter och liknande resultatposter                                                     300                     200
+Räntekostnader och liknande resultatposter                                                        -1 300                  -1 500
+Summa resultat från finansiella poster                                                            -1 000                  -1 300
+Resultat efter finansiella poster                                                                  4 000                   3 500
+Bokslutsdispositioner                                                                               -500                    -400
+Skatt på årets resultat                                                               5, 6          -721                    -639
+Årets resultat                                                                                     2 779                   2 461
+=== SIDA 4 ===
+Balansräkning
+Belopp i tkr                                                                          Not     2026-12-31              2025-12-31
+
+TILLGÅNGAR
+Anläggningstillgångar
+Materiella anläggningstillgångar
+Förvaltningsfastigheter                                                               2           60 000                  58 000
+Finansiella anläggningstillgångar
+Andelar i koncernföretag                                                              3, 4         1 000                     800
+Summa anläggningstillgångar                                                                       61 000                  58 800
+Omsättningstillgångar
+Kortfristiga fordringar
+Kundfordringar                                                                                       400                     350
+Övriga fordringar                                                                                    100                     150
+Summa kortfristiga fordringar                                                                        500                     500
+Kassa och bank                                                                                     1 500                   1 200
+Summa omsättningstillgångar                                                                        2 000                   1 700
+SUMMA TILLGÅNGAR                                                                                  63 000                  60 500
+=== SIDA 5 ===
+Balansräkning
+Belopp i tkr                                                                          Not     2026-12-31              2025-12-31
+
+EGET KAPITAL OCH SKULDER
+Eget kapital
+Bundet eget kapital
+Aktiekapital                                                                                         100                     100
+Summa bundet eget kapital                                                                            100                     100
+Fritt eget kapital
+Balanserat resultat                                                                               13 900                  12 439
+Årets resultat                                                                                     2 779                   2 461
+Summa fritt eget kapital                                                                          16 679                  14 900
+Summa eget kapital                                                                                16 779                  15 000
+Obeskattade reserver                                                                  7            2 000                   1 500
+Avsättningar
+Uppskjutna skatter                                                                    6            1 200                   1 000
+Summa avsättningar                                                                                 1 200                   1 000
+Långfristiga skulder
+Skulder till kreditinstitut                                                                       40 000                  40 000
+Summa långfristiga skulder                                                                        40 000                  40 000
+Kortfristiga skulder
+Leverantörsskulder                                                                                   300                     400
+Övriga kortfristiga skulder                                                                        2 721                   2 600
+Summa kortfristiga skulder                                                                         3 021                   3 000
+SUMMA EGET KAPITAL OCH SKULDER                                                                    63 000                  60 500
+=== SIDA 6 ===
+Kassaflödesanalys
+Belopp i tkr                                                                          Not           2026                    2025
+
+Den löpande verksamheten
+Rörelseresultat                                                                                    5 000                   4 800
+Justering för poster som inte ingår i kassaflödet                                                  2 000                   1 800
+Erhållen ränta                                                                                       300                     200
+Erlagd ränta                                                                                      -1 300                  -1 500
+Betald skatt                                                                                        -521                    -489
+Kassaflöde från den löpande verksamheten före förändringar av rörelsekapital                       5 479                   4 811
+Ökning/minskning av rörelsefordringar                                                                  0                    -200
+Ökning/minskning av rörelseskulder                                                                    21                     100
+Kassaflöde från den löpande verksamheten                                                           5 500                   4 711
+Investeringsverksamheten
+Investeringar i förvaltningsfastigheter                                                           -4 000                  -3 000
+Lämnat aktieägartillskott                                                                           -200                       -
+Kassaflöde från investeringsverksamheten                                                          -4 200                  -3 000
+Finansieringsverksamheten
+Utbetald utdelning                                                                                -1 000                  -1 000
+Amortering av lån                                                                                      -                    -411
+Kassaflöde från finansieringsverksamheten                                                         -1 000                  -1 411
+Årets kassaflöde                                                                                     300                     300
+Likvida medel vid årets början                                                                     1 200                     900
+Likvida medel vid årets slut                                                          8            1 500                   1 200
+=== SIDA 7 ===
+Noter
+
+Not 1 Redovisningsprinciper
+Årsredovisningen har upprättats i enlighet med årsredovisningslagen och BFNAR 2012:1 (K3).
+Förvaltningsfastigheter redovisas till anskaffningsvärde minskat med ackumulerade avskrivningar.
+
+Not 2 Förvaltningsfastigheter
+                                                                                              2026-12-31              2025-12-31
+Ingående anskaffningsvärden                                                                       66 000                  63 000
+Investeringar                                                                                      4 000                   3 000
+Utgående ackumulerade anskaffningsvärden                                                          70 000                  66 000
+
+Ingående avskrivningar                                                                            -8 000                  -6 200
+Årets avskrivningar                                                                               -2 000                  -1 800
+Utgående ackumulerade avskrivningar                                                              -10 000                  -8 000
+
+Utgående restvärde enligt plan                                                                    60 000                  58 000
+
+Bokfört värde byggnader                                                                           45 000                  43 500
+Bokfört värde mark                                                                                15 000                  14 500
+
+Not 3 Andelar i koncernföretag
+                                                                                              2026-12-31              2025-12-31
+Ingående anskaffningsvärden                                                                          800                     800
+Lämnat aktieägartillskott                                                                            200                       -
+Utgående ackumulerade anskaffningsvärden                                                           1 000                     800
+Utgående redovisat värde                                                                           1 000                     800
+
+=== SIDA 8 ===
+Not 4 Specifikation andelar i koncernföretag
+                                              Kapitalandel %    Rösträttsandel %   Antal andelar  Bokfört värde 2026-12-31  Bokfört värde 2025-12-31
+Dotterbolaget Exempel Ett AB                             100                 100             500                       600                       500
+Dotterbolaget Exempel Två AB                             100                 100           1 000                       400                       300
+                                                                                                                     1 000                       800
+
+Not 5 Skatt på årets resultat
+                                                                                                    2026                    2025
+Aktuell skatt                                                                                       -521                    -489
+Uppskjuten skatt                                                                                    -200                    -150
+Summa                                                                                               -721                    -639
+Avstämning av effektiv skatt
+Redovisat resultat före skatt                                                                      3 500                   3 100
+Skatt enligt gällande skattesats                                                                    -721                    -639
+Redovisad skattekostnad                                                                             -721                    -639
+
+Not 6 Uppskjuten skatt
+                                                                                                    2026                    2025
+Uppskjuten skatt hänförlig till temporära skillnader                                                -200                    -150
+Summa uppskjuten skatt                                                                              -200                    -150
+=== SIDA 9 ===
+Förändring av uppskjuten skatt i temporära skillnader
+                                                           Balans per 2026-01-01       resultaträkningen   Balans per 2026-12-31
+Temporära skillnader på fastigheter                                        1 000                     200                   1 200
+Summa                                                                      1 000                     200                   1 200
+
+Not 7 Obeskattade reserver
+                                                                                              2026-12-31              2025-12-31
+Ackumulerade överavskrivningar                                                                     1 500                   1 100
+Periodiseringsfond 2025                                                                              500                     400
+Summa                                                                                              2 000                   1 500
+
+Not 8 Likvida medel
+                                                                                              2026-12-31              2025-12-31
+Banktillgodohavanden                                                                               1 500                   1 200
+Likvida medel i kassaflödesanalysen                                                                1 500                   1 200
+
+Underskrifter
+Borås den 20 mars 2027
+
+________________________________
+Anna Exempelsson
+Styrelseordförande
+
+________________________________
+Per Testberg
+Verkställande direktör
+=== SIDA 10 ===
+Min revisionsberättelse har lämnats den 25 mars 2027.
+
+________________________________
+Karin Fiktivsson
+Auktoriserad revisor

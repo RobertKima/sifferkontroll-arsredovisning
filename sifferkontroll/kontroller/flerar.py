@@ -104,7 +104,7 @@ def _soliditet(dokument, a, t, r, ki, artal, lage):
                                                 orsak="beloppet kunde inte läsas säkert")
     ek = hitta(dokument, "balansrakning", r"^summa eget kapital$")
     bo = hitta(dokument, "balansrakning", r"^summa tillgångar$")
-    obr = hitta(dokument, "balansrakning", r"^summa obeskattade reserver$")
+    obr = hitta(dokument, "balansrakning", r"^summa obeskattade reserver$") or _ensam_obeskattad_rad(dokument)
     p = post("S6", a, t, r, ki, text=f"{r['text']} räknad ur balansräkningen")
     if not ek or not bo:
         return dict(p, status="kan_ej_kontrolleras", orsak="summa eget kapital eller summa tillgångar saknas")
@@ -171,6 +171,18 @@ def _celltext(r, ki):
 def _alla_br_rader(dokument):
     return [(a, t, r) for a in dokument["avsnitt"] if a["typ"] == "balansrakning" for t in a["tabeller"]
             for r in t["rader"]]
+
+
+def _ensam_obeskattad_rad(dokument):
+    """Balansräkningens enda rad för obeskattade reserver när den är en beloppsrad som heter just "Obeskattade
+    reserver" och ingen summarad finns (issue #116): raden är då själv summan. Står reserverna på flera rader utan
+    summarad (Periodiseringsfonder, Ackumulerade överavskrivningar) är det None, som förut."""
+    rader = [x for x in _alla_br_rader(dokument) if x[2]["typ"] == "belopp"
+             and (normalisera_namn(x[2]["text"]).startswith("obeskattade reserver")
+                  or normalisera_namn(x[2]["text"]) in ("periodiseringsfonder", "ackumulerade överavskrivningar"))]
+    if len(rader) == 1 and normalisera_namn(rader[0][2]["text"]) == "obeskattade reserver":
+        return rader[0]
+    return None
 
 
 def _mot_rakningen(a, t, r, ki, mal, mk, best):

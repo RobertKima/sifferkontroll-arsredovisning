@@ -1,6 +1,6 @@
 # Plan: Sifferkontroll för årsredovisningar
 
-Status: pilot pågår, uppdaterad 2026-12-16 (version 0.4.18). Fas 1 och 2 klara, fas 3 pågår (se avsnitt 8). Pilotens
+Status: pilot pågår, uppdaterad 2026-12-17 (version 0.4.19). Fas 1 och 2 klara, fas 3 pågår (se avsnitt 8). Pilotens
 kravspecifikation (2026-12-15) är införd som kriterier för pilotversionen (avsnitt 2.1). Ägare: Robert Klima (Accru
 Partners). Pilot: About Value och Grissle.
 
