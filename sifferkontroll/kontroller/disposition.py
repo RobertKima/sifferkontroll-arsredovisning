@@ -39,7 +39,7 @@ import re
 
 from ..belopp import normalisera_namn
 from ..namn import ar_dispositionsrubrik
-from .gemensamt import (Enhet, cell, dokumentets_ar, faktor, hitta, hitta_namn, jamfor_celler, kolumn_for_ar, post,
+from .gemensamt import (Enhet, arvd_enhet, cell, dokumentets_ar, faktor, hitta, hitta_namn, jamfor_celler, kolumn_for_ar, post,
                         ref)
 
 SUMMA_EK = r"^summa eget kapital$"
@@ -131,6 +131,9 @@ def _jamfor_med_br(dokument, a, t, ki, par, best):
         if not p:
             continue
         cb = cell(br[2], k_br)
+        c = cell(r, ki)
+        p = arvd_enhet(dokument, p, (best.tabell(t), c[1] if c[0] == "varde" else None, "dispositionen", True),
+                       (br[1], cb[1] if cb[0] == "varde" else None, "balansräkningen", False))
         ut.append(best.anmarkning(p, cb[1] if cb[0] == "varde" else None, br[1].get("enhet") or "kr"))
     return ut
 

@@ -31,7 +31,7 @@ from datetime import date, timedelta
 
 from ..belopp import normalisera_namn
 from ..namn import namnnyckel
-from .gemensamt import (Enhet, cell, dokumentets_ar, faktor, hitta, jamfor_celler, kolumn_for_ar, post, rader_i,
+from .gemensamt import (Enhet, arvd_enhet, cell, dokumentets_ar, faktor, hitta, jamfor_celler, kolumn_for_ar, post, rader_i,
                         ref, summatolerans)
 
 ARETS_RESULTAT = r"^årets (?:resultat|vinst|förlust)$"
@@ -86,6 +86,11 @@ def balansar(dokument, text):
     return ("okant", iso)
 
 
+def _varde(r, ki):
+    c = cell(r, ki)
+    return c[1] if c[0] == "varde" else None
+
+
 def _arets_resultat(dokument, ar, fg):
     ut = []
     rr = hitta(dokument, "resultatrakning", ARETS_RESULTAT, sista=True)
@@ -100,7 +105,8 @@ def _arets_resultat(dokument, ar, fg):
         p = jamfor_celler("S3", *br, k_br, *rr, k_rr, text="Årets resultat i balansräkningen mot resultaträkningen",
                           vad="resultaträkningen")
         if p:
-            ut.append(p)
+            ut.append(arvd_enhet(dokument, p, (br[1], _varde(br[2], k_br), "balansräkningen", False),
+                                 (rr[1], _varde(rr[2], k_rr), "resultaträkningen", False)))
     return ut
 
 
@@ -302,6 +308,8 @@ def _ek_tabell(dokument):
                 continue
             p = jamfor_celler("S3", a, best.tabell(t), r, ki, *m, vad=vad)
             if p:
+                p = arvd_enhet(dokument, p, (best.tabell(t), _varde(r, ki), "eget kapital-tabellen", True),
+                               (m[1], _varde(m[2], m[3]), vad, False))
                 cm = cell(m[2], m[3])
                 ut.append(best.anmarkning(p, cm[1] if cm[0] == "varde" else None, m[1].get("enhet") or "kr"))
     return ut
