@@ -458,6 +458,32 @@ def storre_an(del_, enhet_d, helhet, enhet_h):
     return round(over / fd) if over > tol else None
 
 
+def arvd_enhet(dokument, p, sida, motsida):
+    """S3 och S7 (issue #110): en jämförelse mellan två tabeller i olika enheter, där räkningens enhet inte står vid
+    tabellen utan är ärvd från årsredovisningen (enhet_kalla "dokument"), blir grå i stället för röd när beloppen
+    stämmer om räkningen står i en annan enhet: den ärvda enheten är ingen uppgift om tabellen (#25), och det går
+    inte att säga om det är beloppet eller enheten som är fel. Är beloppen fel i varje enhet avviker kontrollen som
+    förut. sida och motsida är (tabell, belopp, tabellens namn, enheten är fastställd) för p:s cell och för cellen den
+    jämförs med; en tabell vars enhet en kontroll har fastställt (gemensamt.Enhet) är aldrig ärvd."""
+    if p.get("status") != "avviker":
+        return p
+    (t1, v1, namn1, fast1), (t2, v2, namn2, fast2) = sida, motsida
+    e1, e2 = t1.get("enhet") or "kr", t2.get("enhet") or "kr"
+    if e1 == e2 or v1 is None or v2 is None:
+        return p
+    for t, namn, egen, andra, andra_namn, fast in ((t1, namn1, e1, e2, namn2, fast1), (t2, namn2, e2, e1, namn1, fast2)):
+        if fast or enhetens_kalla(dokument, t) != "dokument":
+            continue
+        varde, mot = (v1, v2) if t is t1 else (v2, v1)
+        stammer = [e for e in FAKTOR if e != egen and jamfor(varde, e, mot, andra)["status"] == "stammer"]
+        if stammer:
+            return dict(p, status="kan_ej_kontrolleras",
+                        orsak=f"enheten i {namn} går inte att fastställa: den står inte vid tabellen, och "
+                              f"årsredovisningens {egen} skiljer sig från {andra_namn}s {andra}; beloppen stämmer om "
+                              f"{namn} står i {stammer[0]}")
+    return p
+
+
 def omraknat(vm, em, enhet):
     """"5 265 tkr = 5 265 000 kr": beloppet vm i enheten em uttryckt i enhet."""
     v = vm * faktor(em) / faktor(enhet)
