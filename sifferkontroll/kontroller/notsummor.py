@@ -8,6 +8,7 @@ kontroll; en summa av en enda delsumma som själv kontrollerats (Redovisat värd
 En Summa-rad som INTE är lika med sin enda rad avviker däremot (issue #47): summan kan inte vara något annat än raden.
 En summarad utan text eller "Summa ..." direkt under notens enda rad prövas mot raden (issue #90): lika ger en kontroll
 som stämmer, men beloppen blir bara i summa tills raden är prövad på annat sätt (S8); olika avviker.
+"Utgående X" direkt under "Ingående X" (inget har ändrats under året) prövas på samma sätt mot den ingående raden.
 Det gäller nottabellen som börjar med notens rubrik; i en senare tabell i samma not (en ny kolumnrubrik mitt i noten)
 kan summan omfatta rader ovanför kolumnrubriken, och där kan den inte kontrolleras som förut.
 """

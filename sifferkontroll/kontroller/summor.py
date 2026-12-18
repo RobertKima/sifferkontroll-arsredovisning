@@ -158,6 +158,14 @@ def _envardes(rader, ri, stack, fortsatter=False):
             and not any(x["typ"] == "belopp" for x in rader[ri + 1:]))
 
 
+def _utgaende_av_ingaende(rader, ri, stack):
+    """True när raden ri är "Utgående X" och den enda raden den summerar är "Ingående X" för samma X: ett värde som
+    inte har ändrats under året (ingående och utgående anskaffningsvärden utan inköp eller försäljningar)."""
+    from .ingaende import _slag  # här och inte överst: ingaende läser in moduler som läser in den här
+    ing, utg = _slag(rader[stack[-1]]["text"]), _slag(rader[ri]["text"])
+    return bool(ing and utg and ing[0] == "ing" and utg[0] == "utg" and ing[1] == utg[1])
+
+
 def kontrollera_tabell(avsnitt, tabell, kontroll="S1", enradig=False, fortsatter=False):
     """Summakontrollen för en tabell. Med enradig (S5, en nots första tabell, issue #47) prövas en Summa-rad som har
     en enda rad ovanför sig mot den raden också när de inte stämmer i någon kolumn: summan kan då inte vara något
@@ -291,12 +299,16 @@ def kontrollera_tabell(avsnitt, tabell, kontroll="S1", enradig=False, fortsatter
                 ut.append(dict(k, status="kan_ej_kontrolleras", orsak="en rad i summan kunde inte läsas säkert",
                                rader=[rader[i]["nr"] for i in stack[-m:]]))
             elif (kontroll == "S5" and resultat["status"] == "stammer" and len(resultat["rader"]) == 1
-                  and stack[-1] not in summor and not (enradig and _envardes(rader, ri, stack, fortsatter))):
+                  and stack[-1] not in summor and not (enradig and _envardes(rader, ri, stack, fortsatter))
+                  and not _utgaende_av_ingaende(rader, ri, stack)):
                 # En not med en enda post: summan upprepar bara raden och stämmer av ingenting (issue #1). Ingen
                 # post, så att beloppen inte blir gröna av den; en kontroll mot räkningen (S4) får avgöra. Undantag
                 # (issue #90): en summarad utan text eller "Summa ..." direkt under notens enda rad. Den prövas, men
                 # en summa med en enda term gör inte beloppen gröna av sig själv (kontroller._enda_term): de blir
                 # bara i summa, och gröna först när raden är prövad på annat sätt (S8 i jämförelsekolumnen).
+                # Undantag (pilotfynd 2026-12-18): "Utgående X" direkt efter "Ingående X" utan förändring under året.
+                # Raden prövas som summa av den enda raden; den blir grön när den ingående raden är prövad på annat
+                # sätt (S11 mot jämförelsekolumnen eller fjolåret), annars bara i summa, som andra summor av en rad.
                 continue
             else:
                 ut.append(resultat)
