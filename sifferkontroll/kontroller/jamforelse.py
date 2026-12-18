@@ -512,15 +512,27 @@ def _har_ar(t):
     return any(kolumnernas_ar(t).values())
 
 
+def _fortsattning(tabeller, i):
+    """True för en tabell utan några kolumnrubriker som kommer efter en tabell med årsrubriker och har lika många
+    kolumner: en not som fortsätter efter en sidbrytning. Den läses efter läge. En specifikation per dotterföretag
+    har ofta också oläsliga rubriker men står före årstabellen eller har andra kolumner."""
+    t = tabeller[i][1]
+    return (not _har_ar(t) and not any(k["namn"] for k in t["kolumner"])
+            and any(_har_ar(u) and len(u["kolumner"]) == len(t["kolumner"]) for _, u in tabeller[:i]))
+
+
 def _notens_kolumn(tabeller, ar, lage):
     """kolumn_for_ar för tabellerna i en not, men utan läget när en annan tabell i noten har årsrubriker. Då är en
     tabell utan år en specifikation (per dotterföretag: antal, eget kapital, resultat, redovisat värde), och dess
-    första kolumn är inte årets belopp. Pilotfynd 2026-12-18: antal andelar och kapitalandel i fjolårets
+    första kolumn är inte årets belopp. En tabell utan några kolumnrubriker (not som fortsätter efter en sidbrytning)
+    läses som förut efter läge. Pilotfynd 2026-12-18: antal andelar och kapitalandel i fjolårets
     specifikation lästes som fjolårets belopp och gav en rad var i listan över rader som saknades i år."""
     med_ar = any(_har_ar(t) for _, t in tabeller)
 
+    forts = {id(t) for i, (_, t) in enumerate(tabeller) if _fortsattning(tabeller, i)}
+
     def kol(t):
-        return None if med_ar and not _har_ar(t) else kolumn_for_ar(t, ar, lage)
+        return None if med_ar and not _har_ar(t) and id(t) not in forts else kolumn_for_ar(t, ar, lage)
     return kol
 
 

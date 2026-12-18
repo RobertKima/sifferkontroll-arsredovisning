@@ -123,3 +123,23 @@ def test_specifikationsnoten_ar_fortfarande_en_rad_som_ny_not(res):
 
 def test_inga_avvikelser(res):
     assert [k for k in res["kontroller"] if k["status"] == "avviker"] == []
+
+
+def _tabell(namn):
+    return {"kolumner": [{"index": i, "namn": n} for i, n in enumerate(namn)], "rader": []}
+
+
+def test_fortsattning_efter_sidbrytning_utan_rubriker_lases_efter_lage():
+    """En not som fortsätter efter en sidbrytning har en tabell utan kolumnrubriker. Den är ingen specifikation och
+    läses efter läge, som före 0.4.22 (en specifikation med oläsliga rubriker före årstabellen gör det inte); annars tappar raderna sin S8-kontroll utan grå rad."""
+    from sifferkontroll.kontroller.jamforelse import _notens_kolumn
+    med_ar = _tabell(["2026-12-31", "2025-12-31"])
+    fortsattning = _tabell([None, None])
+    specifikation = _tabell(["Antal", "Redovisat värde"])
+    oläst_specifikation = _tabell([None, None, None])
+    kol = _notens_kolumn([(None, oläst_specifikation), (None, med_ar), (None, fortsattning), (None, specifikation)],
+                         2025, 1)
+    assert kol(oläst_specifikation) is None
+    assert kol(med_ar) == 1
+    assert kol(fortsattning) == 1
+    assert kol(specifikation) is None
