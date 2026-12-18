@@ -218,7 +218,8 @@ Körs bara med `--fjolar` (`jamforelse.py`). Fjolårets årsredovisning går gen
 vara fjolårets belopp:
 
 - resultat- och balansräkningen: jämförelsekolumnen mot fjolårets årskolumn;
-- noterna: paras på rubrik (numret kan ändras), raderna på namn;
+- noterna: paras på rubrik (numret kan ändras), raderna på namn; en tabell efter en ny kolumnrubrik mitt i noten
+  hör till noten (#126), och en tabell utan år i en not där en annan tabell har år läses inte efter läge (#127);
 - flerårsöversikten: varje äldre år mot samma år i fjol;
 - eget kapital: årets ingång mot fjolårets utgång.
 

@@ -45,7 +45,8 @@ from ..namn import namnnyckel, samma_namn
 from .eget_kapital import INGANG, UTGANG, balansar
 from .enheter import obestamd, tabellernas_enheter, varifran
 from .gemensamt import (annan_enhet_an_tabellen, ar_belopp, belopp_per_rad, cell, dokumentets_ar, faktor,
-                        hopklistrad, hopklistrad_rubrik, jamfor, kolumn_for_ar, kolumnens_ar, omraknat, post,
+                        hopklistrad, hopklistrad_rubrik, jamfor, kolumn_for_ar, kolumnens_ar, kolumnernas_ar, omraknat,
+                        post,
                         radens_belopp_ar_kronor, ref, rubrikens_antal_ar, rubrikens_ar, tolerans_avrundning)
 from .noter import _ar_del
 from .summor import notens_tabeller
@@ -469,6 +470,19 @@ def _notrubrik(n):
     return PRINCIPER if "principer" in nyckel else nyckel
 
 
+def _notnummer(tabeller):
+    """Notnumret för varje tabell i ordning. En tabell utan notnummer efter en nottabell hör till samma not: en ny
+    kolumnrubrik mitt i noten startar en ny tabell (summor.notens_tabeller). Pilotfynd 2026-12-18: en not med först en
+    specifikation per dotterföretag och sedan en rörelsetabell med egen datumrubrik lästes som om rörelsetabellen inte
+    fanns, och varje rad i årets not blev "finns inte i fjolårets not"."""
+    ut, nr = [], None
+    for t in tabeller:
+        if t.get("not"):
+            nr = str(t["not"])
+        ut.append(nr)
+    return ut
+
+
 def _noter(dok):
     """{titelnyckel: (nr, rubrik, [(avsnitt, tabell)])}; titlar som förekommer flera gånger tas inte med."""
     ut, dubbla = {}, set()
@@ -479,11 +493,12 @@ def _noter(dok):
         for t in a["tabeller"]:
             if t.get("not"):
                 rubriker.setdefault(str(t["not"]), t["rubrik"])
+        nummer = _notnummer(a["tabeller"])
         for nr, rubrik in rubriker.items():
             nyckel = _notrubrik(rubrik)
             if nyckel in ut and ut[nyckel][0] != nr:
                 dubbla.add(nyckel)
-            tabeller = [(a, t) for t in a["tabeller"] if str(t.get("not")) == nr]
+            tabeller = [(a, t) for t, n in zip(a["tabeller"], nummer) if n == nr]
             ut.setdefault(nyckel, (nr, rubrik, []))[2].extend(tabeller)
     return {k: v for k, v in ut.items() if k not in dubbla}
 
@@ -491,6 +506,22 @@ def _noter(dok):
 def _last_som_text(d):
     """True när hela årsredovisningen är läst ur textlagret: inga skannade sidor, varken olästa eller avlästa."""
     return not d.get("skannade_sidor") and not d.get("avlasning")
+
+
+def _har_ar(t):
+    return any(kolumnernas_ar(t).values())
+
+
+def _notens_kolumn(tabeller, ar, lage):
+    """kolumn_for_ar för tabellerna i en not, men utan läget när en annan tabell i noten har årsrubriker. Då är en
+    tabell utan år en specifikation (per dotterföretag: antal, eget kapital, resultat, redovisat värde), och dess
+    första kolumn är inte årets belopp. Pilotfynd 2026-12-18: antal andelar och kapitalandel i fjolårets
+    specifikation lästes som fjolårets belopp och gav en rad var i listan över rader som saknades i år."""
+    med_ar = any(_har_ar(t) for _, t in tabeller)
+
+    def kol(t):
+        return None if med_ar and not _har_ar(t) else kolumn_for_ar(t, ar, lage)
+    return kol
 
 
 def _jamfor_noter(dok, fjol, fg, ut, enh):
@@ -526,7 +557,7 @@ def _jamfor_noter(dok, fjol, fg, ut, enh):
             continue
         _, _, fg_tabeller = nf[nyckel]
         _jamfor_rader(_rader(dok, "noter", tabeller), _rader(fjol, "noter", fg_tabeller),
-                      lambda t: kolumn_for_ar(t, fg, 1), lambda t: kolumn_for_ar(t, fg, 0), False,
+                      _notens_kolumn(tabeller, fg, 1), _notens_kolumn(fg_tabeller, fg, 0), False,
                       f"not ({rubrik})", ut, enh, notrubrik=rubrik, saker=_last_som_text(fjol))
     for nyckel, (nr, rubrik, fg_tabeller) in nf.items():
         # En not som bara är text (händelser efter årets slut) får skifta mellan åren; en not med belopp redovisas.
