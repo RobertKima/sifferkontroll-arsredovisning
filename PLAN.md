@@ -1,6 +1,6 @@
 # Plan: Sifferkontroll för årsredovisningar
 
-Status: pilot pågår, uppdaterad 2026-12-17 (version 0.4.20). Fas 1 och 2 klara, fas 3 pågår (se avsnitt 8). Pilotens
+Status: pilot pågår, uppdaterad 2026-12-18 (version 0.4.21). Fas 1 och 2 klara, fas 3 pågår (se avsnitt 8). Pilotens
 kravspecifikation (2026-12-15) är införd som kriterier för pilotversionen (avsnitt 2.1). Ägare: Robert Klima (Accru
 Partners). Pilot: About Value och Grissle.
 
@@ -302,6 +302,7 @@ utanför testbanken (`inkommande/`, aldrig i git):
 | #94 Skannade fjolårsfiler (G1, G3) | Rättat i 0.4.15 och prövat på pilotens tre skannade fjolårsfiler. Väntar på pilotens omkörning |
 | #95, #96, #97, #106 Falsklarm i fas 4-materialet | Rättade i 0.4.16. #106 är inte prövad på de skannade filerna där felet syntes |
 | #110 Grått i stället för rött när ena enheten är ärvd (S3, S7) | Punkt 3 ur #106. Rättat i 0.4.20: grått bara när beloppen stämmer i en annan enhet; fel i varje enhet är rött som förut |
+| Pilotfynd 2026-12-18, inget issue än: utgående lika med ingående blårandig | I en anläggningsnot utan förändring under året var utgående anskaffningsvärden blårandig och delsumman för avskrivningarna grön. Rättat i 0.4.21: raden prövas som summa av den ingående raden och blir grön när den är prövad (S11). Väntar på pilotens omkörning |
 | Pilotfynd 2026-12-16, inget issue än: delsumma prövad mot en rad för mycket (S1) | En delsumma i resultaträkningen som var 1 kr fel i jämförelseåret gav differensen 4 999 och följdfelet -5 000 på summan under. Rättat i 0.4.18: vid lika väljs raderna under närmaste rubrik. Kvar på pilotens fil: 1 kr på delsumman, som är en verklig differens i utkastet. Fjolårsfilen (14 skannade sidor) är inte avläst här. Väntar på version och pilotens omkörning |
 | Pilotfynd 2026-12-16, inget issue än: beslutsraden som belopp | "Årsredovisningen beslutades 2026-  -" i ett utkast lästes som en rad med beloppet 0 i sista noten. Rättat i 0.4.18: raden hör till underskrifterna. Väntar på version och pilotens omkörning |
 | Pilotens önskemål 2026-12-14: skulder senare än fem år inte större än balansräkningen (S13) | Delnot med avdragsrad (Förutbetalda låneomkostnader) prövades inte alls. Sedan 0.4.18 prövas notens summarad mot posten; delen före avdraget prövas inte. Räntor från koncernföretag prövades redan. Väntar på version och pilotens omkörning |

@@ -118,7 +118,9 @@ Särfall:
   Summa materiella anläggningstillgångar = Inventarier, som stämmer mot noten). S5 ger ingen kontroll för en not med
   en enda post (issue #1), utom när summaraden saknar text eller heter "Summa ..." och står direkt under raden
   (issue #90): då blir raden och summan `bara_i_summa`, eller båda gröna när raden är prövad mot fjolåret (S8). En
-  notsumma av en enda kontrollerad delsumma blir prövad på samma sätt.
+  notsumma av en enda kontrollerad delsumma blir prövad på samma sätt. Detsamma gäller "Utgående X" direkt under
+  "Ingående X" utan förändring under året (0.4.21): raden prövas som summa av den ingående raden och blir grön
+  när den ingående raden är prövad (S11), annars `bara_i_summa`.
 - En term vars summa också är prövad på annat sätt (mot en not) blir inte prövad av det, inte heller när alla andra
   termer är prövade. Det vore en slutsats i flera steg som kontrollerna inte drar.
 - Grått och rött ändras inte: en term i en summa som avviker är grå med skälet, och ett belopp som är prövat i en
